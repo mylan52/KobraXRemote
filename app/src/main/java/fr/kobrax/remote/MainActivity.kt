@@ -538,50 +538,84 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun cameraSnapshot() {
-        message("Chargement de la caméra…")
+    
+private fun cameraSnapshot() {
+    message("Chargement de la caméra…")
 
-        thread {
-            try {
-                val r = http.newCall(
-                    request("/api/camera_proxy/camera.anycubic_kobra_x_camera")
-                ).execute()
+    thread {
+        try {
+            // 1. Récupérer l'état et les attributs de la caméra
+            val stateResponse = http.newCall(
+                request("/api/states/camera.anycubic_kobra_x_camera")
+            ).execute()
 
-                if (!r.isSuccessful) {
-                    throw IOException("Caméra HA ${r.code}")
+            val stateRaw = stateResponse.body?.string().orEmpty()
+
+            if (!stateResponse.isSuccessful) {
+                throw IOException("Lecture caméra HA ${stateResponse.code} : $stateRaw")
+            }
+
+            val attributes = JSONObject(stateRaw).getJSONObject("attributes")
+            val picturePath = attributes.optString("entity_picture")
+
+            if (picturePath.isBlank()) {
+                throw IOException("Attribut entity_picture absent")
+            }
+
+            // 2. Télécharger l'image avec le jeton HA
+            val imageUrl = if (picturePath.startsWith("http")) {
+                picturePath
+            } else {
+                host + if (picturePath.startsWith("/")) picturePath
+                else "/$picturePath"
+            }
+
+            val imageRequest = Request.Builder()
+                .url(imageUrl)
+                .header(
+                    "Authorization",
+                    "Bearer ${prefs.getString("token", "") ?: ""}"
+                )
+                .header("Accept", "image/*")
+                .build()
+
+            val imageResponse = http.newCall(imageRequest).execute()
+            val imageBytes = imageResponse.body?.bytes()
+                ?: throw IOException("Image vide")
+
+            if (!imageResponse.isSuccessful) {
+                throw IOException("Téléchargement image HA ${imageResponse.code}")
+            }
+
+            val bitmap = BitmapFactory.decodeByteArray(
+                imageBytes,
+                0,
+                imageBytes.size
+            ) ?: throw IOException("Format d'image non reconnu")
+
+            runOnUiThread {
+                val imageView = ImageView(this).apply {
+                    setImageBitmap(bitmap)
+                    adjustViewBounds = true
+                    scaleType = ImageView.ScaleType.FIT_CENTER
                 }
 
-                val bytes = r.body?.bytes()
-                    ?: throw IOException("Image vide")
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Caméra Anycubic Kobra X")
+                    .setView(imageView)
+                    .setPositiveButton("Fermer", null)
+                    .show()
 
-                val bmp = BitmapFactory.decodeByteArray(
-                    bytes,
-                    0,
-                    bytes.size
-                ) ?: throw IOException("Flux non reconnu en image fixe")
+                message("Image caméra reçue.")
+            }
 
-                runOnUiThread {
-                    val iv = ImageView(this).apply {
-                        setImageBitmap(bmp)
-                        adjustViewBounds = true
-                    }
-
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("Caméra Kobra X")
-                        .setView(iv)
-                        .setPositiveButton("Fermer", null)
-                        .show()
-
-                    message("Image caméra reçue.")
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    message("Caméra indisponible en instantané : ${e.message}")
-                }
+        } catch (e: Exception) {
+            runOnUiThread {
+                message("Erreur caméra : ${e.message}")
             }
         }
     }
-
+}
     private fun message(s: String) {
         if (::feedback.isInitialized) {
             feedback.text = s
