@@ -770,10 +770,18 @@ private data class PreviewMesh(
             x = x3; y = y3
             result[i] = x; result[i + 1] = y; result[i + 2] = z
         }
-        for (i in result.indices step 3) {
-            result[i] += offsetX
-            result[i + 1] += offsetY
-            result[i + 2] += offsetZ
+        // Une réflexion inverse l'orientation des faces : inverser l'ordre des sommets
+        // conserve des normales cohérentes dans le STL exporté.
+        if (mirrorX xor mirrorY xor mirrorZ) {
+            for (i in result.indices step 9) {
+                for (axis in 0..2) {
+                    val second = i + 3 + axis
+                    val third = i + 6 + axis
+                    val value = result[second]
+                    result[second] = result[third]
+                    result[third] = value
+                }
+            }
         }
         var mesh = fromTriangles(result)
         if (placeOnBed) {
@@ -788,6 +796,15 @@ private data class PreviewMesh(
                 placed[i + 2] -= minZ
             }
             mesh = fromTriangles(placed)
+        }
+        if (offsetX != 0f || offsetY != 0f || offsetZ != 0f) {
+            val moved = mesh.triangles.copyOf()
+            for (i in moved.indices step 3) {
+                moved[i] += offsetX
+                moved[i + 1] += offsetY
+                moved[i + 2] += offsetZ
+            }
+            mesh = fromTriangles(moved)
         }
         return mesh
     }
