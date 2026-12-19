@@ -46,7 +46,7 @@ RUN git clone --depth 1 --branch "v${ORCA_VERSION}" --filter=blob:none --sparse 
     cp -a /tmp/orca-src/resources/profiles/Anycubic /opt/orca-profiles/ && \
     curl -fL https://raw.githubusercontent.com/OrcaSlicer/OrcaSlicer/v${ORCA_VERSION}/resources/profiles/Anycubic.json -o /opt/orca-profiles/Anycubic.json && \
     test -s /opt/orca-profiles/Anycubic.json && \
-    python3 -c 'import json,pathlib; p=pathlib.Path("/opt/orca-profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json"); d=json.loads(p.read_text()); assert d.get("enable_long_retraction_when_cut") == "0"; assert d.get("retraction_distances_when_cut") == ["0"]; d["retraction_distances_when_cut"]=["10"]; p.write_text(json.dumps(d,indent=2)+"\\n")' && \
+    python3 -c 'import json,pathlib; p=pathlib.Path("/opt/orca-profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json"); d=json.loads(p.read_text()); assert d.get("enable_long_retraction_when_cut") == "0"; assert d.get("retraction_distances_when_cut") == ["0"]; d["retraction_distances_when_cut"]=["10"]; p.write_text(json.dumps(d,indent=2))' && \
     rm -rf /tmp/orca-src
 
 COPY server/ /app/
