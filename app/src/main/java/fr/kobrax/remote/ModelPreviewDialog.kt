@@ -148,6 +148,13 @@ class ModelPreviewDialog(
             buttonTintList = android.content.res.ColorStateList.valueOf(Color.CYAN)
             setOnCheckedChangeListener { _, checked -> preview.setTransparent(checked) }
         })
+        panel.addView(CheckBox(activity).apply {
+            text = "Afficher les axes XYZ"
+            isChecked = true
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.CYAN)
+            setOnCheckedChangeListener { _, checked -> preview.setAxesVisible(checked) }
+        })
 
         panel.addView(TextView(activity).apply {
             text = "REDIMENSIONNEMENT"
@@ -974,6 +981,8 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
     @Volatile private var pitch = 0.55f
     @Volatile private var zoom = 1f
     @Volatile private var transparent = false
+    @Volatile private var axesVisible = true
+    private var axesBufferId = 0
     private var lastX = 0f
     private var lastY = 0f
 
@@ -982,6 +991,7 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
     private var normalHandle = 0
     private var mvpHandle = 0
     private var alphaHandle = 0
+    private var colorHandle = 0
     private var vertexBufferId = 0
     private var vertexCount = 0
     private var aspect = 1f
@@ -1011,6 +1021,11 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
 
     fun setTransparent(value: Boolean) {
         transparent = value
+        requestRender()
+    }
+
+    fun setAxesVisible(value: Boolean) {
+        axesVisible = value
         requestRender()
     }
 
@@ -1084,12 +1099,13 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         val fragmentShader = """
             precision mediump float;
             uniform float uAlpha;
+            uniform vec3 uColor;
             varying vec3 vNormal;
             void main() {
                 vec3 lightDir = normalize(vec3(-0.35, 0.55, 0.75));
                 float diffuse = abs(dot(normalize(vNormal), lightDir));
                 float shade = 0.38 + 0.62 * diffuse;
-                gl_FragColor = vec4(vec3(0.20, 0.49, 0.78) * shade, uAlpha);
+                gl_FragColor = vec4(uColor * shade, uAlpha);
             }
         """.trimIndent()
 
@@ -1114,6 +1130,21 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         normalHandle = GLES20.glGetAttribLocation(program, "aNormal")
         mvpHandle = GLES20.glGetUniformLocation(program, "uMvp")
         alphaHandle = GLES20.glGetUniformLocation(program, "uAlpha")
+        colorHandle = GLES20.glGetUniformLocation(program, "uColor")
+        // Repère XYZ centré : X rouge, Y vert, Z bleu.
+        val axes = floatArrayOf(
+            0f,0f,0f, 0f,0f,1f, 1.15f,0f,0f, 0f,0f,1f,
+            0f,0f,0f, 0f,0f,1f, 0f,1.15f,0f, 0f,0f,1f,
+            0f,0f,0f, 0f,0f,1f, 0f,0f,1.15f, 0f,0f,1f
+        )
+        val axisData = ByteBuffer.allocateDirect(axes.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        axisData.put(axes).position(0)
+        val axisIds = IntArray(1)
+        GLES20.glGenBuffers(1, axisIds, 0)
+        axesBufferId = axisIds[0]
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, axesBufferId)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, axes.size * 4, axisData, GLES20.GL_STATIC_DRAW)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         mesh?.let { uploadMesh(it) }
     }
 
@@ -1204,6 +1235,7 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         Matrix.multiplyMM(mvp, 0, projection, 0, modelView, 0)
 
         GLES20.glUseProgram(program)
+        GLES20.glUniform3f(colorHandle, 0.20f, 0.49f, 0.78f)
         val alpha = if (transparent) 0.38f else 1f
         GLES20.glUniform1f(alphaHandle, alpha)
         if (transparent) {
@@ -1221,6 +1253,24 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(normalHandle)
+
+        if (axesVisible && axesBufferId != 0) {
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, axesBufferId)
+            GLES20.glEnableVertexAttribArray(positionHandle)
+            GLES20.glEnableVertexAttribArray(normalHandle)
+            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 24, 0)
+            GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, 12)
+            GLES20.glUniform1f(alphaHandle, 1f)
+            GLES20.glLineWidth(3f)
+            GLES20.glUniform3f(colorHandle, 1f, 0.18f, 0.18f)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 0, 2)
+            GLES20.glUniform3f(colorHandle, 0.20f, 0.95f, 0.30f)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 2, 2)
+            GLES20.glUniform3f(colorHandle, 0.20f, 0.55f, 1f)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 4, 2)
+            GLES20.glDisableVertexAttribArray(positionHandle)
+            GLES20.glDisableVertexAttribArray(normalHandle)
+        }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
     }
 }
