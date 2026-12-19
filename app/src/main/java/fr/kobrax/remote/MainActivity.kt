@@ -636,6 +636,62 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showSlicerSettings() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 12, 32, 8) }
+        val url = EditText(this).apply {
+            hint = "URL du slicer sur le Pi"; setSingleLine(true)
+            setText(prefs.getString("slicer_url", "http://100.119.86.121:8098"))
+        }
+        val token = EditText(this).apply {
+            hint = "Jeton API du slicer"; inputType = textPasswordType()
+            setText(prefs.getString("slicer_token", ""))
+        }
+        panel.addView(label("Adresse du service Raspberry Pi", 13f, Color.DKGRAY, true))
+        panel.addView(url)
+        panel.addView(label("Jeton API (configuré dans l’add-on)", 13f, Color.DKGRAY, true))
+        panel.addView(token)
+        panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
+        val process = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("0.20mm Standard", "0.12mm Standard", "0.16mm Standard", "0.28mm Standard"))
+        }
+        panel.addView(process)
+        panel.addView(label("Filament", 13f, Color.DKGRAY, true))
+        val filament = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Anycubic PLA", "Anycubic PLA+", "Anycubic PLA Matte", "Anycubic PETG"))
+        }
+        panel.addView(filament)
+        panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
+        val infill = SeekBar(this).apply { max = 100; progress = 15 }
+        panel.addView(infill)
+        android.app.AlertDialog.Builder(this).setTitle("Slicer Kobra X – Raspberry Pi")
+            .setView(panel).setNegativeButton("Annuler", null)
+            .setPositiveButton("Choisir le modèle") { _, _ ->
+                val base = url.text.toString().trim().trimEnd('/')
+                val apiToken = token.text.toString().trim()
+                if (!(base.startsWith("http://") || base.startsWith("https://")) || apiToken.isBlank()) {
+                    message("URL ou jeton du slicer invalide."); return@setPositiveButton
+                }
+                prefs.edit().putString("slicer_url", base).putString("slicer_token", apiToken)
+                    .putString("slicer_process", process.selectedItem.toString())
+                    .putString("slicer_filament", filament.selectedItem.toString())
+                    .putInt("slicer_infill", infill.progress).apply()
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE)
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("model/stl", "model/3mf", "application/sla", "application/vnd.ms-3mfdocument"))
+                }
+                startActivityForResult(intent, 42)
+            }.show()
+    }
+
+    private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
+        val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
+        val token = prefs.getString("slicer_token", "") ?: ""
+        return Request.Builder().url(base + path).header("Authorization", "Bearer $token")
+            .header("Accept", "application/json").method(method, body).build()
+    }
+
     private fun sliceModel(uri: android.net.Uri) {
         message("Envoi du modèle au Raspberry Pi…")
         thread {
