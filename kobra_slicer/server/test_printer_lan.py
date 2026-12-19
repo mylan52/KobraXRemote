@@ -52,6 +52,17 @@ class PrinterLanTests(unittest.TestCase):
         with self.assertRaises(printer_lan.PrinterLanError):
             printer_lan.verify_peer_fingerprint(certificate, "0" * 64)
 
+    def test_missing_tls_pin_fails_before_lan_authentication(self):
+        monitor = printer_lan.ReadOnlyMonitor()
+        with mock.patch.object(printer_lan, "TLS_FINGERPRINT", ""), \
+             mock.patch.object(printer_lan.CERT_PATH, "is_file", return_value=True), \
+             mock.patch.object(printer_lan.KEY_PATH, "is_file", return_value=True), \
+             mock.patch.object(printer_lan, "fetch_credentials") as fetch:
+            with self.assertRaises(printer_lan.PrinterLanError) as err:
+                monitor.connect_readonly()
+        self.assertEqual(err.exception.status, 409)
+        fetch.assert_not_called()
+
     def test_host_rejects_non_private_addresses(self):
         with mock.patch.object(printer_lan, "PRINTER_HOST", "8.8.8.8"):
             with self.assertRaises(printer_lan.PrinterLanError):
