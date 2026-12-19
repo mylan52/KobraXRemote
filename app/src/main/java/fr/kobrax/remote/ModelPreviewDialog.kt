@@ -59,6 +59,10 @@ class ModelPreviewDialog(
     private var scaleX = 1f
     private var scaleY = 1f
     private var scaleZ = 1f
+    private var rotationX = 0
+    private var rotationY = 0
+    private var rotationZ = 0
+    private lateinit var layFlat: CheckBox
     private lateinit var percentInput: EditText
     private lateinit var xInput: EditText
     private lateinit var yInput: EditText
@@ -182,6 +186,67 @@ class ModelPreviewDialog(
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         panel.addView(scaleActions)
 
+        panel.addView(TextView(activity).apply {
+            text = "ORIENTATION DU MODÈLE"
+            textSize = 13f
+            setTextColor(Color.CYAN)
+            setPadding(0, 8, 0, 2)
+        })
+        layFlat = CheckBox(activity).apply {
+            text = "Poser sur le plateau (Z = 0) et recentrer X/Y"
+            isChecked = true
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.CYAN)
+            setOnCheckedChangeListener { _, _ -> updateTransformedPreview() }
+        }
+        panel.addView(layFlat)
+        fun rotationRow(axis: String, current: () -> Int, change: (Int) -> Unit) {
+            val line = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            line.addView(TextView(activity).apply {
+                text = "Rotation $axis : ${current()}°"
+                tag = "rotation_$axis"
+                textSize = 12f
+                setTextColor(Color.WHITE)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            line.addView(Button(activity).apply {
+                text = "+90°"
+                isAllCaps = false
+                setOnClickListener {
+                    change((current() + 90) % 360)
+                    line.findViewWithTag<TextView>("rotation_$axis")?.text = "Rotation $axis : ${current()}°"
+                    updateTransformedPreview()
+                }
+            })
+            line.addView(Button(activity).apply {
+                text = "−90°"
+                isAllCaps = false
+                setOnClickListener {
+                    change((current() + 270) % 360)
+                    line.findViewWithTag<TextView>("rotation_$axis")?.text = "Rotation $axis : ${current()}°"
+                    updateTransformedPreview()
+                }
+            })
+            panel.addView(line)
+        }
+        rotationRow("X", { rotationX }, { rotationX = it })
+        rotationRow("Y", { rotationY }, { rotationY = it })
+        rotationRow("Z", { rotationZ }, { rotationZ = it })
+        panel.addView(Button(activity).apply {
+            text = "Réinitialiser l’orientation"
+            isAllCaps = false
+            setOnClickListener {
+                rotationX = 0; rotationY = 0; rotationZ = 0
+                layFlat.isChecked = true
+                panel.findViewWithTag<TextView>("rotation_X")?.text = "Rotation X : 0°"
+                panel.findViewWithTag<TextView>("rotation_Y")?.text = "Rotation Y : 0°"
+                panel.findViewWithTag<TextView>("rotation_Z")?.text = "Rotation Z : 0°"
+                updateTransformedPreview()
+            }
+        })
+
         val controls = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -211,14 +276,14 @@ class ModelPreviewDialog(
                     info.text = "Attends que le modèle soit chargé avant de lancer le tranchage."
                     return@setOnClickListener
                 }
-                val scaled = if (scaleX == 1f && scaleY == 1f && scaleZ == 1f) null else {
-                    try { createScaledStl() } catch (e: Exception) {
-                        info.text = "Impossible de préparer le modèle redimensionné : ${e.message}"
+                val transformed = if (hasTransform()) {
+                    try { createTransformedStl() } catch (e: Exception) {
+                        info.text = "Impossible de préparer le modèle transformé : ${e.message}"
                         return@setOnClickListener
                     }
-                }
+                } else null
                 dialog?.dismiss()
-                onSlice(scaled)
+                onSlice(transformed)
             }
         }
         actions.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -283,10 +348,7 @@ class ModelPreviewDialog(
             }
         }
         updateDimensionFields()
-        preview.setModel(model.scaled(scaleX, scaleY, scaleZ))
-        info.text = String.format(java.util.Locale.FRANCE,
-            "Dimensions appliquées : %.1f × %.1f × %.1f mm · %d triangles",
-            dimensions[0] * scaleX, dimensions[1] * scaleY, dimensions[2] * scaleZ, model.triangleCount)
+        updateTransformedPreview()
     }
 
     private fun updateDimensionFields() {
@@ -300,39 +362,45 @@ class ModelPreviewDialog(
 
     private fun resetScale() {
         scaleX = 1f; scaleY = 1f; scaleZ = 1f
+        rotationX = 0; rotationY = 0; rotationZ = 0
+        if (::layFlat.isInitialized) layFlat.isChecked = true
         originalModel?.let { preview.setModel(it) }
         updateDimensionFields()
         originalModel?.let { info.text = "Dimensions d'origine restaurées · ${it.triangleCount} triangles" }
     }
 
-    private fun createScaledStl(): File {
+    private fun hasTransform(): Boolean =
+        scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
+            rotationX != 0 || rotationY != 0 || rotationZ != 0 || layFlat.isChecked
+
+    private fun updateTransformedPreview() {
+        val model = originalModel ?: return
+        val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked)
+        preview.setModel(transformed)
+        val b = transformed.bounds
+        info.text = String.format(java.util.Locale.FRANCE,
+            "Modèle orienté : %.1f × %.1f × %.1f mm · X %d° / Y %d° / Z %d°",
+            b[3] - b[0], b[4] - b[1], b[5] - b[2], rotationX, rotationY, rotationZ)
+    }
+
+    private fun createTransformedStl(): File {
         val model = originalModel ?: throw IOException("Modèle non chargé.")
-        val points = model.triangles
-        val b = model.bounds
-        val cx = (b[0] + b[3]) * 0.5f
-        val cy = (b[1] + b[4]) * 0.5f
-        val cz = (b[2] + b[5]) * 0.5f
-        val file = File(activity.cacheDir, "modele_redimensionne_${System.currentTimeMillis()}.stl")
+        val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked)
+        val points = transformed.triangles
+        val file = File(activity.cacheDir, "modele_prepare_${System.currentTimeMillis()}.stl")
         DataOutputStream(file.outputStream().buffered()).use { out ->
             out.write(ByteArray(80))
-            writeLittleInt(out, model.triangleCount)
+            writeLittleInt(out, transformed.triangleCount)
             for (i in points.indices step 9) {
-                val v = FloatArray(9)
-                for (vertex in 0..2) {
-                    val p = i + vertex * 3
-                    v[vertex * 3] = cx + (points[p] - cx) * scaleX
-                    v[vertex * 3 + 1] = cy + (points[p + 1] - cy) * scaleY
-                    v[vertex * 3 + 2] = cz + (points[p + 2] - cz) * scaleZ
-                }
-                val ax = v[3] - v[0]; val ay = v[4] - v[1]; val az = v[5] - v[2]
-                val bx = v[6] - v[0]; val by = v[7] - v[1]; val bz = v[8] - v[2]
+                val ax = points[i + 3] - points[i]; val ay = points[i + 4] - points[i + 1]; val az = points[i + 5] - points[i + 2]
+                val bx = points[i + 6] - points[i]; val by = points[i + 7] - points[i + 1]; val bz = points[i + 8] - points[i + 2]
                 var nx = ay * bz - az * by
                 var ny = az * bx - ax * bz
                 var nz = ax * by - ay * bx
                 val length = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.000001f)
                 nx /= length; ny /= length; nz /= length
                 writeLittleFloat(out, nx); writeLittleFloat(out, ny); writeLittleFloat(out, nz)
-                for (value in v) writeLittleFloat(out, value)
+                for (v in 0..8) writeLittleFloat(out, points[i + v])
                 out.writeShort(0)
             }
         }
@@ -589,18 +657,52 @@ private data class PreviewMesh(
         }
     }
 
-    fun scaled(sx: Float, sy: Float, sz: Float): PreviewMesh {
+    fun transformed(
+        sx: Float, sy: Float, sz: Float,
+        rx: Int, ry: Int, rz: Int,
+        placeOnBed: Boolean
+    ): PreviewMesh {
         val b = bounds
         val cx = (b[0] + b[3]) * 0.5f
         val cy = (b[1] + b[4]) * 0.5f
         val cz = (b[2] + b[5]) * 0.5f
+        val ax = rx * PI.toFloat() / 180f
+        val ay = ry * PI.toFloat() / 180f
+        val az = rz * PI.toFloat() / 180f
+        val cX = cos(ax); val sX = sin(ax)
+        val cY = cos(ay); val sY = sin(ay)
+        val cZ = cos(az); val sZ = sin(az)
         val result = triangles.copyOf()
         for (i in result.indices step 3) {
-            result[i] = cx + (result[i] - cx) * sx
-            result[i + 1] = cy + (result[i + 1] - cy) * sy
-            result[i + 2] = cz + (result[i + 2] - cz) * sz
+            var x = (result[i] - cx) * sx
+            var y = (result[i + 1] - cy) * sy
+            var z = (result[i + 2] - cz) * sz
+            val y1 = y * cX - z * sX
+            val z1 = y * sX + z * cX
+            y = y1; z = z1
+            val x2 = x * cY + z * sY
+            val z2 = -x * sY + z * cY
+            x = x2; z = z2
+            val x3 = x * cZ - y * sZ
+            val y3 = x * sZ + y * cZ
+            x = x3; y = y3
+            result[i] = x; result[i + 1] = y; result[i + 2] = z
         }
-        return fromTriangles(result)
+        var mesh = fromTriangles(result)
+        if (placeOnBed) {
+            val mb = mesh.bounds
+            val centerX = (mb[0] + mb[3]) * 0.5f
+            val centerY = (mb[1] + mb[4]) * 0.5f
+            val minZ = mb[2]
+            val placed = mesh.triangles.copyOf()
+            for (i in placed.indices step 3) {
+                placed[i] -= centerX
+                placed[i + 1] -= centerY
+                placed[i + 2] -= minZ
+            }
+            mesh = fromTriangles(placed)
+        }
+        return mesh
     }
 }
 
