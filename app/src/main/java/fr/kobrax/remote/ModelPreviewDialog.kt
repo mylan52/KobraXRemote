@@ -17,6 +17,8 @@ import java.nio.FloatBuffer
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -27,6 +29,7 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.IOException
 import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
@@ -44,13 +47,23 @@ import kotlin.math.sqrt
 class ModelPreviewDialog(
     private val activity: Activity,
     private val uri: Uri,
-    private val onSlice: () -> Unit
+    private val onSlice: (File?) -> Unit
 ) {
     private var dialog: Dialog? = null
     private lateinit var preview: ModelPreviewView
     private lateinit var info: TextView
     private lateinit var loading: ProgressBar
     private lateinit var fileName: String
+    private var originalModel: PreviewMesh? = null
+    private var scaleX = 1f
+    private var scaleY = 1f
+    private var scaleZ = 1f
+    private lateinit var percentInput: EditText
+    private lateinit var xInput: EditText
+    private lateinit var yInput: EditText
+    private lateinit var zInput: EditText
+    private lateinit var lockProportions: CheckBox
+    private var modelReady = false
 
     fun show() {
         fileName = activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -100,6 +113,70 @@ class ModelPreviewDialog(
         }
         panel.addView(info)
 
+        panel.addView(TextView(activity).apply {
+            text = "REDIMENSIONNEMENT"
+            textSize = 13f
+            setTextColor(Color.CYAN)
+            setPadding(0, 4, 0, 2)
+        })
+        lockProportions = CheckBox(activity).apply {
+            text = "Conserver les proportions"
+            isChecked = true
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.CYAN)
+        }
+        panel.addView(lockProportions)
+        val percentRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        percentRow.addView(TextView(activity).apply {
+            text = "Échelle (%)"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        percentInput = scaleInput("100")
+        percentRow.addView(percentInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(percentRow)
+        val dimensionsRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun addDimension(label: String, input: EditText) {
+            val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            column.addView(TextView(activity).apply {
+                text = "$label (mm)"
+                textSize = 11f
+                setTextColor(Color.LTGRAY)
+            })
+            column.addView(input)
+            dimensionsRow.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 5
+            })
+        }
+        xInput = scaleInput("")
+        yInput = scaleInput("")
+        zInput = scaleInput("")
+        addDimension("X", xInput)
+        addDimension("Y", yInput)
+        addDimension("Z", zInput)
+        panel.addView(dimensionsRow)
+        val scaleActions = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        scaleActions.addView(Button(activity).apply {
+            text = "Appliquer"
+            isAllCaps = false
+            setOnClickListener { applyScaleFromFocusedField() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        scaleActions.addView(Button(activity).apply {
+            text = "Dimensions d'origine"
+            isAllCaps = false
+            setOnClickListener { resetScale() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(scaleActions)
+
         val controls = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -125,8 +202,18 @@ class ModelPreviewDialog(
             text = "Trancher ce modèle"
             isAllCaps = false
             setOnClickListener {
+                if (!modelReady) {
+                    info.text = "Attends que le modèle soit chargé avant de lancer le tranchage."
+                    return@setOnClickListener
+                }
+                val scaled = if (scaleX == 1f && scaleY == 1f && scaleZ == 1f) null else {
+                    try { createScaledStl() } catch (e: Exception) {
+                        info.text = "Impossible de préparer le modèle redimensionné : ${e.message}"
+                        return@setOnClickListener
+                    }
+                }
                 dialog?.dismiss()
-                onSlice()
+                onSlice(scaled)
             }
         }
         actions.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -150,6 +237,117 @@ class ModelPreviewDialog(
         loadModel()
     }
 
+    private fun scaleInput(value: String): EditText = EditText(activity).apply {
+        setText(value)
+        setSingleLine(true)
+        textSize = 13f
+        setTextColor(Color.WHITE)
+        setHintTextColor(Color.GRAY)
+        inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        setPadding(8, 2, 8, 2)
+    }
+
+    private fun applyScaleFromFocusedField() {
+        val model = originalModel ?: return
+        fun number(input: EditText): Float? = input.text.toString().trim().replace(',', '.').toFloatOrNull()
+        val b = model.bounds
+        val dimensions = floatArrayOf(b[3] - b[0], b[4] - b[1], b[5] - b[2])
+        val focused = when {
+            percentInput.hasFocus() -> "percent"
+            xInput.hasFocus() -> "x"
+            yInput.hasFocus() -> "y"
+            zInput.hasFocus() -> "z"
+            else -> "percent"
+        }
+        if (focused == "percent") {
+            val value = number(percentInput)
+            if (value == null || value !in 1f..1000f) {
+                info.text = "Échelle invalide : indique une valeur entre 1 et 1000 %."
+                return
+            }
+            scaleX = value / 100f
+            scaleY = scaleX
+            scaleZ = scaleX
+        } else {
+            val axis = when (focused) { "x" -> 0; "y" -> 1; else -> 2 }
+            val field = when (axis) { 0 -> xInput; 1 -> yInput; else -> zInput }
+            val value = number(field)
+            if (value == null || value <= 0f || value > 10000f) {
+                info.text = "Dimension invalide : indique une valeur entre 0 et 10000 mm."
+                return
+            }
+            val factor = value / dimensions[axis]
+            if (lockProportions.isChecked) {
+                scaleX = factor; scaleY = factor; scaleZ = factor
+            } else {
+                when (axis) { 0 -> scaleX = factor; 1 -> scaleY = factor; 2 -> scaleZ = factor }
+            }
+        }
+        updateDimensionFields()
+        preview.setModel(model.scaled(scaleX, scaleY, scaleZ))
+        info.text = String.format(java.util.Locale.FRANCE,
+            "Dimensions appliquées : %.1f × %.1f × %.1f mm · %d triangles",
+            dimensions[0] * scaleX, dimensions[1] * scaleY, dimensions[2] * scaleZ, model.triangleCount)
+    }
+
+    private fun updateDimensionFields() {
+        val model = originalModel ?: return
+        val b = model.bounds
+        percentInput.setText(String.format(java.util.Locale.US, "%.1f", scaleX * 100f))
+        xInput.setText(String.format(java.util.Locale.US, "%.2f", (b[3] - b[0]) * scaleX))
+        yInput.setText(String.format(java.util.Locale.US, "%.2f", (b[4] - b[1]) * scaleY))
+        zInput.setText(String.format(java.util.Locale.US, "%.2f", (b[5] - b[2]) * scaleZ))
+    }
+
+    private fun resetScale() {
+        scaleX = 1f; scaleY = 1f; scaleZ = 1f
+        originalModel?.let { preview.setModel(it) }
+        updateDimensionFields()
+        originalModel?.let { info.text = "Dimensions d'origine restaurées · ${it.triangleCount} triangles" }
+    }
+
+    private fun createScaledStl(): File {
+        val model = originalModel ?: throw IOException("Modèle non chargé.")
+        val points = model.triangles
+        val b = model.bounds
+        val cx = (b[0] + b[3]) * 0.5f
+        val cy = (b[1] + b[4]) * 0.5f
+        val cz = (b[2] + b[5]) * 0.5f
+        val file = File(activity.cacheDir, "modele_redimensionne_${System.currentTimeMillis()}.stl")
+        DataOutputStream(file.outputStream().buffered()).use { out ->
+            out.write(ByteArray(80))
+            writeLittleInt(out, model.triangleCount)
+            for (i in points.indices step 9) {
+                val v = FloatArray(9)
+                for (vertex in 0..2) {
+                    val p = i + vertex * 3
+                    v[vertex * 3] = cx + (points[p] - cx) * scaleX
+                    v[vertex * 3 + 1] = cy + (points[p + 1] - cy) * scaleY
+                    v[vertex * 3 + 2] = cz + (points[p + 2] - cz) * scaleZ
+                }
+                val ax = v[3] - v[0]; val ay = v[4] - v[1]; val az = v[5] - v[2]
+                val bx = v[6] - v[0]; val by = v[7] - v[1]; val bz = v[8] - v[2]
+                var nx = ay * bz - az * by
+                var ny = az * bx - ax * bz
+                var nz = ax * by - ay * bx
+                val length = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.000001f)
+                nx /= length; ny /= length; nz /= length
+                writeLittleFloat(out, nx); writeLittleFloat(out, ny); writeLittleFloat(out, nz)
+                for (value in v) writeLittleFloat(out, value)
+                out.writeShort(0)
+            }
+        }
+        return file
+    }
+
+    private fun writeLittleInt(out: DataOutputStream, value: Int) {
+        out.writeByte(value and 255); out.writeByte((value ushr 8) and 255)
+        out.writeByte((value ushr 16) and 255); out.writeByte((value ushr 24) and 255)
+    }
+
+    private fun writeLittleFloat(out: DataOutputStream, value: Float) =
+        writeLittleInt(out, java.lang.Float.floatToIntBits(value))
+
     private fun loadModel() {
         thread {
             try {
@@ -165,6 +363,9 @@ class ModelPreviewDialog(
 
                 activity.runOnUiThread {
                     loading.visibility = View.GONE
+                    originalModel = model
+                    modelReady = true
+                    updateDimensionFields()
                     preview.setModel(model)
                     val b = model.bounds
                     info.text = String.format(
@@ -387,6 +588,20 @@ private data class PreviewMesh(
             if (max(maxX - minX, max(maxY - minY, maxZ - minZ)) <= 0f) throw IOException("Modèle sans volume.")
             return PreviewMesh(points, floatArrayOf(minX, minY, minZ, maxX, maxY, maxZ), points.size / 9)
         }
+    }
+
+    fun scaled(sx: Float, sy: Float, sz: Float): PreviewMesh {
+        val b = bounds
+        val cx = (b[0] + b[3]) * 0.5f
+        val cy = (b[1] + b[4]) * 0.5f
+        val cz = (b[2] + b[5]) * 0.5f
+        val result = triangles.copyOf()
+        for (i in result.indices step 3) {
+            result[i] = cx + (result[i] - cx) * sx
+            result[i + 1] = cy + (result[i + 1] - cy) * sy
+            result[i + 2] = cz + (result[i + 2] - cz) * sz
+        }
+        return fromTriangles(result)
     }
 }
 
