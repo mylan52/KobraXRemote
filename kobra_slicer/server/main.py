@@ -209,7 +209,7 @@ async def install_printer_certificate(request: Request, authorization: Optional[
             try:
                 decoded = ssl._ssl._test_decode_cert(str(cert_path))
                 common_names = [
-                    item[0][1] for group in decoded.get("subject", [])
+                    item[1] for group in decoded.get("subject", [])
                     for item in group if item[0] == "commonName"
                 ]
             except Exception:
