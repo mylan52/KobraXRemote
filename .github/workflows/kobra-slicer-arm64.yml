@@ -70,17 +70,14 @@ jobs:
         run: |
           docker run --rm --platform linux/arm64 --entrypoint /bin/bash kobra-x-slicer:test -lc '
             set -eux
-            echo '--- Orca extracted tree ---'
-            find /opt/orca -maxdepth 5 -type f -iname '*orca*' -print | head -80
-            echo '--- executable candidates ---'
-            find /opt/orca -type f -perm /111 -print | head -100
-            ORCA_BIN=$(find /opt/orca -type f -iname '*orca-slicer*' -perm /111 -print -quit)
-            test -n "$ORCA_BIN"
-            file "$ORCA_BIN"
+            echo '--- Orca entry point ---'
+            ls -l /usr/local/bin/orca-slicer
+            test -x /usr/local/bin/orca-slicer
+            file "$(readlink -f /usr/local/bin/orca-slicer)"
             test -f "/opt/orca-profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json"
             test "$(find /opt/orca-profiles/Anycubic/process -maxdepth 1 -name "*@Anycubic Kobra X 0.4 nozzle.json" | wc -l)" -ge 9
             test "$(find /opt/orca-profiles/Anycubic/filament -maxdepth 1 -name "*@Anycubic Kobra X 0.4 nozzle.json" | wc -l)" -ge 9
-            timeout 90s xvfb-run -a /opt/orca/usr/bin/orca-slicer --help > /tmp/orca-help.txt 2>&1
+            timeout 90s xvfb-run -a /usr/local/bin/orca-slicer --help > /tmp/orca-help.txt 2>&1
             grep -E -- "--slice|--outputdir|--datadir|--load-settings|--load-filaments" /tmp/orca-help.txt
           '
       - name: Run a real Kobra X test slice
@@ -92,7 +89,7 @@ jobs:
               set -eux
               mkdir -p /tmp/orca-test-data
               printf "{\\"sparse_infill_density\\":\\"15%%\\"}" > /tmp/orca-test-output/overrides.json
-              timeout 600s xvfb-run -a /opt/orca/usr/bin/orca-slicer /tmp/orca-test.stl \
+              timeout 600s xvfb-run -a /usr/local/bin/orca-slicer /tmp/orca-test.stl \
                 --slice 0 \
                 --outputdir /tmp/orca-test-output \
                 --datadir /tmp/orca-test-data \
