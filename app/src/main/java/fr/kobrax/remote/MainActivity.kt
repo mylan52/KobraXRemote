@@ -192,6 +192,12 @@ class MainActivity : Activity() {
             )
         )
 
+        root.addView(gap(8))
+        root.addView(action("✂ Trancher un STL / 3MF sur le Raspberry Pi", true) {
+            showSlicerSettings()
+        })
+        root.addView(label("Le modèle est tranché sur le Pi 5 avec OrcaSlicer, puis le G-code peut être envoyé à l’imprimante.", 12f, Color.LTGRAY))
+
         root.addView(gap(12))
         root.addView(
             label(
@@ -509,6 +515,11 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
+        if (requestCode == 42 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { uri -> sliceModel(uri) }
+            return
+        }
+
         if (requestCode == 41 &&
             resultCode == Activity.RESULT_OK
         ) {
@@ -608,6 +619,135 @@ class MainActivity : Activity() {
                 }
             } finally {
                 temp?.delete()
+            }
+        }
+    }
+
+
+    private fun showSlicerSettings() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 12, 32, 8) }
+        val url = EditText(this).apply {
+            hint = "URL du slicer sur le Pi"; setSingleLine(true)
+            setText(prefs.getString("slicer_url", "http://100.119.86.121:8098"))
+        }
+        val token = EditText(this).apply {
+            hint = "Jeton API du slicer"; inputType = textPasswordType()
+            setText(prefs.getString("slicer_token", ""))
+        }
+        panel.addView(label("Adresse du service Raspberry Pi", 13f, Color.DKGRAY, true))
+        panel.addView(url)
+        panel.addView(label("Jeton API (configuré dans l’add-on)", 13f, Color.DKGRAY, true))
+        panel.addView(token)
+        panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
+        val process = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("0.20mm Standard", "0.12mm Standard", "0.16mm Standard", "0.28mm Draft"))
+        }
+        panel.addView(process)
+        panel.addView(label("Filament", 13f, Color.DKGRAY, true))
+        val filament = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Anycubic PLA", "Anycubic PLA+", "Anycubic PLA Matte", "Anycubic PETG"))
+        }
+        panel.addView(filament)
+        panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
+        val infill = SeekBar(this).apply { max = 100; progress = 15 }
+        panel.addView(infill)
+        android.app.AlertDialog.Builder(this).setTitle("Slicer Kobra X – Raspberry Pi")
+            .setView(panel).setNegativeButton("Annuler", null)
+            .setPositiveButton("Choisir le modèle") { _, _ ->
+                val base = url.text.toString().trim().trimEnd('/')
+                val apiToken = token.text.toString().trim()
+                if (!(base.startsWith("http://") || base.startsWith("https://")) || apiToken.isBlank()) {
+                    message("URL ou jeton du slicer invalide."); return@setPositiveButton
+                }
+                prefs.edit().putString("slicer_url", base).putString("slicer_token", apiToken)
+                    .putString("slicer_process", process.selectedItem.toString())
+                    .putString("slicer_filament", filament.selectedItem.toString())
+                    .putInt("slicer_infill", infill.progress).apply()
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE)
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("model/stl", "model/3mf", "application/sla", "application/vnd.ms-3mfdocument"))
+                }
+                startActivityForResult(intent, 42)
+            }.show()
+    }
+
+    private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
+        val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
+        val token = prefs.getString("slicer_token", "") ?: ""
+        return Request.Builder().url(base + path).header("Authorization", "Bearer $token")
+            .header("Accept", "application/json").method(method, body).build()
+    }
+
+    private fun sliceModel(uri: android.net.Uri) {
+        message("Envoi du modèle au Raspberry Pi…")
+        thread {
+            var temp: File? = null
+            try {
+                val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+                } ?: "model.stl"
+                val ext = name.substringAfterLast('.', "").lowercase()
+                if (ext !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
+                temp = File(cacheDir, "slicer_upload_$name")
+                contentResolver.openInputStream(uri)?.use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
+                    ?: throw IOException("Impossible de lire le fichier.")
+                if (temp!!.length() == 0L || temp!!.length() > 200L * 1024 * 1024) throw IOException("Fichier vide ou supérieur à 200 Mo.")
+                val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("file", name, temp!!.asRequestBody("application/octet-stream".toMediaType())).build()
+                val uploadResponse = http.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
+                val uploadText = uploadResponse.body?.string().orEmpty()
+                if (!uploadResponse.isSuccessful) throw IOException("Import refusé (${uploadResponse.code}) : $uploadText")
+                val jobId = JSONObject(uploadText).getString("job_id")
+                runOnUiThread { message("Modèle reçu. Tranchage en cours sur le Pi 5…") }
+
+                val processName = prefs.getString("slicer_process", "0.20mm Standard") ?: "0.20mm Standard"
+                val filamentName = prefs.getString("slicer_filament", "Anycubic PLA") ?: "Anycubic PLA"
+                val infillValue = prefs.getInt("slicer_infill", 15)
+                val options = JSONObject().put("process", processName).put("filament", filamentName)
+                    .put("infill", infillValue).put("plate", 0)
+                val sliceBody = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val sliceResponse = http.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute()
+                val sliceText = sliceResponse.body?.string().orEmpty()
+                if (!sliceResponse.isSuccessful) throw IOException("Tranchage refusé (${sliceResponse.code}) : $sliceText")
+                val result = JSONObject(sliceText)
+                val gcodeResponse = http.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
+                if (!gcodeResponse.isSuccessful) throw IOException("Téléchargement G-code impossible (${gcodeResponse.code}).")
+                val gcodeFile = File(cacheDir, "KobraX_$jobId.gcode")
+                gcodeResponse.body?.byteStream()?.use { input -> gcodeFile.outputStream().use { output -> input.copyTo(output) } }
+                    ?: throw IOException("Réponse G-code vide.")
+                if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
+                runOnUiThread {
+                    val stats = result.optJSONObject("statistics")
+                    val info = "Tranchage terminé.\\nProfil : $processName\\nFilament : $filamentName\\nRemplissage : $infillValue %\\n" +
+                        (if (stats != null) "Statistiques : $stats\\n" else "") +
+                        "G-code : ${gcodeFile.length() / 1024} Ko\\n\\nLancer l’impression maintenant ?"
+                    android.app.AlertDialog.Builder(this).setTitle("G-code prêt").setMessage(info)
+                        .setNegativeButton("Garder / annuler", null)
+                        .setPositiveButton("Envoyer et imprimer") { _, _ -> sendSlicedGcode(gcodeFile) }.show()
+                    message("Tranchage terminé. Vérifie les paramètres avant impression.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Erreur slicer : ${e.message}") }
+            } finally { temp?.delete() }
+        }
+    }
+
+    private fun sendSlicedGcode(file: File) {
+        message("Envoi du G-code à la Kobra X…")
+        thread {
+            try {
+                val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
+                    .addFormDataPart("select", "true").addFormDataPart("print", "true").build()
+                val response = http.newCall(request("/api/files/local", "POST", multipart)).execute()
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IOException("Upload imprimante refusé (${response.code}) : $raw")
+                runOnUiThread { message("G-code envoyé. Surveille impérativement le démarrage et la première couche."); refresh() }
+            } catch (e: Exception) {
+                runOnUiThread { message("Échec envoi imprimante : ${e.message}") }
             }
         }
     }
