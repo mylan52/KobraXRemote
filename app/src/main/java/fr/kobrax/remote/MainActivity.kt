@@ -230,6 +230,9 @@ class MainActivity : Activity() {
         root.addView(action("Analyser un fichier G-code", false) {
             pickGcodeForAnalysis()
         })
+        root.addView(action("Bibliothèque locale STL / 3MF / G-code", false) {
+            showLocalLibrary()
+        })
         root.addView(label("Analyse locale : durée estimée, couches, mouvements, filament, changements et contrôles syntaxiques simples. Aucun transfert vers l’imprimante.", 12f, Color.LTGRAY))
 
         root.addView(gap(12))
@@ -637,6 +640,11 @@ class MainActivity : Activity() {
             return
         }
 
+        if (requestCode == 45 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { importIntoLibrary(it) }
+            return
+        }
+
         if (requestCode == 43 && resultCode == Activity.RESULT_OK) {
             val destination = data?.data
             val source = pendingGcodeFile
@@ -1008,6 +1016,155 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread { message("Analyse G-code impossible : \${e.message}") }
+            }
+        }
+    }
+
+    private fun libraryDirectory(): File {
+        val dir = File(getExternalFilesDir(null) ?: filesDir, "KobraLibrary")
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("Impossible de créer la bibliothèque locale.")
+        return dir
+    }
+
+    private fun importLibraryFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, 45)
+    }
+
+    private fun showLocalLibrary() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 12, 24, 8)
+            setBackgroundColor(Color.rgb(20, 24, 32))
+        }
+        val search = EditText(this).apply {
+            hint = "Rechercher un nom de fichier…"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        panel.addView(search)
+        panel.addView(action("Importer STL, 3MF ou G-code", true) { importLibraryFile() })
+        panel.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Bibliothèque locale")
+            .setView(panel)
+            .setNegativeButton("Fermer", null)
+            .create()
+
+        fun refreshList(query: String = "") {
+            list.removeAllViews()
+            val files = try {
+                libraryDirectory().listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("stl", "3mf", "gcode", "gc") }
+                    ?.sortedByDescending { it.lastModified() } ?: emptyList()
+            } catch (e: Exception) {
+                message("Bibliothèque inaccessible : \${e.message}")
+                emptyList()
+            }
+            val filtered = files.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            if (filtered.isEmpty()) {
+                list.addView(label(if (files.isEmpty()) "Aucun fichier. Importe un STL, 3MF ou G-code." else "Aucun résultat.", 13f, Color.LTGRAY))
+                return
+            }
+            filtered.forEach { file ->
+                val ext = file.extension.uppercase()
+                val category = when (ext) {
+                    "STL" -> "Modèle STL"
+                    "3MF" -> "Projet 3MF"
+                    else -> "G-code"
+                }
+                val item = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(8, 10, 8, 10)
+                }
+                item.addView(label(file.name, 14f, Color.WHITE, true))
+                item.addView(label("$category · \${file.length() / 1024} Ko · \${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}", 11f, Color.LTGRAY))
+                val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                controls.addView(action(if (ext == "GCODE" || ext == "GC") "Analyser" else "Ouvrir / préparer", false) {
+                    if (ext == "GCODE" || ext == "GC") {
+                        analyzeGcode(android.net.Uri.fromFile(file))
+                    } else {
+                        val uri = android.net.Uri.fromFile(file)
+                        ModelPreviewDialog(this@MainActivity, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                controls.addView(action("Supprimer", false) {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Supprimer ce fichier ?")
+                        .setMessage(file.name)
+                        .setNegativeButton("Annuler", null)
+                        .setPositiveButton("Supprimer") { _, _ ->
+                            if (file.delete()) {
+                                refreshList(search.text.toString())
+                                message("Fichier supprimé de la bibliothèque.")
+                            } else message("Suppression impossible.")
+                        }.show()
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                item.addView(controls)
+                list.addView(item)
+                val divider = View(this).apply {
+                    setBackgroundColor(Color.rgb(65, 72, 84))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+                }
+                list.addView(divider)
+            }
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) { refreshList(text?.toString().orEmpty()) }
+            override fun afterTextChanged(editable: android.text.Editable?) {}
+        })
+        refreshList()
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82).toInt()
+        )
+    }
+
+    private fun importIntoLibrary(uri: android.net.Uri) {
+        thread {
+            try {
+                val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+                } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "fichier"
+                val extension = name.substringAfterLast('.', "").lowercase()
+                if (extension !in listOf("stl", "3mf", "gcode", "gc")) {
+                    throw IOException("Format refusé. Formats acceptés : STL, 3MF et G-code.")
+                }
+                val destination = File(libraryDirectory(), name.replace(Regex("""[^A-Za-z0-9._ -]"""), "_").take(120))
+                val input = contentResolver.openInputStream(uri) ?: throw IOException("Fichier source illisible.")
+                input.use { source ->
+                    destination.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 200L * 1024 * 1024) throw IOException("Fichier supérieur à 200 Mo.")
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                if (destination.length() == 0L) {
+                    destination.delete()
+                    throw IOException("Fichier vide.")
+                }
+                runOnUiThread {
+                    message("Fichier ajouté à la bibliothèque : \${destination.name}")
+                    showLocalLibrary()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Import impossible : \${e.message}") }
             }
         }
     }
