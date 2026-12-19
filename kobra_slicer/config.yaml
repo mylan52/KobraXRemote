@@ -18,7 +18,9 @@ options:
   api_token: ""
   max_upload_mb: 200
   printer_host: "192.168.1.33"
+  printer_tls_fingerprint: ""
 schema:
   api_token: password
   max_upload_mb: int
   printer_host: str
+  printer_tls_fingerprint: str
