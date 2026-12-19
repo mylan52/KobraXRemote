@@ -157,7 +157,10 @@ class ReadOnlyMonitor:
             with self._lock:
                 self._tls_error = str(exc)
                 self._snapshot["error"] = str(exc)
-            client.disconnect()
+            # Paho calls on_socket_open before it sends MQTT CONNECT. Re-raise:
+            # Paho propagates callback exceptions by default, aborting the
+            # connection before any MQTT credentials are transmitted.
+            raise
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         if getattr(reason_code, "is_failure", False):
@@ -273,6 +276,8 @@ class ReadOnlyMonitor:
                 client.disconnect()
             except Exception:
                 pass
+            if self._tls_error:
+                raise PrinterLanError(self._tls_error, 502)
             raise PrinterLanError("Échec de la connexion MQTT sécurisée à la Kobra X.", 503)
         with self._lock:
             self._client = client
