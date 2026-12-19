@@ -10,6 +10,9 @@ from unittest import mock
 
 from starlette.requests import Request
 
+_TEST_DATA = tempfile.TemporaryDirectory(prefix="kobra-slicer-tests-")
+os.environ["KOBRA_DATA_DIR"] = _TEST_DATA.name
+
 import main
 
 
