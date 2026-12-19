@@ -699,8 +699,9 @@ class MainActivity : Activity() {
             val host = uri.host ?: return false
             val parts = host.split(".")
             if (parts.size != 4 || parts.any { part ->
+                    val number = part.toIntOrNull()
                     part.isEmpty() || (part.length > 1 && part.startsWith("0")) ||
-                        part.toIntOrNull() !in 0..255
+                        number == null || number !in 0..255
                 }) return false
             val octets = parts.map { it.toInt() }
             val a = octets[0]
