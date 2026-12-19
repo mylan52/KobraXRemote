@@ -3,6 +3,6 @@ set -e
 mkdir -p /share/kobra_slicer/uploads /share/kobra_slicer/output /share/kobra_slicer/jobs /share/kobra_slicer/config
 export KOBRA_SLICER_TOKEN="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("api_token", ""))')"
 export MAX_UPLOAD_MB="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("max_upload_mb", 200))')"
-export ORCA_BIN="/opt/orca/usr/bin/orca-slicer"
+export ORCA_BIN="/opt/orca/AppRun"
 export ORCA_PROFILES="/opt/orca-profiles/Anycubic"
 exec uvicorn main:app --host 0.0.0.0 --port 8098
