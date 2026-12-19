@@ -729,9 +729,9 @@ class MainActivity : Activity() {
                 if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
                 runOnUiThread {
                     val stats = result.optJSONObject("statistics")
-                    val info = "Tranchage terminé.\\nProfil : $processName\\nFilament : $filamentName\\nRemplissage : $infillValue %\\n" +
-                        (if (stats != null) "Statistiques : $stats\\n" else "") +
-                        "G-code : ${gcodeFile.length() / 1024} Ko\\n\\nLancer l’impression maintenant ?"
+                    val info = "Tranchage terminé.\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
+                        (if (stats != null) "Statistiques : $stats\n" else "") +
+                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nLancer l’impression maintenant ?"
                     android.app.AlertDialog.Builder(this).setTitle("G-code prêt").setMessage(info)
                         .setNegativeButton("Garder / annuler", null)
                         .setPositiveButton("Envoyer et imprimer") { _, _ -> sendSlicedGcode(gcodeFile) }.show()
