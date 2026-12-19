@@ -717,11 +717,11 @@ class MainActivity : Activity() {
                 val options = JSONObject().put("process", processName).put("filament", filamentName)
                     .put("infill", infillValue).put("plate", 0)
                 val sliceBody = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-                val sliceResponse = http.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute()
+                val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute()
                 val sliceText = sliceResponse.body?.string().orEmpty()
                 if (!sliceResponse.isSuccessful) throw IOException("Tranchage refusé (${sliceResponse.code}) : $sliceText")
                 val result = JSONObject(sliceText)
-                val gcodeResponse = http.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
+                val gcodeResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
                 if (!gcodeResponse.isSuccessful) throw IOException("Téléchargement G-code impossible (${gcodeResponse.code}).")
                 val gcodeFile = File(cacheDir, "KobraX_$jobId.gcode")
                 gcodeResponse.body?.byteStream()?.use { input -> gcodeFile.outputStream().use { output -> input.copyTo(output) } }
@@ -750,7 +750,7 @@ class MainActivity : Activity() {
                 val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
                     .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
                     .addFormDataPart("select", "true").addFormDataPart("print", "true").build()
-                val response = http.newCall(request("/api/files/local", "POST", multipart)).execute()
+                val response = slicerHttp.newCall(request("/api/files/local", "POST", multipart)).execute()
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw IOException("Upload imprimante refusé (${response.code}) : $raw")
                 runOnUiThread { message("G-code envoyé. Surveille impérativement le démarrage et la première couche."); refresh() }
