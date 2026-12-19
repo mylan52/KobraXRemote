@@ -1,5 +1,5 @@
-ARG BUILD_FROM=ubuntu:24.04
-FROM ${BUILD_FROM}
+FROM ubuntu:24.04
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG BUILD_ARCH=aarch64
 ARG ORCA_VERSION=2.5.4
 ENV DEBIAN_FRONTEND=noninteractive
