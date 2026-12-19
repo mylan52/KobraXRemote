@@ -88,7 +88,9 @@ jobs:
             --entrypoint /bin/bash kobra-x-slicer:test -lc '
               set -eux
               mkdir -p /tmp/orca-test-data
-              printf "{\\"sparse_infill_density\\":\\"15%%\\"}" > /tmp/orca-test-output/overrides.json
+              cat > /tmp/orca-test-output/overrides.json <<'JSON'
+              {"sparse_infill_density":"15%"}
+              JSON
               timeout 600s xvfb-run -a /usr/local/bin/orca-slicer /tmp/orca-test.stl \
                 --slice 0 \
                 --outputdir /tmp/orca-test-output \
