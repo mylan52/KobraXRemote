@@ -236,6 +236,9 @@ class MainActivity : Activity() {
         root.addView(action("Bibliothèque locale STL / 3MF / G-code", false) {
             showLocalLibrary()
         })
+        root.addView(action("Historique des modèles consultés", false) {
+            showModelHistory()
+        })
         root.addView(label("Analyse locale : durée estimée, couches, mouvements, filament, changements et contrôles syntaxiques simples. Aucun transfert vers l’imprimante.", 12f, Color.LTGRAY))
 
         root.addView(gap(12))
@@ -1070,6 +1073,79 @@ class MainActivity : Activity() {
         startActivityForResult(intent, 45)
     }
 
+    private fun recordModelHistory(file: File) {
+        try {
+            val history = try {
+                org.json.JSONArray(prefs.getString("model_history", "[]") ?: "[]")
+            } catch (_: Exception) {
+                org.json.JSONArray()
+            }
+            val path = file.canonicalPath
+            val updated = org.json.JSONArray()
+            updated.put(JSONObject()
+                .put("path", path)
+                .put("name", file.name.take(160))
+                .put("date", System.currentTimeMillis()))
+            for (i in 0 until history.length()) {
+                val item = history.optJSONObject(i) ?: continue
+                if (item.optString("path") == path) continue
+                if (updated.length() >= 30) break
+                updated.put(item)
+            }
+            prefs.edit().putString("model_history", updated.toString()).apply()
+        } catch (_: Exception) {
+            // L'historique reste facultatif et ne doit pas bloquer l'ouverture d'un modèle.
+        }
+    }
+
+    private fun showModelHistory() {
+        val history = try {
+            org.json.JSONArray(prefs.getString("model_history", "[]") ?: "[]")
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+        val entries = (0 until history.length()).mapNotNull { index ->
+            val item = history.optJSONObject(index) ?: return@mapNotNull null
+            val file = File(item.optString("path"))
+            if (!file.isFile || file.extension.lowercase() !in listOf("stl", "3mf")) return@mapNotNull null
+            val date = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, java.util.Locale.FRANCE
+            ).format(java.util.Date(item.optLong("date")))
+            Triple(file, item.optString("name", file.name), date)
+        }
+        if (entries.isEmpty()) {
+            message("Aucun modèle consulté récemment dans la bibliothèque locale.")
+            return
+        }
+        val labels = entries.map { (file, name, date) ->
+            name + "\n" + date + " · " + (file.length() / 1024) + " Ko"
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Modèles récents (" + entries.size + ")")
+            .setItems(labels.toTypedArray()) { _, index ->
+                val file = entries[index].first
+                if (file.isFile) {
+                    recordModelHistory(file)
+                    val uri = android.net.Uri.fromFile(file)
+                    ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                } else {
+                    message("Ce fichier n'est plus disponible dans la bibliothèque.")
+                }
+            }
+            .setNeutralButton("Effacer") { _, _ ->
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Effacer l'historique des modèles ?")
+                    .setMessage("Cela efface uniquement la liste des modèles récents, pas les fichiers de la bibliothèque.")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Effacer") { _, _ ->
+                        prefs.edit().remove("model_history").apply()
+                        message("Historique des modèles effacé.")
+                    }.show()
+            }
+            .setPositiveButton("Fermer", null)
+            .show()
+    }
+
     private fun showLocalLibrary() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1134,6 +1210,7 @@ class MainActivity : Activity() {
                             .setNegativeButton("Annuler", null)
                             .show()
                     } else {
+                        recordModelHistory(file)
                         val uri = android.net.Uri.fromFile(file)
                         ModelPreviewDialog(this@MainActivity, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
                     }
