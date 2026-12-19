@@ -18,5 +18,5 @@ options:
   api_token: ""
   max_upload_mb: 200
 schema:
-  api_token: str
+  api_token: password
   max_upload_mb: int
