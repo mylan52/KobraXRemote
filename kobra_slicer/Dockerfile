@@ -33,12 +33,11 @@ RUN case "${BUILD_ARCH}" in \
     rm /tmp/orca.AppImage /tmp/orca.squashfs
 
 # AppImage layouts vary between releases; expose one stable executable path.
-RUN set -eux; \\
-    if [ -x /opt/orca/AppRun ]; then ORCA_ENTRY=/opt/orca/AppRun; \\
-    else ORCA_ENTRY="$(find -L /opt/orca -type f -perm /111 \\( -iname '*orca*slicer*' -o -iname 'orcaslicer' \\) -print -quit)"; fi; \\
-    test -n "$ORCA_ENTRY"; test -x "$ORCA_ENTRY"; \\
+RUN set -eux; \
+    if [ -x /opt/orca/AppRun ]; then ORCA_ENTRY=/opt/orca/AppRun; \
+    else ORCA_ENTRY="$(find -L /opt/orca -type f -perm /111 -iname '*orca*slicer*' -print -quit)"; fi; \
+    test -n "$ORCA_ENTRY"; test -x "$ORCA_ENTRY"; \
     ln -s "$ORCA_ENTRY" /usr/local/bin/orca-slicer
-
 # Copy the complete Anycubic profile bundle (machine/process/filament presets and base presets).
 RUN git clone --depth 1 --filter=blob:none --sparse https://github.com/OrcaSlicer/OrcaSlicer.git /tmp/orca-src && \
     git -C /tmp/orca-src sparse-checkout set resources/profiles/Anycubic && \
