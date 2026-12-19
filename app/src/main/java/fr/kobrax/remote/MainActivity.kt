@@ -735,7 +735,7 @@ class MainActivity : Activity() {
                     val stats = result.optJSONObject("statistics")
                     val info = "Tranchage terminé.\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
                         (if (stats != null) "Statistiques : $stats\n" else "") +
-                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nL'intégration Home Assistant actuelle ne permet pas encore l'envoi à la Kobra X. Tu peux enregistrer le G-code sur ton téléphone."
+                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nL'envoi direct à la Kobra X n'est pas disponible dans cette version. Enregistre le G-code sur ton téléphone."
                     android.app.AlertDialog.Builder(this).setTitle("G-code prêt").setMessage(info)
                         .setNegativeButton("Fermer", null)
                         .setPositiveButton("Enregistrer le G-code") { _, _ -> saveGcodeToDevice(gcodeFile) }
