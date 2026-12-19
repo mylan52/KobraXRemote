@@ -1166,9 +1166,14 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
         }
+        val categoryFilter = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Tous les fichiers", "STL uniquement", "3MF uniquement", "G-code uniquement"))
+        }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         panel.addView(search)
+        panel.addView(categoryFilter)
         panel.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -1179,7 +1184,7 @@ class MainActivity : Activity() {
             .create()
         panel.addView(action("Importer STL, 3MF ou G-code", true) { dialog.dismiss(); importLibraryFile() })
 
-        fun refreshList(query: String = "") {
+        fun refreshList(query: String = "", category: String = "Tous les fichiers") {
             list.removeAllViews()
             val files = try {
                 libraryDirectory().listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("stl", "3mf", "gcode", "gc") }
@@ -1188,7 +1193,16 @@ class MainActivity : Activity() {
                 message("Bibliothèque inaccessible : ${e.message}")
                 emptyList()
             }
-            val filtered = files.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            val filtered = files.filter { file ->
+                val ext = file.extension.lowercase()
+                val categoryMatches = when (category) {
+                    "STL uniquement" -> ext == "stl"
+                    "3MF uniquement" -> ext == "3mf"
+                    "G-code uniquement" -> ext == "gcode" || ext == "gc"
+                    else -> true
+                }
+                categoryMatches && file.name.contains(query.trim(), ignoreCase = true)
+            }
             if (filtered.isEmpty()) {
                 list.addView(label(if (files.isEmpty()) "Aucun fichier. Importe un STL, 3MF ou G-code." else "Aucun résultat.", 13f, Color.LTGRAY))
                 return
@@ -1230,7 +1244,7 @@ class MainActivity : Activity() {
                         .setNegativeButton("Annuler", null)
                         .setPositiveButton("Supprimer") { _, _ ->
                             if (file.delete()) {
-                                refreshList(search.text.toString())
+                                refreshList(search.text.toString(), categoryFilter.selectedItem?.toString() ?: "Tous les fichiers")
                                 message("Fichier supprimé de la bibliothèque.")
                             } else message("Suppression impossible.")
                         }.show()
@@ -1244,9 +1258,15 @@ class MainActivity : Activity() {
                 list.addView(divider)
             }
         }
+        categoryFilter.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                refreshList(search.text.toString(), categoryFilter.selectedItem?.toString() ?: "Tous les fichiers")
+            }
+        }
         search.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) { refreshList(text?.toString().orEmpty()) }
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) { refreshList(text?.toString().orEmpty(), categoryFilter.selectedItem?.toString() ?: "Tous les fichiers") }
             override fun afterTextChanged(editable: android.text.Editable?) {}
         })
         refreshList()
