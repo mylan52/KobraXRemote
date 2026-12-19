@@ -5,9 +5,20 @@ on:
   workflow_dispatch:
   push:
     branches: [ "main", "feature/pi-orcaslicer" ]
+    paths:
+      - "app/**"
+      - "build.gradle*"
+      - "settings.gradle*"
+      - "gradle.properties"
+      - "gradle/**"
+      - ".github/workflows/android-apk.yml"
 
 permissions:
   contents: read
+
+concurrency:
+  group: kobra-x-android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
