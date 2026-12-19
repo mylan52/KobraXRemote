@@ -194,7 +194,7 @@ class MainActivity : Activity() {
 
         root.addView(
             label(
-                "Envoi via l’API OctoPrint de l’intégration Anycubic. Fichier déjà tranché pour la Kobra X.",
+                "Envoi via l’API OctoPrint de l’intégration Anycubic. Active « Allow slicer uploads » dans les options de l’intégration. Fichier déjà tranché pour la Kobra X.",
                 12f,
                 Color.LTGRAY
             )
@@ -603,7 +603,7 @@ class MainActivity : Activity() {
                     .build()
 
                 val response = http.newCall(
-                    request("/api/files/local", "POST", multipart)
+                    request("/api/anycubic/octoprint/api/files/local", "POST", multipart)
                 ).execute()
 
                 val raw = response.body?.string().orEmpty()
@@ -614,10 +614,9 @@ class MainActivity : Activity() {
                     )
                 }
 
+                val printStatus = printUploadStatus(raw)
                 runOnUiThread {
-                    message(
-                        "Fichier envoyé. Vérifie l’écran de l’imprimante et surveille la première couche."
-                    )
+                    message(printStatus)
                     refresh()
                 }
 
@@ -743,6 +742,32 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Vérifie la réponse de l'API OctoPrint de l'intégration Anycubic.
+     * Un HTTP 201 confirme le transfert, pas nécessairement le démarrage physique.
+     */
+    private fun printUploadStatus(raw: String): String {
+        val payload = try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            throw IOException("Réponse imprimante illisible : $raw")
+        }
+
+        if (!payload.optBoolean("done", false)) {
+            throw IOException("L'intégration n'a pas confirmé la fin du transfert : $raw")
+        }
+
+        val anycubic = payload.optJSONObject("anycubic")
+        val effectivePrint = payload.optBoolean("effectivePrint", false)
+        val confirmed = anycubic?.optBoolean("confirmed", false) ?: false
+
+        return if (effectivePrint && confirmed) {
+            "Transfert terminé et démarrage confirmé par l'intégration Anycubic. Surveille la première couche."
+        } else {
+            "Fichier transféré, mais démarrage non confirmé. Vérifie l'état de la Kobra X dans Home Assistant avant toute nouvelle tentative."
+        }
+    }
+
     private fun sendSlicedGcode(file: File) {
         message("Envoi du G-code à la Kobra X…")
         thread {
@@ -750,10 +775,11 @@ class MainActivity : Activity() {
                 val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
                     .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
                     .addFormDataPart("select", "true").addFormDataPart("print", "true").build()
-                val response = slicerHttp.newCall(request("/api/files/local", "POST", multipart)).execute()
+                val response = slicerHttp.newCall(request("/api/anycubic/octoprint/api/files/local", "POST", multipart)).execute()
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw IOException("Upload imprimante refusé (${response.code}) : $raw")
-                runOnUiThread { message("G-code envoyé. Surveille impérativement le démarrage et la première couche."); refresh() }
+                val printStatus = printUploadStatus(raw)
+                runOnUiThread { message(printStatus); refresh() }
             } catch (e: Exception) {
                 runOnUiThread { message("Échec envoi imprimante : ${e.message}") }
             }
