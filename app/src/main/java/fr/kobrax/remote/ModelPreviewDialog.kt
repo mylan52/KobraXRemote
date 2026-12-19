@@ -189,7 +189,7 @@ class ModelPreviewDialog(
                 val coords = FloatArray(count * 9)
                 var p = 0
                 repeat(count) {
-                    repeat(3) { data.readUnsignedByte() }
+                    repeat(12) { data.readUnsignedByte() }
                     repeat(9) { coords[p++] = java.lang.Float.intBitsToFloat(readLittleInt(data)) }
                     data.readUnsignedShort()
                 }
