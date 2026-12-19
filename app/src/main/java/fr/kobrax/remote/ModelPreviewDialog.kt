@@ -554,6 +554,7 @@ class ModelPreviewDialog(
                         "\nArêtes non-manifold : " + report.nonManifoldEdges +
                         "\nTriangles dégénérés : " + report.degenerateTriangles +
                         "\nTriangles dupliqués : " + report.duplicateTriangles +
+                        "\nSurplombs estimés (> 60°) : " + report.overhangTriangles +
                         "\n\nNettoyage proposé : suppression des triangles dégénérés et doublons. Les trous ne sont pas bouchés automatiquement."
                     if (repaired.triangleCount < model.triangleCount) {
                         AlertDialog.Builder(activity).setTitle("Analyse du maillage")
@@ -858,7 +859,8 @@ private data class MeshReport(
     val boundaryEdges: Int,
     val nonManifoldEdges: Int,
     val degenerateTriangles: Int,
-    val duplicateTriangles: Int
+    val duplicateTriangles: Int,
+    val overhangTriangles: Int
 )
 
 private data class PreviewMesh(
@@ -912,6 +914,7 @@ private data class PreviewMesh(
         val trianglesSeen = HashSet<String>()
         var degenerate = 0
         var duplicate = 0
+        var overhang = 0
         var surface = 0.0
         var signedVolume = 0.0
         fun vertex(i: Int): String = (triangles[i] * 10000f).toLong().toString() + "," +
@@ -925,6 +928,7 @@ private data class PreviewMesh(
             val vx=cx-ax; val vy=cy-ay; val vz=cz-az
             val nx=uy*vz-uz*vy; val ny=uz*vx-ux*vz; val nz=ux*vy-uy*vx
             val area2=sqrt((nx*nx+ny*ny+nz*nz).toDouble())
+            if (area2 > 1e-8 && nz / area2 < -0.5) overhang++
             if (area2 < 1e-8) degenerate++
             surface += area2 * 0.5
             signedVolume += (ax.toDouble()*(by*cz-bz*cy) + ay.toDouble()*(bz*cx-bx*cz) + az.toDouble()*(bx*cy-by*cx)) / 6.0
@@ -933,7 +937,7 @@ private data class PreviewMesh(
             listOf(edge(va,vb),edge(vb,vc),edge(vc,va)).forEach { edges[it]=(edges[it]?:0)+1 }
         }
         return MeshReport(surface, kotlin.math.abs(signedVolume), edges.values.count { it == 1 },
-            edges.values.count { it > 2 }, degenerate, duplicate)
+            edges.values.count { it > 2 }, degenerate, duplicate, overhang)
     }
 
     fun repaired(): PreviewMesh {
