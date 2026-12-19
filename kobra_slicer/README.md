@@ -1,16 +1,26 @@
-# Kobra X Slicer — Raspberry Pi 5
+# Kobra X Slicer — Raspberry Pi 5 / Home Assistant OS
 
-Service API initial pour le tranchage à distance par OrcaSlicer.
+Add-on Home Assistant ARM64. Il embarque OrcaSlicer 2.5.4 et récupère le bundle de profils officiel Anycubic depuis le dépôt OrcaSlicer. Le profil machine ciblé est **Anycubic Kobra X 0.4 nozzle**.
 
-IMPORTANT : cette première version technique ne doit pas encore être utilisée pour lancer une impression. Le profil officiel Anycubic Kobra X, ses dépendances machine/process/filament et les options de tranchage doivent être chargés et validés sur un vrai STL/3MF. Le champ profile_ready reste volontairement à false tant que cette étape n'est pas faite.
+## Installation
 
-Le port 8098 doit rester accessible uniquement via le réseau privé Tailscale. Définir un jeton API fort dans les options de l'add-on.
+Le dépôt contient le manifeste `repository.yaml` à sa racine et le dossier d'add-on `kobra_slicer/`. Ajouter le dépôt GitHub à la boutique des add-ons Home Assistant, actualiser, puis installer **Kobra X Slicer**.
 
-Routes :
-- GET /health
-- POST /api/models (multipart file)
-- POST /api/jobs/{id}/slice (JSON)
-- GET /api/jobs/{id}
-- GET /api/jobs/{id}/gcode
+Dans la configuration de l'add-on, définir un jeton API long et aléatoire (obligatoire), puis démarrer l'add-on. Ne pas publier le port 8098 sur Internet. Accès depuis le téléphone uniquement par Tailscale.
 
-Données persistantes : /share/kobra_slicer.
+Données persistantes dans `/share/kobra_slicer`.
+
+## API
+
+Toutes les routes sauf `GET /health` exigent `Authorization: Bearer <api_token>`.
+
+- `GET /health` : disponibilité du moteur et état du profil.
+- `GET /api/profiles` : profils de couche et filaments disponibles.
+- `POST /api/models` : import multipart STL/3MF.
+- `POST /api/jobs/{id}/slice` : tranchage.
+- `GET /api/jobs/{id}` : état et statistiques.
+- `GET /api/jobs/{id}/gcode` : téléchargement G-code.
+
+## Validation obligatoire
+
+Le profil officiel OrcaSlicer est fourni, mais l'image ARM64 doit encore être construite et le CLI testé sur le Raspberry Pi 5. Effectuer un premier tranchage de test, vérifier le G-code et contrôler les dimensions, le démarrage, les températures et les macros avant de lancer une impression réelle. Le logiciel ne peut pas valider à distance la mécanique ni le firmware de l'imprimante.
