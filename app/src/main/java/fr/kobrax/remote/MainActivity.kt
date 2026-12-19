@@ -713,10 +713,38 @@ class MainActivity : Activity() {
                         null
                     )
 
+                    val cameraContainer = FrameLayout(this).apply {
+                        setBackgroundColor(Color.BLACK)
+                        addView(webView, FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        ))
+                    }
+
+                    val closeButton = TextView(this).apply {
+                        text = "×"
+                        textSize = 30f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        setBackgroundColor(Color.argb(170, 35, 35, 35))
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription = "Fermer la caméra"
+                    }
+                    val density = resources.displayMetrics.density
+                    val closeParams = FrameLayout.LayoutParams(
+                        (48 * density).toInt(), (48 * density).toInt()
+                    ).apply {
+                        gravity = Gravity.TOP or Gravity.END
+                        setMargins(0, (12 * density).toInt(), (12 * density).toInt(), 0)
+                    }
+                    cameraContainer.addView(closeButton, closeParams)
+
                     val dialog = Dialog(this)
                     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-                    dialog.setContentView(webView)
+                    dialog.setContentView(cameraContainer)
                     dialog.setCancelable(true)
+                    closeButton.setOnClickListener { dialog.dismiss() }
 
                     dialog.setOnDismissListener {
                         webView.stopLoading()
