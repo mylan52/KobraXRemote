@@ -66,6 +66,19 @@ class PrinterLanTests(unittest.TestCase):
         self.assertEqual(monitor._tls_error, "TLS pin mismatch")
         client.disconnect.assert_not_called()
 
+    def test_unencrypted_bootstrap_fails_closed_before_credentials(self):
+        monitor = printer_lan.ReadOnlyMonitor()
+        with mock.patch.object(printer_lan, "TLS_FINGERPRINT", "a" * 64), \\
+             mock.patch.object(printer_lan, "CERT_PATH") as cert, \\
+             mock.patch.object(printer_lan, "KEY_PATH") as key, \\
+             mock.patch.object(printer_lan, "fetch_credentials") as fetch:
+            cert.is_file.return_value = True
+            key.is_file.return_value = True
+            with self.assertRaises(printer_lan.PrinterLanError) as err:
+                monitor.connect_readonly()
+        self.assertEqual(err.exception.status, 503)
+        self.assertIn("HTTP non chiffré", str(err.exception))
+        fetch.assert_not_called()
     def test_missing_tls_pin_fails_before_lan_authentication(self):
         monitor = printer_lan.ReadOnlyMonitor()
         with mock.patch.object(printer_lan, "TLS_FINGERPRINT", ""), \
