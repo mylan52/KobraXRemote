@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: kobra-x-slicer-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test-arm64:
     runs-on: ubuntu-24.04
