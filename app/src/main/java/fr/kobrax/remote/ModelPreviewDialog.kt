@@ -3,14 +3,17 @@ package fr.kobrax.remote
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
 import android.net.Uri
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -387,50 +390,78 @@ private data class PreviewMesh(
     }
 }
 
-private class ModelPreviewView(activity: Activity) : View(activity) {
-    private var mesh: PreviewMesh? = null
-    private var yaw = -0.65f
-    private var pitch = 0.55f
-    private var zoom = 1f
+private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GLSurfaceView.Renderer {
+    @Volatile private var mesh: PreviewMesh? = null
+    @Volatile private var yaw = -0.65f
+    @Volatile private var pitch = 0.55f
+    @Volatile private var zoom = 1f
     private var lastX = 0f
     private var lastY = 0f
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 0.7f
-        color = Color.argb(55, 230, 240, 255)
-    }
+
+    private var program = 0
+    private var positionHandle = 0
+    private var normalHandle = 0
+    private var mvpHandle = 0
+    private var vertexBufferId = 0
+    private var vertexCount = 0
+    private var aspect = 1f
+
+    private val projection = FloatArray(16)
+    private val viewMatrix = FloatArray(16)
+    private val modelMatrix = FloatArray(16)
+    private val modelView = FloatArray(16)
+    private val mvp = FloatArray(16)
+
     private val scaleDetector = ScaleGestureDetector(activity,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 zoom = (zoom * detector.scaleFactor).coerceIn(0.35f, 5f)
-                invalidate()
+                requestRender()
                 return true
             }
         })
 
+    init {
+        setEGLContextClientVersion(2)
+        setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        setRenderer(this)
+        renderMode = RENDERMODE_WHEN_DIRTY
+        preserveEGLContextOnPause = true
+    }
+
     fun setModel(value: PreviewMesh) {
         mesh = value
-        resetView()
+        queueEvent {
+            uploadMesh(value)
+        }
+        requestRender()
     }
 
     fun resetView() {
         yaw = -0.65f
         pitch = 0.55f
         zoom = 1f
-        invalidate()
+        requestRender()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y; return true }
-            MotionEvent.ACTION_POINTER_DOWN -> { lastX = event.x; lastY = event.y }
+            MotionEvent.ACTION_DOWN -> {
+                lastX = event.x
+                lastY = event.y
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                lastX = event.x
+                lastY = event.y
+            }
             MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1 && !scaleDetector.isInProgress) {
                 yaw += (event.x - lastX) * 0.009f
                 pitch = (pitch + (event.y - lastY) * 0.009f).coerceIn(-1.45f, 1.45f)
-                lastX = event.x; lastY = event.y
-                invalidate()
+                lastX = event.x
+                lastY = event.y
+                requestRender()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> performClick()
         }
@@ -442,63 +473,152 @@ private class ModelPreviewView(activity: Activity) : View(activity) {
         return true
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val model = mesh ?: return
-        val b = model.bounds
-        val cx = (b[0] + b[3]) / 2f
-        val cy = (b[1] + b[4]) / 2f
-        val cz = (b[2] + b[5]) / 2f
-        val extent = max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])).coerceAtLeast(0.001f)
-        val factor = min(width, height) * 0.70f / extent * zoom
-        val cosY = cos(yaw); val sinY = sin(yaw)
-        val cosX = cos(pitch); val sinX = sin(pitch)
+    override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
+        GLES20.glClearColor(0.047f, 0.063f, 0.09f, 1f)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
 
-        data class Face(val points: FloatArray, val depth: Float, val shade: Int)
-        val faces = ArrayList<Face>(model.triangleCount)
-        val values = model.triangles
-        val renderStride = max(1, model.triangleCount / 20_000)
-        for (i in values.indices step (9 * renderStride)) {
-            val projected = FloatArray(9)
-            val rotated = Array(3) { FloatArray(3) }
+        val vertexShader = """
+            uniform mat4 uMvp;
+            attribute vec3 aPosition;
+            attribute vec3 aNormal;
+            varying vec3 vNormal;
+            void main() {
+                gl_Position = uMvp * vec4(aPosition, 1.0);
+                vNormal = aNormal;
+            }
+        """.trimIndent()
+        val fragmentShader = """
+            precision mediump float;
+            varying vec3 vNormal;
+            void main() {
+                vec3 lightDir = normalize(vec3(-0.35, 0.55, 0.75));
+                float diffuse = abs(dot(normalize(vNormal), lightDir));
+                float shade = 0.38 + 0.62 * diffuse;
+                gl_FragColor = vec4(vec3(0.20, 0.49, 0.78) * shade, 1.0);
+            }
+        """.trimIndent()
+
+        val vs = compileShader(GLES20.GL_VERTEX_SHADER, vertexShader)
+        val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShader)
+        program = GLES20.glCreateProgram()
+        GLES20.glAttachShader(program, vs)
+        GLES20.glAttachShader(program, fs)
+        GLES20.glLinkProgram(program)
+        GLES20.glDeleteShader(vs)
+        GLES20.glDeleteShader(fs)
+
+        val status = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
+        if (status[0] == 0) {
+            GLES20.glDeleteProgram(program)
+            program = 0
+            return
+        }
+
+        positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
+        normalHandle = GLES20.glGetAttribLocation(program, "aNormal")
+        mvpHandle = GLES20.glGetUniformLocation(program, "uMvp")
+        mesh?.let { uploadMesh(it) }
+    }
+
+    private fun compileShader(type: Int, source: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(shader, source)
+        GLES20.glCompileShader(shader)
+        val status = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            val error = GLES20.glGetShaderInfoLog(shader)
+            GLES20.glDeleteShader(shader)
+            throw IllegalStateException("Erreur shader OpenGL : $error")
+        }
+        return shader
+    }
+
+    private fun uploadMesh(value: PreviewMesh) {
+        if (program == 0) return
+        if (vertexBufferId != 0) {
+            GLES20.glDeleteBuffers(1, intArrayOf(vertexBufferId), 0)
+            vertexBufferId = 0
+        }
+
+        val points = value.triangles
+        val triangleCount = points.size / 9
+        val data = ByteBuffer.allocateDirect(triangleCount * 3 * 6 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+        val bounds = value.bounds
+        val cx = (bounds[0] + bounds[3]) * 0.5f
+        val cy = (bounds[1] + bounds[4]) * 0.5f
+        val cz = (bounds[2] + bounds[5]) * 0.5f
+        val extent = max(bounds[3] - bounds[0],
+            max(bounds[4] - bounds[1], bounds[5] - bounds[2])).coerceAtLeast(0.001f)
+        val normalize = 1.65f / extent
+
+        for (i in points.indices step 9) {
+            val ax = points[i + 3] - points[i]
+            val ay = points[i + 4] - points[i + 1]
+            val az = points[i + 5] - points[i + 2]
+            val bx = points[i + 6] - points[i]
+            val by = points[i + 7] - points[i + 1]
+            val bz = points[i + 8] - points[i + 2]
+            var nx = ay * bz - az * by
+            var ny = az * bx - ax * bz
+            var nz = ax * by - ay * bx
+            val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.000001f)
+            nx /= length
+            ny /= length
+            nz /= length
+
             for (v in 0..2) {
-                val x = values[i + v * 3] - cx
-                val y = values[i + v * 3 + 1] - cy
-                val z = values[i + v * 3 + 2] - cz
-                val rx = x * cosY - z * sinY
-                val rz = x * sinY + z * cosY
-                val ry = y * cosX - rz * sinX
-                val depth = y * sinX + rz * cosX
-                rotated[v][0] = rx
-                rotated[v][1] = ry
-                rotated[v][2] = depth
-                projected[v * 3] = width / 2f + rx * factor
-                projected[v * 3 + 1] = height / 2f - ry * factor
-                projected[v * 3 + 2] = depth
+                data.put((points[i + v * 3] - cx) * normalize)
+                data.put((points[i + v * 3 + 1] - cy) * normalize)
+                data.put((points[i + v * 3 + 2] - cz) * normalize)
+                data.put(nx); data.put(ny); data.put(nz)
             }
-            val ax = rotated[1][0] - rotated[0][0]
-            val ay = rotated[1][1] - rotated[0][1]
-            val az = rotated[1][2] - rotated[0][2]
-            val bx = rotated[2][0] - rotated[0][0]
-            val by = rotated[2][1] - rotated[0][1]
-            val bz = rotated[2][2] - rotated[0][2]
-            val nx = ay * bz - az * by
-            val ny = az * bx - ax * bz
-            val nz = ax * by - ay * bx
-            val length = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.0001f)
-            val light = ((nx * -0.35f + ny * 0.55f + nz * 0.75f) / length).coerceIn(-1f, 1f)
-            val shade = (105 + (light + 1f) * 65f).toInt().coerceIn(90, 235)
-            faces.add(Face(projected, (projected[2] + projected[5] + projected[8]) / 3f, shade))
         }
-        faces.sortBy { it.depth }
-        for (face in faces) {
-            val p = face.points
-            val path = Path().apply {
-                moveTo(p[0], p[1]); lineTo(p[3], p[4]); lineTo(p[6], p[7]); close()
-            }
-            fill.color = Color.rgb((face.shade * 0.48f).toInt(), (face.shade * 0.72f).toInt(), face.shade)
-            canvas.drawPath(path, fill)
-            canvas.drawPath(path, stroke)
-        }
+        data.position(0)
+
+        val ids = IntArray(1)
+        GLES20.glGenBuffers(1, ids, 0)
+        vertexBufferId = ids[0]
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBufferId)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.capacity() * 4, data, GLES20.GL_STATIC_DRAW)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        vertexCount = triangleCount * 3
+    }
+
+    override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, width: Int, height: Int) {
+        GLES20.glViewport(0, 0, width, height)
+        aspect = width.toFloat() / height.coerceAtLeast(1)
+        Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 100f)
+    }
+
+    override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        if (program == 0 || vertexBufferId == 0 || vertexCount == 0) return
+
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.rotateM(modelMatrix, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+        Matrix.rotateM(modelMatrix, 0, Math.toDegrees(pitch.toDouble()).toFloat(), 1f, 0f, 0f)
+        Matrix.scaleM(modelMatrix, 0, zoom, zoom, zoom)
+
+        Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, 3.8f, 0f, 0f, 0f, 0f, 1f, 0f)
+        Matrix.multiplyMM(modelView, 0, viewMatrix, 0, modelMatrix, 0)
+        Matrix.multiplyMM(mvp, 0, projection, 0, modelView, 0)
+
+        GLES20.glUseProgram(program)
+        GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBufferId)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glEnableVertexAttribArray(normalHandle)
+        GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 24, 0)
+        GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, 12)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        GLES20.glDisableVertexAttribArray(positionHandle)
+        GLES20.glDisableVertexAttribArray(normalHandle)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
     }
 }
