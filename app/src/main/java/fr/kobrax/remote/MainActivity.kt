@@ -204,10 +204,10 @@ class MainActivity : Activity() {
 
         root.addView(
             action(
-                "Choisir un fichier G-code et envoyer / démarrer",
-                true
+                "Envoi direct d’un G-code — indisponible",
+                false
             ) {
-                chooseFile()
+                message("L’envoi direct à la Kobra X n’est pas encore activé. Aucun transfert ni démarrage n’a été effectué.")
             }
         )
 
@@ -606,23 +606,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun chooseFile() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            type = "*/*"
-            addCategory(Intent.CATEGORY_OPENABLE)
-            putExtra(
-                Intent.EXTRA_MIME_TYPES,
-                arrayOf(
-                    ".gcode",
-                    ".3mf",
-                    "application/octet-stream"
-                )
-            )
-        }
-
-        startActivityForResult(intent, 41)
-    }
-
     @Deprecated("Deprecated in Android SDK but supported for this simple document picker")
     override fun onActivityResult(
         requestCode: Int,
@@ -634,10 +617,6 @@ class MainActivity : Activity() {
         if (requestCode == 42 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { uri -> sliceModel(uri) }
             return
-        }
-
-        if (requestCode == 41 && resultCode == Activity.RESULT_OK) {
-            message("Le transfert direct vers la Kobra X n'est pas pris en charge par l'intégration Home Assistant actuelle. Aucun envoi n'a été effectué.")
         }
 
         if (requestCode == 43 && resultCode == Activity.RESULT_OK) {
@@ -655,147 +634,6 @@ class MainActivity : Activity() {
                 }
             }
         }
-    }
-
-    private fun upload(uri: android.net.Uri, startPrint: Boolean) {
-        message("Préparation du fichier…")
-
-        thread {
-            var temp: File? = null
-
-            try {
-                val name = contentResolver.query(
-                    uri,
-                    null,
-                    null,
-                    null,
-                    null
-                )?.use { cursor ->
-                    val index = cursor.getColumnIndex(
-                        android.provider.OpenableColumns.DISPLAY_NAME
-                    )
-
-                    if (cursor.moveToFirst() && index >= 0) {
-                        cursor.getString(index)
-                    } else {
-                        null
-                    }
-                } ?: "print.gcode"
-
-                temp = File(
-                    cacheDir,
-                    name.replace(
-                        Regex("[^A-Za-z0-9._()+ -]"),
-                        "_"
-                    )
-                ).also { file ->
-                    contentResolver.openInputStream(uri)!!.use { input ->
-                        file.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                }
-
-                if (temp.length() == 0L ||
-                    temp.length() > 100L * 1024 * 1024
-                ) {
-                    throw IOException("Fichier vide ou supérieur à 100 Mo")
-                }
-
-                val fileBody = temp.asRequestBody(
-                    "application/octet-stream".toMediaType()
-                )
-
-                val multipart = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("file", temp.name, fileBody)
-                    .addFormDataPart("select", "true")
-                    .addFormDataPart("print", startPrint.toString())
-                    .build()
-
-                val response = http.newCall(
-                    request("/api/anycubic/octoprint/api/files/local", "POST", multipart)
-                ).execute()
-
-                val raw = response.body?.string().orEmpty()
-
-                if (!response.isSuccessful) {
-                    throw IOException(
-                        "Upload refusé (${response.code}) : $raw"
-                    )
-                }
-
-                val printStatus = printUploadStatus(raw)
-                runOnUiThread {
-                    message(printStatus)
-                    refresh()
-                }
-
-            } catch (e: Exception) {
-                runOnUiThread {
-                    message("Échec envoi : ${e.message}")
-                }
-            } finally {
-                temp?.delete()
-            }
-        }
-    }
-
-
-    private fun showSlicerSettings() {
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 12, 32, 8) }
-        val url = EditText(this).apply {
-            hint = "URL du slicer sur le Pi"; setSingleLine(true)
-            setText(prefs.getString("slicer_url", "http://100.119.86.121:8098"))
-        }
-        val token = EditText(this).apply {
-            hint = "Jeton API du slicer"; inputType = textPasswordType()
-            setText(prefs.getString("slicer_token", ""))
-        }
-        panel.addView(label("Adresse du service Raspberry Pi", 13f, Color.DKGRAY, true))
-        panel.addView(url)
-        panel.addView(label("Jeton API (configuré dans l’add-on)", 13f, Color.DKGRAY, true))
-        panel.addView(token)
-        panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
-        val process = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("0.20mm Standard", "0.12mm Standard", "0.16mm Standard", "0.28mm Standard"))
-        }
-        panel.addView(process)
-        panel.addView(label("Filament", 13f, Color.DKGRAY, true))
-        val filament = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Anycubic PLA", "Anycubic PLA+", "Anycubic PLA Matte", "Anycubic PETG"))
-        }
-        panel.addView(filament)
-        panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
-        val infill = SeekBar(this).apply { max = 100; progress = 15 }
-        panel.addView(infill)
-        android.app.AlertDialog.Builder(this).setTitle("Slicer Kobra X – Raspberry Pi")
-            .setView(panel).setNegativeButton("Annuler", null)
-            .setPositiveButton("Choisir le modèle") { _, _ ->
-                val base = url.text.toString().trim().trimEnd('/')
-                val apiToken = token.text.toString().trim()
-                if (!(base.startsWith("http://") || base.startsWith("https://")) || apiToken.isBlank()) {
-                    message("URL ou jeton du slicer invalide."); return@setPositiveButton
-                }
-                prefs.edit().putString("slicer_url", base).putString("slicer_token", apiToken)
-                    .putString("slicer_process", process.selectedItem.toString())
-                    .putString("slicer_filament", filament.selectedItem.toString())
-                    .putInt("slicer_infill", infill.progress).apply()
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE)
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("model/stl", "model/3mf", "application/sla", "application/vnd.ms-3mfdocument"))
-                }
-                startActivityForResult(intent, 42)
-            }.show()
-    }
-
-    private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
-        val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
-        val token = prefs.getString("slicer_token", "") ?: ""
-        return Request.Builder().url(base + path).header("Authorization", "Bearer $token")
-            .header("Accept", "application/json").method(method, body).build()
     }
 
     private fun sliceModel(uri: android.net.Uri) {
@@ -862,55 +700,6 @@ class MainActivity : Activity() {
             putExtra(Intent.EXTRA_TITLE, file.name)
         }
         startActivityForResult(intent, 43)
-    }
-
-    /**
-     * Vérifie la réponse de l'API OctoPrint de l'intégration Anycubic.
-     * Un HTTP 201 confirme le transfert, pas nécessairement le démarrage physique.
-     */
-    private fun printUploadStatus(raw: String): String {
-        val payload = try {
-            JSONObject(raw)
-        } catch (_: Exception) {
-            throw IOException("Réponse imprimante illisible : $raw")
-        }
-
-        if (!payload.optBoolean("done", false)) {
-            throw IOException("L'intégration n'a pas confirmé la fin du transfert : $raw")
-        }
-
-        val anycubic = payload.optJSONObject("anycubic")
-        val effectivePrint = payload.optBoolean("effectivePrint", false)
-        val confirmed = anycubic?.optBoolean("confirmed", false) ?: false
-        val requestedPrint = anycubic?.optBoolean("print", effectivePrint) ?: effectivePrint
-
-        if (!requestedPrint && !effectivePrint && !confirmed) {
-            return "Transfert terminé et fichier enregistré dans Home Assistant / Anycubic. Aucun démarrage demandé."
-        }
-
-        return if (effectivePrint && confirmed) {
-            "Transfert terminé et démarrage confirmé par l'intégration Anycubic. Surveille la première couche."
-        } else {
-            "Fichier transféré, mais démarrage non confirmé. Vérifie l'état de la Kobra X dans Home Assistant avant toute nouvelle tentative."
-        }
-    }
-
-    private fun sendSlicedGcode(file: File, startPrint: Boolean) {
-        message("Envoi du G-code à la Kobra X…")
-        thread {
-            try {
-                val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
-                    .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
-                    .addFormDataPart("select", "true").addFormDataPart("print", startPrint.toString()).build()
-                val response = slicerHttp.newCall(request("/api/anycubic/octoprint/api/files/local", "POST", multipart)).execute()
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IOException("Upload imprimante refusé (${response.code}) : $raw")
-                val printStatus = printUploadStatus(raw)
-                runOnUiThread { message(printStatus); refresh() }
-            } catch (e: Exception) {
-                runOnUiThread { message("Échec envoi imprimante : ${e.message}") }
-            }
-        }
     }
 
     // Caméra en plein écran immersif.
