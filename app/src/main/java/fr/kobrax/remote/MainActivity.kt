@@ -213,7 +213,7 @@ class MainActivity : Activity() {
 
         root.addView(
             label(
-                "Envoi via l’API OctoPrint de l’intégration Anycubic. Active « Allow slicer uploads » dans les options de l’intégration. Fichier déjà tranché pour la Kobra X.",
+                "L’envoi direct à l’imprimante n’est pas disponible. Le G-code est généré sur le Raspberry Pi et enregistré sur le téléphone.",
                 12f,
                 Color.LTGRAY
             )
@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         root.addView(action("✂ Trancher un STL / 3MF sur le Raspberry Pi", true) {
             showSlicerSettings()
         })
-        root.addView(label("Le modèle est tranché sur le Pi 5 avec OrcaSlicer, puis le G-code peut être envoyé à l’imprimante.", 12f, Color.LTGRAY))
+        root.addView(label("Le modèle est tranché sur le Pi 5 avec OrcaSlicer. Le G-code peut ensuite être enregistré sur le téléphone.", 12f, Color.LTGRAY))
 
         root.addView(gap(12))
         root.addView(
