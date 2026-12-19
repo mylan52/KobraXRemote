@@ -9,6 +9,7 @@ from typing import Optional
 
 from fastapi import FastAPI, UploadFile, File, Header, HTTPException
 from fastapi.responses import FileResponse
+from printer_lan import PrinterLanError, monitor
 
 ROOT = Path("/share/kobra_slicer")
 JOBS = ROOT / "jobs"
@@ -119,7 +120,7 @@ def identify_printer():
     if not isinstance(payload, dict):
         raise HTTPException(502, "Réponse /info invalide.")
     model_id = str(payload.get("modelId", ""))
-    lan_mode = payload.get("ctrlType") == "lan"
+    lan_mode = str(payload.get("ctrlType", "")).lower() == "lan"
     if not lan_mode:
         raise HTTPException(409, "Le mode LAN de l'imprimante n'est pas actif.")
     if model_id != "20030":
@@ -134,6 +135,15 @@ def identify_printer():
         "stage": "http_identity_only",
         "message": "Identité LAN confirmée. Aucune commande ni impression envoyée.",
     }
+
+
+@app.get("/api/printer/status")
+def printer_status(authorization: Optional[str] = Header(None)):
+    authorize(authorization)
+    try:
+        return monitor.connect_readonly()
+    except PrinterLanError as exc:
+        raise HTTPException(exc.status, str(exc))
 
 
 @app.get("/api/printer/identify")
