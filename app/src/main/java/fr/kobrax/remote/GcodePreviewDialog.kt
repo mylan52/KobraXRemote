@@ -50,8 +50,8 @@ class GcodePreviewDialog(
             val maxSegments = 160000
             BufferedReader(InputStreamReader(input)).use { reader ->
                 while (result.size < maxSegments) {
-                    val raw = reader.readLine() ?: break
-                    val line = raw.trim()
+                    val inputLine: String = reader.readLine() ?: break
+                    val line = inputLine.trim()
                     if (line.isEmpty()) continue
                     val comment = line.substringAfter(';', "")
                     val upperComment = comment.uppercase()
