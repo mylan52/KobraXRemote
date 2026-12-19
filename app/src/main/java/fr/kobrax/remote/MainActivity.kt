@@ -227,6 +227,10 @@ class MainActivity : Activity() {
         root.addView(action("Historique des tranchages", false) {
             showSliceHistory()
         })
+        root.addView(action("Analyser un fichier G-code", false) {
+            pickGcodeForAnalysis()
+        })
+        root.addView(label("Analyse locale : durée estimée, couches, mouvements, filament, changements et contrôles syntaxiques simples. Aucun transfert vers l’imprimante.", 12f, Color.LTGRAY))
 
         root.addView(gap(12))
         root.addView(
@@ -628,6 +632,11 @@ class MainActivity : Activity() {
             return
         }
 
+        if (requestCode == 44 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { analyzeGcode(it) }
+            return
+        }
+
         if (requestCode == 43 && resultCode == Activity.RESULT_OK) {
             val destination = data?.data
             val source = pendingGcodeFile
@@ -886,6 +895,121 @@ class MainActivity : Activity() {
             }
             .setPositiveButton("Fermer", null)
             .show()
+    }
+
+    private fun pickGcodeForAnalysis() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, 44)
+    }
+
+    private fun analyzeGcode(uri: android.net.Uri) {
+        message("Analyse locale du G-code en cours…")
+        thread {
+            try {
+                var lineCount = 0L
+                var moveCount = 0L
+                var layerCount = 0
+                var filamentChanges = 0
+                var syntaxWarnings = 0
+                var timeSeconds: Double? = null
+                var filamentMm: Double? = null
+                var filamentGrams: Double? = null
+                var hasEndCommand = false
+                val warningExamples = ArrayList<String>(5)
+                val timePattern = Regex("""(?i)(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+(?:[.,]\d+)?)\s*s)?""")
+                val numberPattern = Regex("""[-+]?(?:\d+(?:\.\d*)?|\.\d+)""")
+                val axisPattern = Regex("""([XYZE])([^\sXYZE;]+)""", RegexOption.IGNORE_CASE)
+                val validAxisPattern = Regex("""[XYZE][-+]?(?:\d+(?:\.\d*)?|\.\d+)""", RegexOption.IGNORE_CASE)
+                val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+                } ?: "Fichier G-code"
+
+                contentResolver.openInputStream(uri)?.bufferedReader()?.useLines { lines ->
+                    lines.forEach { raw ->
+                        lineCount++
+                        val line = raw.trim()
+                        if (line.isEmpty()) return@forEach
+                        val upper = line.uppercase()
+                        if (upper.startsWith(";LAYER_CHANGE") || upper.matches(Regex(""";\s*LAYER:\s*\d+.*""", RegexOption.IGNORE_CASE)) ||
+                            upper.contains("; LAYER NUM/") || upper.contains(";LAYER_NUM:")) layerCount++
+                        if (Regex("""(?:^|\s)M600(?:\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(line)) filamentChanges++
+                        if (Regex("""^(M2|M30)(?:\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(line)) hasEndCommand = true
+                        if (upper.startsWith(";TIME:")) timeSeconds = upper.substringAfter(":").trim().toDoubleOrNull() ?: timeSeconds
+                        if (upper.contains("ESTIMATED PRINTING TIME")) {
+                            val m = timePattern.matchEntire(line.substringAfter("=").trim())
+                            if (m != null) {
+                                val h = m.groupValues[1].toDoubleOrNull() ?: 0.0
+                                val min = m.groupValues[2].toDoubleOrNull() ?: 0.0
+                                val sec = m.groupValues[3].replace(',', '.').toDoubleOrNull() ?: 0.0
+                                val total = h * 3600 + min * 60 + sec
+                                if (total > 0) timeSeconds = total
+                            }
+                        }
+                        if (upper.contains("FILAMENT USED [MM]")) filamentMm = numberPattern.find(line.substringAfter("="))?.value?.toDoubleOrNull() ?: filamentMm
+                        if (upper.contains("FILAMENT USED [G]")) filamentGrams = numberPattern.find(line.substringAfter("="))?.value?.toDoubleOrNull() ?: filamentGrams
+
+                        val commandLine = line.substringBefore(";").trim()
+                        val isMove = Regex("""^G0?1(?:\s|[XYZEF])""", RegexOption.IGNORE_CASE).containsMatchIn(commandLine) ||
+                            Regex("""^G0(?:\s|[XYZEF])""", RegexOption.IGNORE_CASE).containsMatchIn(commandLine)
+                        if (isMove) {
+                            moveCount++
+                            if (Regex("""[XYZE]""", RegexOption.IGNORE_CASE).containsMatchIn(commandLine)) {
+                                val validAxes = validAxisPattern.findAll(commandLine).count()
+                                val axisTokens = axisPattern.findAll(commandLine).count()
+                                if (validAxes == 0 || axisTokens > validAxes) {
+                                    syntaxWarnings++
+                                    if (warningExamples.size < 5) warningExamples.add("Ligne $lineCount : $commandLine")
+                                }
+                            } else if (commandLine.matches(Regex("""(?i)^G0?1\s*"""))) {
+                                syntaxWarnings++
+                                if (warningExamples.size < 5) warningExamples.add("Ligne $lineCount : déplacement sans coordonnée")
+                            }
+                        }
+                    }
+                } ?: throw IOException("Impossible de lire le fichier sélectionné.")
+
+                val duration = timeSeconds?.takeIf { it > 0 }?.let { total ->
+                    val seconds = total.toLong()
+                    val hours = seconds / 3600
+                    val minutes = (seconds % 3600) / 60
+                    val secs = seconds % 60
+                    if (hours > 0) "\${hours} h \${minutes} min" else "\${minutes} min \${secs} s"
+                } ?: "Non indiquée dans le fichier"
+                val sizeBytes = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                val details = buildString {
+                    append("Fichier : ").append(name).append("\n")
+                    if (sizeBytes >= 0) append("Taille : ").append(String.format(java.util.Locale.FRANCE, "%.2f Mo", sizeBytes / 1048576.0)).append("\n")
+                    append("Lignes : ").append(lineCount).append("\n")
+                    append("Mouvements G0/G1 : ").append(moveCount).append("\n")
+                    append("Couches détectées : ").append(if (layerCount > 0) layerCount else "Non détectées").append("\n")
+                    append("Durée estimée : ").append(duration).append("\n")
+                    append("Filament : ").append(filamentMm?.let { String.format(java.util.Locale.FRANCE, "%.1f mm (%.2f m)", it, it / 1000.0) } ?: "Longueur non indiquée")
+                    filamentGrams?.let { append(" · ").append(String.format(java.util.Locale.FRANCE, "%.1f g", it)) }
+                    append("\nChangements de filament M600 : ").append(filamentChanges).append("\n")
+                    append("Commande de fin M2/M30 : ").append(if (hasEndCommand) "présente" else "non détectée").append("\n")
+                    append("Anomalies syntaxiques simples : ").append(syntaxWarnings)
+                    if (warningExamples.isNotEmpty()) {
+                        append("\n\nExemples à vérifier :\n")
+                        warningExamples.forEach { append("• ").append(it).append("\n") }
+                    }
+                    append("\n\nAnalyse indicative : elle ne remplace pas la vérification du G-code dans le slicer. Aucun code n'a été exécuté ni envoyé à l'imprimante.")
+                }
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Rapport G-code")
+                        .setMessage(details)
+                        .setPositiveButton("Fermer", null)
+                        .show()
+                    message("Analyse G-code terminée.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Analyse G-code impossible : \${e.message}") }
+            }
+        }
     }
 
     private fun saveGcodeToDevice(file: File) {
