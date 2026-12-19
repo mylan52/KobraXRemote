@@ -98,49 +98,12 @@ def health():
 
 
 def identify_printer():
-    """Read-only LAN identity check. Never returns the rotating LAN token."""
-    import ipaddress
-    import urllib.error
-    import urllib.request
-
-    if not PRINTER_HOST:
-        raise HTTPException(503, "Adresse IP de la Kobra X non configurée.")
-    try:
-        address = ipaddress.ip_address(PRINTER_HOST)
-    except ValueError:
-        raise HTTPException(400, "L'adresse de l'imprimante doit être une IP littérale.")
-    if address.version != 4 or not address.is_private or address.is_loopback or address.is_link_local:
-        raise HTTPException(400, "L'imprimante doit utiliser une adresse IPv4 privée du réseau local.")
-
-    request = urllib.request.Request(
-        f"http://{address.compressed}:18910/info",
-        headers={"Accept": "*/*", "User-Agent": "KobraXRemote/0.3"},
+    """Fail closed: the printer's HTTP /info endpoint discloses a rotating LAN token."""
+    raise HTTPException(
+        503,
+        "Identification LAN désactivée : /info transmet un jeton LAN tournant en HTTP non chiffré. "
+        "Aucune requête n'a été envoyée à l'imprimante.",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=5) as response:
-            payload = json.loads(response.read(65536).decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise HTTPException(503, "Imprimante inaccessible sur le port LAN 18910.")
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        raise HTTPException(502, "Réponse /info invalide.")
-    if not isinstance(payload, dict):
-        raise HTTPException(502, "Réponse /info invalide.")
-    model_id = str(payload.get("modelId", ""))
-    lan_mode = str(payload.get("ctrlType", "")).lower() == "lan"
-    if not lan_mode:
-        raise HTTPException(409, "Le mode LAN de l'imprimante n'est pas actif.")
-    if model_id != "20030":
-        raise HTTPException(409, f"Modèle Anycubic non pris en charge : {model_id or 'inconnu'}.")
-    return {
-        "ok": True,
-        "host": address.compressed,
-        "model": payload.get("modelName") or "Anycubic Kobra X",
-        "model_id": model_id,
-        "lan_mode": True,
-        "firmware": None,
-        "stage": "http_identity_only",
-        "message": "Identité LAN confirmée. Aucune commande ni impression envoyée.",
-    }
 
 
 @app.get("/api/printer/status")
