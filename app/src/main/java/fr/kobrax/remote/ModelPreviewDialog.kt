@@ -66,6 +66,7 @@ class ModelPreviewDialog(
     private lateinit var lockProportions: CheckBox
     private var modelReady = false
     private var lastEditedField = "percent"
+    // Les dimensions affichées sont celles de la géométrie effectivement exportée vers le slicer.
 
     fun show() {
         fileName = activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
