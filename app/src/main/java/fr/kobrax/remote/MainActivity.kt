@@ -783,7 +783,7 @@ class MainActivity : Activity() {
                 val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                     val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                     if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
-                } ?: "model.stl"
+                } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "model.stl"
                 val originalExt = name.substringAfterLast('.', "").lowercase()
                 if (originalExt !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
                 val uploadName = if (scaledFile != null) name.substringBeforeLast('.', name) + "_prepare.stl" else name
@@ -1049,7 +1049,7 @@ class MainActivity : Activity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         panel.addView(search)
-        panel.addView(action("Importer STL, 3MF ou G-code", true) { importLibraryFile() })
+        panel.addView(action("Importer STL, 3MF ou G-code", true) { dialog.dismiss(); importLibraryFile() })
         panel.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -1140,7 +1140,17 @@ class MainActivity : Activity() {
                 if (extension !in listOf("stl", "3mf", "gcode", "gc")) {
                     throw IOException("Format refusé. Formats acceptés : STL, 3MF et G-code.")
                 }
-                val destination = File(libraryDirectory(), name.replace(Regex("""[^A-Za-z0-9._ -]"""), "_").take(120))
+                val safeName = name.replace(Regex("""[^A-Za-z0-9._ -]"""), "_").take(110)
+                val directory = libraryDirectory()
+                val base = safeName.substringBeforeLast('.', safeName)
+                val suffix = safeName.substringAfterLast('.', "")
+                var destination = File(directory, safeName)
+                var duplicateIndex = 1
+                while (destination.exists()) {
+                    val candidate = if (suffix.isBlank()) "$base ($duplicateIndex)" else "$base ($duplicateIndex).$suffix"
+                    destination = File(directory, candidate)
+                    duplicateIndex++
+                }
                 val input = contentResolver.openInputStream(uri) ?: throw IOException("Fichier source illisible.")
                 input.use { source ->
                     destination.outputStream().use { output ->
