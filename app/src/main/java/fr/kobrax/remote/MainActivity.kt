@@ -659,13 +659,33 @@ class MainActivity : Activity() {
         panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
         val process = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("0.20mm Standard", "0.12mm Standard", "0.16mm Standard", "0.28mm Standard"))
+                listOf(
+                    "0.08mm Standard",
+                    "0.12mm High Quality",
+                    "0.12mm Standard",
+                    "0.16mm High Quality",
+                    "0.16mm Standard",
+                    "0.20mm High Quality",
+                    "0.20mm Standard",
+                    "0.24mm Standard",
+                    "0.28mm Standard"
+                ))
         }
         panel.addView(process)
         panel.addView(label("Filament", 13f, Color.DKGRAY, true))
         val filament = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Anycubic PLA", "Anycubic PLA+", "Anycubic PLA Matte", "Anycubic PETG"))
+                listOf(
+                    "Anycubic PLA",
+                    "Anycubic PLA+",
+                    "Anycubic PLA Matte",
+                    "Anycubic PLA Silk",
+                    "Anycubic PLA High Speed",
+                    "Anycubic PETG",
+                    "Anycubic TPU 95A",
+                    "Anycubic ABS",
+                    "Anycubic ASA"
+                ))
         }
         panel.addView(filament)
         panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
