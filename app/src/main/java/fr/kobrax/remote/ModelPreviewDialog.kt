@@ -278,7 +278,7 @@ class ModelPreviewDialog(
             setOnCheckedChangeListener { _, _ -> updateTransformedPreview() }
         }
         panel.addView(layFlat)
-        fun rotationRow(axis: String, current: () -> Int, change: (Int) -> Unit) {
+        fun rotationRow(axis: String, current: () -> Float, change: (Float) -> Unit) {
             val line = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -293,7 +293,7 @@ class ModelPreviewDialog(
                 text = "+90°"
                 isAllCaps = false
                 setOnClickListener {
-                    change((current() + 90) % 360)
+                    change((current() + 90f) % 360f)
                     line.findViewWithTag<TextView>("rotation_$axis")?.text = "Rotation $axis : ${current()}°"
                     updateTransformedPreview()
                 }
@@ -302,7 +302,7 @@ class ModelPreviewDialog(
                 text = "−90°"
                 isAllCaps = false
                 setOnClickListener {
-                    change((current() + 270) % 360)
+                    change((current() + 270f) % 360f)
                     line.findViewWithTag<TextView>("rotation_$axis")?.text = "Rotation $axis : ${current()}°"
                     updateTransformedPreview()
                 }
@@ -316,7 +316,7 @@ class ModelPreviewDialog(
             text = "Réinitialiser l’orientation"
             isAllCaps = false
             setOnClickListener {
-                this@ModelPreviewDialog.rotationX = 0; this@ModelPreviewDialog.rotationY = 0; this@ModelPreviewDialog.rotationZ = 0
+                this@ModelPreviewDialog.rotationX = 0f; this@ModelPreviewDialog.rotationY = 0f; this@ModelPreviewDialog.rotationZ = 0f
                 layFlat.isChecked = true
                 panel.findViewWithTag<TextView>("rotation_X")?.text = "Rotation X : 0°"
                 panel.findViewWithTag<TextView>("rotation_Y")?.text = "Rotation Y : 0°"
@@ -523,7 +523,7 @@ class ModelPreviewDialog(
 
     private fun hasTransform(): Boolean =
         scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
-            rotationX != 0 || rotationY != 0 || rotationZ != 0 ||
+            rotationX != 0f || rotationY != 0f || rotationZ != 0f ||
             offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
             mirrorX || mirrorY || mirrorZ || layFlat.isChecked
 
@@ -533,7 +533,7 @@ class ModelPreviewDialog(
         preview.setModel(transformed)
         val b = transformed.bounds
         info.text = String.format(java.util.Locale.FRANCE,
-            "Modèle orienté : %.1f × %.1f × %.1f mm · X %d° / Y %d° / Z %d°",
+            "Modèle orienté : %.1f × %.1f × %.1f mm · X %.0f° / Y %.0f° / Z %.0f°",
             b[3] - b[0], b[4] - b[1], b[5] - b[2], rotationX, rotationY, rotationZ)
     }
 
@@ -871,7 +871,7 @@ private data class PreviewMesh(
 
     fun transformed(
         sx: Float, sy: Float, sz: Float,
-        rx: Int, ry: Int, rz: Int,
+        rx: Float, ry: Float, rz: Float,
         placeOnBed: Boolean,
         offsetX: Float = 0f, offsetY: Float = 0f, offsetZ: Float = 0f,
         mirrorX: Boolean = false, mirrorY: Boolean = false, mirrorZ: Boolean = false
