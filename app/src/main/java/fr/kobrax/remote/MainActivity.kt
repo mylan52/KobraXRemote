@@ -619,7 +619,9 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
 
         if (requestCode == 42 && resultCode == Activity.RESULT_OK) {
-            data?.data?.let { uri -> sliceModel(uri) }
+            data?.data?.let { uri ->
+                ModelPreviewDialog(this, uri) { sliceModel(uri) }.show()
+            }
             return
         }
 
