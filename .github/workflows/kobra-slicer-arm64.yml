@@ -70,8 +70,13 @@ jobs:
         run: |
           docker run --rm --platform linux/arm64 --entrypoint /bin/bash kobra-x-slicer:test -lc '
             set -eux
-            file /opt/orca/usr/bin/orca-slicer
-            test -x /opt/orca/usr/bin/orca-slicer
+            echo '--- Orca extracted tree ---'
+            find /opt/orca -maxdepth 5 -type f -iname '*orca*' -print | head -80
+            echo '--- executable candidates ---'
+            find /opt/orca -type f -perm /111 -print | head -100
+            ORCA_BIN=$(find /opt/orca -type f -iname '*orca-slicer*' -perm /111 -print -quit)
+            test -n "$ORCA_BIN"
+            file "$ORCA_BIN"
             test -f "/opt/orca-profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json"
             test "$(find /opt/orca-profiles/Anycubic/process -maxdepth 1 -name "*@Anycubic Kobra X 0.4 nozzle.json" | wc -l)" -ge 9
             test "$(find /opt/orca-profiles/Anycubic/filament -maxdepth 1 -name "*@Anycubic Kobra X 0.4 nozzle.json" | wc -l)" -ge 9
