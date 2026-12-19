@@ -822,13 +822,13 @@ class MainActivity : Activity() {
                 val sliceText = sliceResponse.body?.string().orEmpty()
                 if (!sliceResponse.isSuccessful) throw IOException("Tranchage refusé (${sliceResponse.code}) : $sliceText")
                 val result = JSONObject(sliceText)
-                saveSliceHistory(name, processName, filamentName, infillValue, jobId)
                 val gcodeResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
                 if (!gcodeResponse.isSuccessful) throw IOException("Téléchargement G-code impossible (${gcodeResponse.code}).")
                 val gcodeFile = File(cacheDir, "KobraX_$jobId.gcode")
                 gcodeResponse.body?.byteStream()?.use { input -> gcodeFile.outputStream().use { output -> input.copyTo(output) } }
                     ?: throw IOException("Réponse G-code vide.")
                 if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
+                saveSliceHistory(name, processName, filamentName, infillValue, jobId)
                 runOnUiThread {
                     val stats = result.optJSONObject("statistics")
                     val info = "Tranchage terminé.\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
