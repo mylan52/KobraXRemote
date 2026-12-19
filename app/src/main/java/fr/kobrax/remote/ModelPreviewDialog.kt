@@ -238,7 +238,7 @@ class ModelPreviewDialog(
             text = "Réinitialiser l’orientation"
             isAllCaps = false
             setOnClickListener {
-                rotationX = 0; rotationY = 0; rotationZ = 0
+                this@ModelPreviewDialog.rotationX = 0; this@ModelPreviewDialog.rotationY = 0; this@ModelPreviewDialog.rotationZ = 0
                 layFlat.isChecked = true
                 panel.findViewWithTag<TextView>("rotation_X")?.text = "Rotation X : 0°"
                 panel.findViewWithTag<TextView>("rotation_Y")?.text = "Rotation Y : 0°"
