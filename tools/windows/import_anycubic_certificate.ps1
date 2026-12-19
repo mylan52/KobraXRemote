@@ -5,9 +5,29 @@ $ErrorActionPreference = "Stop"
 $dll = "C:\Program Files\AnycubicSlicerNext\cloud_mqtt.dll"
 if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw "DLL introuvable : $dll" }
 
-$api = Read-Host "Adresse du slicer sur Tailscale (défaut : http://100.119.86.121:8098)"
+$api = Read-Host "Adresse Tailscale du slicer (défaut : http://100.119.86.121:8098)"
 if ([string]::IsNullOrWhiteSpace($api)) { $api = "http://100.119.86.121:8098" }
 $api = $api.TrimEnd("/")
+$uri = $null
+if (-not [System.Uri]::TryCreate($api, [System.UriKind]::Absolute, [ref]$uri)) {
+    throw "URL invalide."
+}
+if (($uri.Scheme -ne "http" -and $uri.Scheme -ne "https") -or
+    $uri.Port -ne 8098 -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or
+    ($uri.AbsolutePath -ne "/") -or
+    $uri.HostNameType -ne [System.UriHostNameType]::IPv4) {
+    throw "URL refusée : une IPv4 Tailscale sur le port 8098, sans identifiants ni chemin, est obligatoire."
+}
+$ip = $null
+if (-not [System.Net.IPAddress]::TryParse($uri.Host, [ref]$ip) -or
+    $ip.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
+    throw "Adresse IPv4 invalide."
+}
+$octets = $ip.GetAddressBytes()
+if ($octets[0] -ne 100 -or $octets[1] -lt 64 -or $octets[1] -gt 127) {
+    throw "Adresse refusée : le transfert de clé privée est autorisé uniquement vers une adresse Tailscale (100.64.0.0/10)."
+}
+$api = $uri.GetLeftPart([System.UriPartial]::Authority)
 $secureToken = Read-Host "Jeton API du module Kobra X Slicer" -AsSecureString
 $ptr = [IntPtr]::Zero
 $token = $null
