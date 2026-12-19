@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var hostInput: EditText
     private lateinit var tokenInput: EditText
     private lateinit var feedback: TextView
+    private var pendingGcodeFile: File? = null
 
     private var host = "http://100.119.86.121:80"
 
@@ -528,17 +529,23 @@ class MainActivity : Activity() {
             return
         }
 
-        if (requestCode == 41 &&
-            resultCode == Activity.RESULT_OK
-        ) {
-            data?.data?.let { uri ->
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Transfert du G-code")
-                    .setMessage("Choisis un transfert sans impression ou un lancement réel. Le lancement ne sera effectué que si tu sélectionnes explicitement cette option.")
-                    .setNegativeButton("Annuler", null)
-                    .setNeutralButton("Transférer sans imprimer") { _, _ -> upload(uri, startPrint = false) }
-                    .setPositiveButton("Envoyer et imprimer") { _, _ -> upload(uri, startPrint = true) }
-                    .show()
+        if (requestCode == 41 && resultCode == Activity.RESULT_OK) {
+            message("Le transfert direct vers la Kobra X n'est pas pris en charge par l'intégration Home Assistant actuelle. Aucun envoi n'a été effectué.")
+        }
+
+        if (requestCode == 43 && resultCode == Activity.RESULT_OK) {
+            val destination = data?.data
+            val source = pendingGcodeFile
+            pendingGcodeFile = null
+            if (destination != null && source != null) {
+                try {
+                    contentResolver.openOutputStream(destination)?.use { output ->
+                        source.inputStream().use { input -> input.copyTo(output) }
+                    } ?: throw IOException("Impossible d'ouvrir le fichier de destination.")
+                    message("G-code enregistré dans l'emplacement choisi.")
+                } catch (e: Exception) {
+                    message("Enregistrement impossible : ${e.message}")
+                }
             }
         }
     }
@@ -727,17 +734,27 @@ class MainActivity : Activity() {
                     val stats = result.optJSONObject("statistics")
                     val info = "Tranchage terminé.\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
                         (if (stats != null) "Statistiques : $stats\n" else "") +
-                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nLancer l’impression maintenant ?"
+                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nL'intégration Home Assistant actuelle ne permet pas encore l'envoi à la Kobra X. Tu peux enregistrer le G-code sur ton téléphone."
                     android.app.AlertDialog.Builder(this).setTitle("G-code prêt").setMessage(info)
-                        .setNegativeButton("Garder / annuler", null)
-                        .setNeutralButton("Transférer sans imprimer") { _, _ -> sendSlicedGcode(gcodeFile, startPrint = false) }
-                        .setPositiveButton("Envoyer et imprimer") { _, _ -> sendSlicedGcode(gcodeFile, startPrint = true) }.show()
-                    message("Tranchage terminé. Vérifie les paramètres avant impression.")
+                        .setNegativeButton("Fermer", null)
+                        .setPositiveButton("Enregistrer le G-code") { _, _ -> saveGcodeToDevice(gcodeFile) }
+                        .show()
+                    message("Tranchage terminé. G-code prêt à être enregistré.")
                 }
             } catch (e: Exception) {
                 runOnUiThread { message("Erreur slicer : ${e.message}") }
             } finally { temp?.delete() }
         }
+    }
+
+    private fun saveGcodeToDevice(file: File) {
+        pendingGcodeFile = file
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, file.name)
+        }
+        startActivityForResult(intent, 43)
     }
 
     /**
