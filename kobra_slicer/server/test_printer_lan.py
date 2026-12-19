@@ -52,6 +52,20 @@ class PrinterLanTests(unittest.TestCase):
         with self.assertRaises(printer_lan.PrinterLanError):
             printer_lan.verify_peer_fingerprint(certificate, "0" * 64)
 
+    def test_tls_pin_mismatch_aborts_socket_open_before_mqtt_connect(self):
+        monitor = printer_lan.ReadOnlyMonitor()
+        client = mock.Mock()
+        sock = mock.Mock()
+        sock.getpeercert.return_value = b"untrusted-certificate"
+        with mock.patch.object(
+            printer_lan, "verify_peer_fingerprint",
+            side_effect=printer_lan.PrinterLanError("TLS pin mismatch", 502)
+        ):
+            with self.assertRaises(printer_lan.PrinterLanError):
+                monitor._on_socket_open(client, None, sock)
+        self.assertEqual(monitor._tls_error, "TLS pin mismatch")
+        client.disconnect.assert_not_called()
+
     def test_missing_tls_pin_fails_before_lan_authentication(self):
         monitor = printer_lan.ReadOnlyMonitor()
         with mock.patch.object(printer_lan, "TLS_FINGERPRINT", ""), \
