@@ -1,4 +1,4 @@
-name: Validate Kobra X Slicer ARM64 image and Orca payload
+name: Validate Kobra X Slicer ARM64 runtime and test slice
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  build-arm64:
+  build-and-test-arm64:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -21,13 +21,89 @@ jobs:
         uses: docker/setup-qemu-action@v3
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
-      - name: Build ARM64 add-on image
+      - name: Build ARM64 add-on image and load it for runtime tests
         uses: docker/build-push-action@v6
         with:
           context: ./kobra_slicer
           platforms: linux/arm64
-          push: false
+          load: true
           tags: kobra-x-slicer:test
           build-args: |
             BUILD_ARCH=aarch64
             ORCA_VERSION=2.5.4
+      - name: Create minimal STL test model
+        run: |
+          mkdir -p "${{ github.workspace }}/orca-test-output"
+          cat > "${{ github.workspace }}/orca-test.stl" <<'STL'
+          solid tetra
+          facet normal 0 0 1
+            outer loop
+              vertex 0 0 0
+              vertex 20 0 0
+              vertex 0 20 0
+            endloop
+          endfacet
+          facet normal 0 1 0
+            outer loop
+              vertex 0 0 0
+              vertex 0 20 0
+              vertex 0 0 20
+            endloop
+          endfacet
+          facet normal 1 0 0
+            outer loop
+              vertex 0 0 0
+              vertex 0 0 20
+              vertex 20 0 0
+            endloop
+          endfacet
+          facet normal 1 1 1
+            outer loop
+              vertex 20 0 0
+              vertex 0 0 20
+              vertex 0 20 0
+            endloop
+          endfacet
+          endsolid tetra
+          STL
+      - name: Verify OrcaSlicer runtime and official Kobra X profiles
+        run: |
+          docker run --rm --platform linux/arm64 --entrypoint /bin/bash kobra-x-slicer:test -lc '
+            set -eux
+            file /opt/orca/usr/bin/orca-slicer
+            test -x /opt/orca/usr/bin/orca-slicer
+            test -f "/opt/orca-profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json"
+            test "$(find /opt/orca-profiles/Anycubic/process -maxdepth 1 -name "*@Anycubic Kobra X 0.4 nozzle.json" | wc -l)" -ge 9
+            test "$(find /opt/orca-profiles/Anycubic/filament -maxdepth 1 -name "*@Anycubic Kobra X 0.4 nozzle.json" | wc -l)" -ge 9
+            timeout 90s xvfb-run -a /opt/orca/usr/bin/orca-slicer --help > /tmp/orca-help.txt 2>&1
+            grep -E -- "--slice|--outputdir|--datadir|--load-settings|--load-filaments" /tmp/orca-help.txt
+          '
+      - name: Run a real Kobra X test slice
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "${{ github.workspace }}/orca-test.stl:/tmp/orca-test.stl:ro" \
+            -v "${{ github.workspace }}/orca-test-output:/tmp/orca-test-output" \
+            --entrypoint /bin/bash kobra-x-slicer:test -lc '
+              set -eux
+              mkdir -p /tmp/orca-test-data
+              printf "{\\"sparse_infill_density\\":\\"15%%\\"}" > /tmp/orca-test-output/overrides.json
+              timeout 600s xvfb-run -a /opt/orca/usr/bin/orca-slicer /tmp/orca-test.stl \
+                --slice 0 \
+                --outputdir /tmp/orca-test-output \
+                --datadir /tmp/orca-test-data \
+                --load-settings "/opt/orca-profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json;/opt/orca-profiles/Anycubic/process/0.20mm Standard @Anycubic Kobra X 0.4 nozzle.json;/tmp/orca-test-output/overrides.json" \
+                --load-filaments "/opt/orca-profiles/Anycubic/filament/Anycubic PLA @Anycubic Kobra X 0.4 nozzle.json" \
+                --export-statistics
+              find /tmp/orca-test-output -maxdepth 1 -type f -printf "%f %s bytes\\n"
+              test -n "$(find /tmp/orca-test-output -maxdepth 1 -name "*.gcode" -print -quit)"
+              test -s "$(find /tmp/orca-test-output -maxdepth 1 -name "*.gcode" -print -quit)"
+            '
+      - name: Upload test G-code and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kobra-x-slicer-arm64-test-output
+          path: |
+            orca-test-output/
+            orca-test.stl
+          if-no-files-found: ignore
