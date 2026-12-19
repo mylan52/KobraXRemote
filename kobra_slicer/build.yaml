@@ -2,4 +2,3 @@ build_from:
   aarch64: ubuntu:24.04
 args:
   ORCA_VERSION: "2.5.4"
-  ORCA_ARCH: "aarch64"
