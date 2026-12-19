@@ -34,10 +34,11 @@ RUN case "${BUILD_ARCH}" in \
 
 # Copy the complete Anycubic profile bundle (machine/process/filament presets and base presets).
 RUN git clone --depth 1 --filter=blob:none --sparse https://github.com/OrcaSlicer/OrcaSlicer.git /tmp/orca-src && \
-    git -C /tmp/orca-src sparse-checkout set resources/profiles/Anycubic resources/profiles/Anycubic.json && \
+    git -C /tmp/orca-src sparse-checkout set resources/profiles/Anycubic && \
     mkdir -p /opt/orca-profiles && \
     cp -a /tmp/orca-src/resources/profiles/Anycubic /opt/orca-profiles/ && \
-    cp /tmp/orca-src/resources/profiles/Anycubic.json /opt/orca-profiles/ && \
+    curl -fL https://raw.githubusercontent.com/OrcaSlicer/OrcaSlicer/main/resources/profiles/Anycubic.json -o /opt/orca-profiles/Anycubic.json && \
+    test -s /opt/orca-profiles/Anycubic.json && \
     rm -rf /tmp/orca-src
 
 COPY server/ /app/
