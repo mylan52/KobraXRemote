@@ -230,6 +230,9 @@ class MainActivity : Activity() {
         root.addView(action("Analyser un fichier G-code", false) {
             pickGcodeForAnalysis()
         })
+        root.addView(action("Visualiser un G-code couche par couche", false) {
+            pickGcodeForPreview()
+        })
         root.addView(action("Bibliothèque locale STL / 3MF / G-code", false) {
             showLocalLibrary()
         })
@@ -640,6 +643,11 @@ class MainActivity : Activity() {
             return
         }
 
+        if (requestCode == 46 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { previewGcode(it) }
+            return
+        }
+
         if (requestCode == 45 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { importIntoLibrary(it) }
             return
@@ -913,6 +921,34 @@ class MainActivity : Activity() {
         startActivityForResult(intent, 44)
     }
 
+    private fun pickGcodeForPreview() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, 46)
+    }
+
+    private fun previewGcode(uri: android.net.Uri) {
+        message("Lecture locale du parcours G-code…")
+        thread {
+            try {
+                val input = contentResolver.openInputStream(uri) ?: throw IOException("Fichier illisible.")
+                val preview = input.use { GcodePreviewDialog.parse(it) }
+                runOnUiThread {
+                    if (preview.segments.isEmpty()) {
+                        message("Aucun déplacement exploitable trouvé dans ce G-code.")
+                    } else {
+                        GcodePreviewDialog(this, preview).show()
+                        message("Aperçu G-code chargé : ${preview.layerCount} couches.")
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Aperçu G-code impossible : ${e.message}") }
+            }
+        }
+    }
+
     private fun analyzeGcode(uri: android.net.Uri) {
         message("Analyse locale du G-code en cours…")
         thread {
@@ -1089,7 +1125,14 @@ class MainActivity : Activity() {
                 val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 controls.addView(action(if (ext == "GCODE" || ext == "GC") "Analyser" else "Ouvrir / préparer", false) {
                     if (ext == "GCODE" || ext == "GC") {
-                        analyzeGcode(android.net.Uri.fromFile(file))
+                        val uri = android.net.Uri.fromFile(file)
+                        android.app.AlertDialog.Builder(this@MainActivity)
+                            .setTitle(file.name)
+                            .setItems(arrayOf("Analyser", "Visualiser couche par couche")) { _, choice ->
+                                if (choice == 0) analyzeGcode(uri) else previewGcode(uri)
+                            }
+                            .setNegativeButton("Annuler", null)
+                            .show()
                     } else {
                         val uri = android.net.Uri.fromFile(file)
                         ModelPreviewDialog(this@MainActivity, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
