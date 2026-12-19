@@ -238,6 +238,16 @@ class ReadOnlyMonitor:
                 "anycubic_slicer_key.pem dans /share/kobra_slicer/config/ (clé privée jamais à partager).", 409)
         if len(TLS_FINGERPRINT) != 64 or any(ch not in "0123456789abcdef" for ch in TLS_FINGERPRINT):
             raise PrinterLanError("Empreinte TLS de la Kobra X non configurée : connexion refusée.", 409)
+        # The printer's credential bootstrap currently uses plain HTTP on port
+        # 18910 (/info -> /ctrl). Pinning the separate MQTT TLS endpoint does
+        # not authenticate or encrypt that HTTP exchange. Do not fetch the
+        # rotating LAN token or MQTT credentials until a secure bootstrap
+        # transport has been verified for this firmware.
+        raise PrinterLanError(
+            "Lecture MQTT désactivée : l'authentification LAN Anycubic utilise actuellement "
+            "un échange HTTP non chiffré. Aucun identifiant n'a été demandé à l'imprimante.",
+            503,
+        )
         creds = fetch_credentials(host)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
