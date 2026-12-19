@@ -102,8 +102,8 @@ def identify_printer():
         address = ipaddress.ip_address(PRINTER_HOST)
     except ValueError:
         raise HTTPException(400, "L'adresse de l'imprimante doit être une IP littérale.")
-    if not address.is_private:
-        raise HTTPException(400, "L'imprimante doit être sur un réseau privé.")
+    if address.version != 4 or not address.is_private or address.is_loopback or address.is_link_local:
+        raise HTTPException(400, "L'imprimante doit utiliser une adresse IPv4 privée du réseau local.")
 
     request = urllib.request.Request(
         f"http://{address.compressed}:18910/info",
@@ -115,6 +115,8 @@ def identify_printer():
     except (urllib.error.URLError, TimeoutError, OSError):
         raise HTTPException(503, "Imprimante inaccessible sur le port LAN 18910.")
     except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(502, "Réponse /info invalide.")
+    if not isinstance(payload, dict):
         raise HTTPException(502, "Réponse /info invalide.")
     model_id = str(payload.get("modelId", ""))
     lan_mode = payload.get("ctrlType") == "lan"
