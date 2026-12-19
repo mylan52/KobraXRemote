@@ -1,0 +1,33 @@
+name: Validate Kobra X Slicer ARM64 image
+
+on:
+  push:
+    branches: [ "feature/pi-orcaslicer" ]
+    paths:
+      - "kobra_slicer/**"
+      - ".github/workflows/kobra-slicer-arm64.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build ARM64 add-on image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./kobra_slicer
+          platforms: linux/arm64
+          push: false
+          tags: kobra-x-slicer:test
+          build-args: |
+            BUILD_ARCH=aarch64
+            ORCA_VERSION=2.5.4
