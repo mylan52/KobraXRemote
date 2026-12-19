@@ -4,10 +4,13 @@ package fr.kobrax.remote
 import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceError
 import android.widget.*
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -22,6 +25,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -35,8 +39,7 @@ class MainActivity : Activity() {
     private lateinit var tokenInput: EditText
     private lateinit var feedback: TextView
 
-    private var host = "http://100.119.86.121:8123"
-    private val printer = "Anycubic Kobra X"
+    private var host = "http://100.119.86.121:80"
 
     private val ids = linkedMapOf(
         "État" to "sensor.anycubic_kobra_x_status",
@@ -80,7 +83,13 @@ class MainActivity : Activity() {
         setContentView(scroll)
 
         root.addView(label("KOBRA X REMOTE", 25f, Color.WHITE, true))
-        root.addView(label("Contrôle local via Home Assistant + Tailscale", 13f, Color.LTGRAY))
+        root.addView(
+            label(
+                "Contrôle local via Home Assistant + Tailscale",
+                13f,
+                Color.LTGRAY
+            )
+        )
         root.addView(gap(14))
 
         hostInput = edit(host, "Adresse Home Assistant")
@@ -89,11 +98,15 @@ class MainActivity : Activity() {
         tokenInput = edit("", "Jeton HA (saisi ici, jamais partagé)").apply {
             inputType = textPasswordType()
         }
+
         tokenInput.setText(prefs.getString("token", ""))
         root.addView(tokenInput)
 
         row {
-            addView(action("Enregistrer", false) { saveConfig() }, weight())
+            addView(action("Enregistrer", false) {
+                saveConfig()
+            }, weight())
+
             addView(action("Tester / actualiser", true) {
                 saveConfig()
                 refresh()
@@ -105,6 +118,7 @@ class MainActivity : Activity() {
         root.addView(gap(12))
 
         root.addView(label("SURVEILLANCE", 15f, Color.CYAN, true))
+
         statusText = label("Connexion en attente…", 15f, Color.WHITE)
         root.addView(statusText)
 
@@ -116,6 +130,7 @@ class MainActivity : Activity() {
             max = 100
             progress = 0
         }
+
         root.addView(progress)
         root.addView(gap(14))
 
@@ -141,20 +156,29 @@ class MainActivity : Activity() {
             }, weight())
 
             addView(action("Lumière caméra", false) {
-                toggleLight("light.salle_a_manger_anycubic_kobra_x_camera_light")
+                toggleLight(
+                    "light.salle_a_manger_anycubic_kobra_x_camera_light"
+                )
             }, weight())
 
             addView(action("Lumière enceinte", false) {
-                toggleLight("light.salle_a_manger_anycubic_kobra_x_chamber_light")
+                toggleLight(
+                    "light.salle_a_manger_anycubic_kobra_x_chamber_light"
+                )
             }, weight())
         }
 
         root.addView(gap(12))
         root.addView(label("IMPRESSION", 15f, Color.CYAN, true))
 
-        root.addView(action("Choisir un fichier G-code et envoyer / démarrer", true) {
-            chooseFile()
-        })
+        root.addView(
+            action(
+                "Choisir un fichier G-code et envoyer / démarrer",
+                true
+            ) {
+                chooseFile()
+            }
+        )
 
         root.addView(
             label(
@@ -165,7 +189,14 @@ class MainActivity : Activity() {
         )
 
         root.addView(gap(12))
-        root.addView(label("RÉGLAGES PENDANT L’IMPRESSION", 15f, Color.CYAN, true))
+        root.addView(
+            label(
+                "RÉGLAGES PENDANT L’IMPRESSION",
+                15f,
+                Color.CYAN,
+                true
+            )
+        )
 
         row {
             addView(action("Vitesse silencieuse", false) {
@@ -233,9 +264,9 @@ class MainActivity : Activity() {
         root.addView(input)
 
         root.addView(action("Appliquer", false) {
-            val v = input.text.toString().toFloatOrNull()
+            val value = input.text.toString().toFloatOrNull()
 
-            if (v == null || v < min || v > max) {
+            if (value == null || value < min || value > max) {
                 message("Valeur invalide ($min–$max)")
             } else {
                 callService(
@@ -243,7 +274,7 @@ class MainActivity : Activity() {
                     "set_value",
                     JSONObject()
                         .put("entity_id", entity)
-                        .put("value", v)
+                        .put("value", value)
                 )
             }
         })
@@ -251,9 +282,12 @@ class MainActivity : Activity() {
 
     private fun saveConfig() {
         host = hostInput.text.toString().trim().trimEnd('/')
+
         val token = tokenInput.text.toString().trim()
 
-        if (!host.startsWith("http://") && !host.startsWith("https://")) {
+        if (!host.startsWith("http://") &&
+            !host.startsWith("https://")
+        ) {
             message("Adresse invalide : indique http:// ou https://")
             return
         }
@@ -269,6 +303,7 @@ class MainActivity : Activity() {
             .apply()
 
         tokenInput.setText(token)
+
         message("Configuration enregistrée de manière chiffrée sur le téléphone.")
     }
 
@@ -280,17 +315,18 @@ class MainActivity : Activity() {
     ): Request {
         val token = prefs.getString("token", "") ?: ""
 
-        val b = Request.Builder()
+        val builder = Request.Builder()
             .url(host + path)
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/json")
 
         if (contentType != null) {
-            b.header("Content-Type", contentType)
+            builder.header("Content-Type", contentType)
         }
 
-        b.method(method, body)
-        return b.build()
+        builder.method(method, body)
+
+        return builder.build()
     }
 
     private fun refresh() {
@@ -303,23 +339,24 @@ class MainActivity : Activity() {
                 val result = linkedMapOf<String, String>()
 
                 for ((name, entity) in ids) {
-                    val r = http.newCall(
+                    val response = http.newCall(
                         request("/api/states/$entity")
                     ).execute()
 
-                    val raw = r.body?.string().orEmpty()
+                    val raw = response.body?.string().orEmpty()
 
-                    if (!r.isSuccessful) {
-                        throw IOException("HA ${r.code} : $raw")
+                    if (!response.isSuccessful) {
+                        throw IOException("HA ${response.code} : $raw")
                     }
 
                     result[name] = JSONObject(raw).optString("state", "—")
                 }
 
                 runOnUiThread {
-                    val p = result["Progression"]?.toFloatOrNull()?.toInt() ?: 0
+                    val percentage =
+                        result["Progression"]?.toFloatOrNull()?.toInt() ?: 0
 
-                    progress.progress = p.coerceIn(0, 100)
+                    progress.progress = percentage.coerceIn(0, 100)
 
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
@@ -327,6 +364,7 @@ class MainActivity : Activity() {
 
                     message("Données mises à jour.")
                 }
+
             } catch (e: Exception) {
                 runOnUiThread {
                     message("Connexion impossible : ${e.message}")
@@ -354,20 +392,25 @@ class MainActivity : Activity() {
                     "application/json; charset=utf-8".toMediaType()
                 )
 
-                val r = http.newCall(
-                    request("/api/services/$domain/$service", "POST", body)
+                val response = http.newCall(
+                    request(
+                        "/api/services/$domain/$service",
+                        "POST",
+                        body
+                    )
                 ).execute()
 
-                val raw = r.body?.string().orEmpty()
+                val raw = response.body?.string().orEmpty()
 
-                if (!r.isSuccessful) {
-                    throw IOException("HA ${r.code} : $raw")
+                if (!response.isSuccessful) {
+                    throw IOException("HA ${response.code} : $raw")
                 }
 
                 runOnUiThread {
                     message("Commande envoyée.")
                     refresh()
                 }
+
             } catch (e: Exception) {
                 runOnUiThread {
                     message("Échec : ${e.message}")
@@ -379,15 +422,23 @@ class MainActivity : Activity() {
     private fun toggleLight(entity: String) {
         thread {
             try {
-                val r = http.newCall(
+                val response = http.newCall(
                     request("/api/states/$entity")
                 ).execute()
 
-                val state = JSONObject(
-                    r.body?.string().orEmpty()
-                ).optString("state")
+                val raw = response.body?.string().orEmpty()
 
-                val service = if (state == "on") "turn_off" else "turn_on"
+                if (!response.isSuccessful) {
+                    throw IOException("Lecture lumière HA ${response.code}")
+                }
+
+                val state = JSONObject(raw).optString("state")
+
+                val service = if (state == "on") {
+                    "turn_off"
+                } else {
+                    "turn_on"
+                }
 
                 runOnUiThread {
                     callService(
@@ -396,6 +447,7 @@ class MainActivity : Activity() {
                         JSONObject().put("entity_id", entity)
                     )
                 }
+
             } catch (e: Exception) {
                 runOnUiThread {
                     message("Échec lecture lumière : ${e.message}")
@@ -409,7 +461,10 @@ class MainActivity : Activity() {
             "select",
             "select_option",
             JSONObject()
-                .put("entity_id", "select.anycubic_kobra_x_print_speed")
+                .put(
+                    "entity_id",
+                    "select.anycubic_kobra_x_print_speed"
+                )
                 .put("option", option)
         )
     }
@@ -426,16 +481,20 @@ class MainActivity : Activity() {
     }
 
     private fun chooseFile() {
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type = "*/*"
             addCategory(Intent.CATEGORY_OPENABLE)
             putExtra(
                 Intent.EXTRA_MIME_TYPES,
-                arrayOf(".gcode", ".3mf", "application/octet-stream")
+                arrayOf(
+                    ".gcode",
+                    ".3mf",
+                    "application/octet-stream"
+                )
             )
         }
 
-        startActivityForResult(i, 41)
+        startActivityForResult(intent, 41)
     }
 
     @Deprecated("Deprecated in Android SDK but supported for this simple document picker")
@@ -446,7 +505,9 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (requestCode == 41 && resultCode == Activity.RESULT_OK) {
+        if (requestCode == 41 &&
+            resultCode == Activity.RESULT_OK
+        ) {
             data?.data?.let { uri ->
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Envoyer et démarrer ?")
@@ -475,13 +536,13 @@ class MainActivity : Activity() {
                     null,
                     null,
                     null
-                )?.use { c ->
-                    if (c.moveToFirst()) {
-                        c.getString(
-                            c.getColumnIndex(
-                                android.provider.OpenableColumns.DISPLAY_NAME
-                            ).coerceAtLeast(0)
-                        )
+                )?.use { cursor ->
+                    val index = cursor.getColumnIndex(
+                        android.provider.OpenableColumns.DISPLAY_NAME
+                    )
+
+                    if (cursor.moveToFirst() && index >= 0) {
+                        cursor.getString(index)
                     } else {
                         null
                     }
@@ -489,21 +550,27 @@ class MainActivity : Activity() {
 
                 temp = File(
                     cacheDir,
-                    name.replace(Regex("[^A-Za-z0-9._()+ -]"), "_")
-                ).also { f ->
+                    name.replace(
+                        Regex("[^A-Za-z0-9._()+ -]"),
+                        "_"
+                    )
+                ).also { file ->
                     contentResolver.openInputStream(uri)!!.use { input ->
-                        f.outputStream().use { output ->
+                        file.outputStream().use { output ->
                             input.copyTo(output)
                         }
                     }
                 }
 
-                if (temp.length() == 0L || temp.length() > 100L * 1024 * 1024) {
+                if (temp.length() == 0L ||
+                    temp.length() > 100L * 1024 * 1024
+                ) {
                     throw IOException("Fichier vide ou supérieur à 100 Mo")
                 }
 
-                val mime = "application/octet-stream".toMediaType()
-                val fileBody = temp.asRequestBody(mime)
+                val fileBody = temp.asRequestBody(
+                    "application/octet-stream".toMediaType()
+                )
 
                 val multipart = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
@@ -512,14 +579,16 @@ class MainActivity : Activity() {
                     .addFormDataPart("print", "true")
                     .build()
 
-                val r = http.newCall(
+                val response = http.newCall(
                     request("/api/files/local", "POST", multipart)
                 ).execute()
 
-                val raw = r.body?.string().orEmpty()
+                val raw = response.body?.string().orEmpty()
 
-                if (!r.isSuccessful) {
-                    throw IOException("Upload refusé (${r.code}) : $raw")
+                if (!response.isSuccessful) {
+                    throw IOException(
+                        "Upload refusé (${response.code}) : $raw"
+                    )
                 }
 
                 runOnUiThread {
@@ -528,6 +597,7 @@ class MainActivity : Activity() {
                     )
                     refresh()
                 }
+
             } catch (e: Exception) {
                 runOnUiThread {
                     message("Échec envoi : ${e.message}")
@@ -538,101 +608,68 @@ class MainActivity : Activity() {
         }
     }
 
-    
-private fun cameraSnapshot() {
-    message("Chargement de la caméra…")
+    // Affichage de l'interface Home Assistant dans une WebView.
+    // La première ouverture peut demander une connexion HA.
+    private fun cameraSnapshot() {
+        message("Ouverture de l'interface caméra…")
 
-    thread {
-        try {
-            // 1. Récupérer l'état et les attributs de la caméra
-            val stateResponse = http.newCall(
-                request("/api/states/camera.anycubic_kobra_x_camera")
-            ).execute()
+        val webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
 
-            val stateRaw = stateResponse.body?.string().orEmpty()
+            webViewClient = object : WebViewClient() {
 
-            if (!stateResponse.isSuccessful) {
-                throw IOException("Lecture caméra HA ${stateResponse.code} : $stateRaw")
-            }
-
-            val attributes = JSONObject(stateRaw).getJSONObject("attributes")
-            val picturePath = attributes.optString("entity_picture")
-
-            if (picturePath.isBlank()) {
-                throw IOException("Attribut entity_picture absent")
-            }
-
-            // 2. Télécharger l'image avec le jeton HA
-            val imageUrl = if (picturePath.startsWith("http")) {
-                picturePath
-            } else {
-                host + if (picturePath.startsWith("/")) picturePath
-                else "/$picturePath"
-            }
-
-            val imageRequest = Request.Builder()
-                .url(imageUrl)
-                .header(
-                    "Authorization",
-                    "Bearer ${prefs.getString("token", "") ?: ""}"
-                )
-                .header("Accept", "image/*")
-                .build()
-
-            val imageResponse = http.newCall(imageRequest).execute()
-
-            if (!imageResponse.isSuccessful) {
-            val errorBody = imageResponse.body?.string().orEmpty()
-             throw IOException(
-        "Téléchargement image HA ${imageResponse.code} : $errorBody"
-            )
-        }
-
-        val imageBytes = imageResponse.body?.bytes()
-            ?: throw IOException("Image vide")
-
-            val bitmap = BitmapFactory.decodeByteArray(
-                imageBytes,
-                0,
-                imageBytes.size
-            ) ?: throw IOException("Format d'image non reconnu")
-
-            runOnUiThread {
-                val imageView = ImageView(this).apply {
-                    setImageBitmap(bitmap)
-                    adjustViewBounds = true
-                    scaleType = ImageView.ScaleType.FIT_CENTER
+                override fun onPageFinished(
+                    view: WebView?,
+                    url: String?
+                ) {
+                    message("Interface Home Assistant chargée.")
                 }
 
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Caméra Anycubic Kobra X")
-                    .setView(imageView)
-                    .setPositiveButton("Fermer", null)
-                    .show()
-
-                message("Image caméra reçue.")
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        message(
+                            "Erreur caméra : ${error?.description}"
+                        )
+                    }
+                }
             }
 
-        } catch (e: Exception) {
-            runOnUiThread {
-                message("Erreur caméra : ${e.message}")
-            }
+            loadUrl("$host/lovelace")
         }
+
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Caméra Anycubic Kobra X")
+            .setView(webView)
+            .setPositiveButton("Fermer", null)
+            .create()
+
+        dialog.setOnDismissListener {
+            webView.stopLoading()
+            webView.destroy()
+        }
+
+        dialog.show()
     }
-}
-    private fun message(s: String) {
+
+    private fun message(text: String) {
         if (::feedback.isInitialized) {
-            feedback.text = s
+            feedback.text = text
         }
     }
 
     private fun label(
-        s: String,
+        text: String,
         size: Float,
         color: Int,
         bold: Boolean = false
     ) = TextView(this).apply {
-        text = s
+        this.text = text
         textSize = size
         setTextColor(color)
 
@@ -659,8 +696,8 @@ private fun cameraSnapshot() {
         android.text.InputType.TYPE_CLASS_TEXT or
             android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
 
-    private fun gap(h: Int) = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(1, h)
+    private fun gap(height: Int) = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(1, height)
     }
 
     private fun weight() =
@@ -671,13 +708,13 @@ private fun cameraSnapshot() {
         )
 
     private fun row(block: LinearLayout.() -> Unit) {
-        val l = LinearLayout(this).apply {
+        val layout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             block()
         }
 
-        root.addView(l)
+        root.addView(layout)
     }
 
     private fun action(
@@ -692,24 +729,25 @@ private fun cameraSnapshot() {
         setTextColor(Color.WHITE)
 
         setBackgroundColor(
-            if (primary) Color.rgb(0, 115, 145)
-            else Color.rgb(43, 51, 63)
+            if (primary) {
+                Color.rgb(0, 115, 145)
+            } else {
+                Color.rgb(43, 51, 63)
+            }
         )
 
         setOnClickListener {
             click()
         }
 
-        val p = layoutParams ?: LinearLayout.LayoutParams(
+        val params = layoutParams ?: LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
 
-        p.let {
-            if (it is LinearLayout.LayoutParams) {
-                it.setMargins(3, 4, 3, 4)
-                layoutParams = it
-            }
+        if (params is LinearLayout.LayoutParams) {
+            params.setMargins(3, 4, 3, 4)
+            layoutParams = params
         }
     }
 }
