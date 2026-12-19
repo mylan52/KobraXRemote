@@ -35,6 +35,14 @@ class MainActivity : Activity() {
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
+    // Le tranchage peut durer plusieurs minutes sur le Raspberry Pi.
+    private val slicerHttp = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.MINUTES)
+        .readTimeout(35, TimeUnit.MINUTES)
+        .callTimeout(40, TimeUnit.MINUTES)
+        .build()
+
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
@@ -697,7 +705,7 @@ class MainActivity : Activity() {
                 if (temp!!.length() == 0L || temp!!.length() > 200L * 1024 * 1024) throw IOException("Fichier vide ou supérieur à 200 Mo.")
                 val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
                     .addFormDataPart("file", name, temp!!.asRequestBody("application/octet-stream".toMediaType())).build()
-                val uploadResponse = http.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
+                val uploadResponse = slicerHttp.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
                 val uploadText = uploadResponse.body?.string().orEmpty()
                 if (!uploadResponse.isSuccessful) throw IOException("Import refusé (${uploadResponse.code}) : $uploadText")
                 val jobId = JSONObject(uploadText).getString("job_id")
