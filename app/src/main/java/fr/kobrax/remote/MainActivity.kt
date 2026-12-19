@@ -580,12 +580,16 @@ private fun cameraSnapshot() {
                 .build()
 
             val imageResponse = http.newCall(imageRequest).execute()
-            val imageBytes = imageResponse.body?.bytes()
-                ?: throw IOException("Image vide")
 
             if (!imageResponse.isSuccessful) {
-                throw IOException("Téléchargement image HA ${imageResponse.code}")
-            }
+            val errorBody = imageResponse.body?.string().orEmpty()
+             throw IOException(
+        "Téléchargement image HA ${imageResponse.code} : $errorBody"
+            )
+        }
+
+        val imageBytes = imageResponse.body?.bytes()
+            ?: throw IOException("Image vide")
 
             val bitmap = BitmapFactory.decodeByteArray(
                 imageBytes,
