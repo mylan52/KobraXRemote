@@ -412,7 +412,8 @@ private class ModelPreviewView(activity: Activity) : View(activity) {
         data class Face(val points: FloatArray, val depth: Float, val shade: Int)
         val faces = ArrayList<Face>(model.triangleCount)
         val values = model.triangles
-        for (i in values.indices step 9) {
+        val renderStride = max(1, model.triangleCount / 20_000)
+        for (i in values.indices step (9 * renderStride)) {
             val projected = FloatArray(9)
             val rotated = Array(3) { FloatArray(3) }
             for (v in 0..2) {
