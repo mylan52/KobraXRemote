@@ -83,6 +83,7 @@ jobs:
           grep -q -- '--load-settings' /tmp/orca-help.txt
           export KOBRA_SLICER_TOKEN='ci-test-token'
           export MAX_UPLOAD_MB=20
+          python3 -m unittest -v test_printer_lan
           python3 - <<'PY'
           import json
           import urllib.request
