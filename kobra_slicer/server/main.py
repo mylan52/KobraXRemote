@@ -154,8 +154,6 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
 
     output_dir = folder / "output"
     output_dir.mkdir(exist_ok=True)
-    override = folder / "overrides.json"
-    override.write_text(json.dumps({"sparse_infill_density": f"{infill}%"}))
     machine_file = MACHINE_DIR / (MACHINE + ".json")
     process_file = PROCESS_DIR / PROCESS_PRESETS[process_name]
     filament_file = FILAMENT_DIR / FILAMENT_PRESETS[filament_name]
@@ -166,8 +164,11 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "--slice", str(plate),
         "--outputdir", str(output_dir),
         "--datadir", str(data_dir),
-        "--load-settings", ";".join((str(machine_file), str(process_file), str(override))),
+        "--load-settings", ";".join((str(process_file), str(machine_file))),
         "--load-filaments", str(filament_file),
+        "--load-defaultfila",
+        "--allow-newer-file",
+        f"--sparse-infill-density={infill}%",
         "--export-statistics",
     ]
     try:
