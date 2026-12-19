@@ -775,11 +775,15 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // Dès le début du geste sur l'aperçu, empêcher le ScrollView
+                // parent de récupérer les glissements verticaux destinés à la rotation.
+                parent?.requestDisallowInterceptTouchEvent(true)
                 lastX = event.x
                 lastY = event.y
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
                 lastX = event.x
                 lastY = event.y
             }
@@ -790,7 +794,10 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
                 lastY = event.y
                 requestRender()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> performClick()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                performClick()
+            }
         }
         return true
     }
