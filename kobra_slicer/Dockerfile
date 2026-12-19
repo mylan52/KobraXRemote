@@ -25,7 +25,12 @@ RUN case "${BUILD_ARCH}" in \
       *) echo "Unsupported BUILD_ARCH: ${BUILD_ARCH}"; exit 1 ;; \
     esac && \
     curl -fL "https://github.com/SoftFever/OrcaSlicer/releases/download/v${ORCA_VERSION}/${ORCA_FILE}" -o /tmp/orca.AppImage && \
-    file /tmp/orca.AppImage && cd /opt && unsquashfs -no-progress -d /opt/orca /tmp/orca.AppImage && rm /tmp/orca.AppImage
+    file /tmp/orca.AppImage && \
+    SQUASHFS_OFFSET=$(python3 -c 'data=open("/tmp/orca.AppImage","rb").read(); print(data.find(b"hsqs"))') && \
+    test "${SQUASHFS_OFFSET}" -gt 0 && \
+    dd if=/tmp/orca.AppImage of=/tmp/orca.squashfs bs=4M iflag=skip_bytes skip="${SQUASHFS_OFFSET}" status=none && \
+    unsquashfs -no-progress -d /opt/orca /tmp/orca.squashfs && \
+    rm /tmp/orca.AppImage /tmp/orca.squashfs
 
 # Copy the complete Anycubic profile bundle (machine/process/filament presets and base presets).
 RUN git clone --depth 1 --filter=blob:none --sparse https://github.com/OrcaSlicer/OrcaSlicer.git /tmp/orca-src && \
