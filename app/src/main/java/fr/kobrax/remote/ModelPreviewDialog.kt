@@ -30,6 +30,7 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.File
 import java.io.IOException
 import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
@@ -64,6 +65,7 @@ class ModelPreviewDialog(
     private lateinit var zInput: EditText
     private lateinit var lockProportions: CheckBox
     private var modelReady = false
+    private var lastEditedField = "percent"
 
     fun show() {
         fileName = activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -135,7 +137,9 @@ class ModelPreviewDialog(
             setTextColor(Color.WHITE)
             textSize = 12f
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        percentInput = scaleInput("100")
+        percentInput = scaleInput("100").apply {
+            setOnFocusChangeListener { _, hasFocus -> if (hasFocus) lastEditedField = "percent" }
+        }
         percentRow.addView(percentInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         panel.addView(percentRow)
         val dimensionsRow = LinearLayout(activity).apply {
@@ -154,9 +158,9 @@ class ModelPreviewDialog(
                 marginEnd = 5
             })
         }
-        xInput = scaleInput("")
-        yInput = scaleInput("")
-        zInput = scaleInput("")
+        xInput = scaleInput("").apply { setOnFocusChangeListener { _, hasFocus -> if (hasFocus) lastEditedField = "x" } }
+        yInput = scaleInput("").apply { setOnFocusChangeListener { _, hasFocus -> if (hasFocus) lastEditedField = "y" } }
+        zInput = scaleInput("").apply { setOnFocusChangeListener { _, hasFocus -> if (hasFocus) lastEditedField = "z" } }
         addDimension("X", xInput)
         addDimension("Y", yInput)
         addDimension("Z", zInput)
@@ -252,13 +256,7 @@ class ModelPreviewDialog(
         fun number(input: EditText): Float? = input.text.toString().trim().replace(',', '.').toFloatOrNull()
         val b = model.bounds
         val dimensions = floatArrayOf(b[3] - b[0], b[4] - b[1], b[5] - b[2])
-        val focused = when {
-            percentInput.hasFocus() -> "percent"
-            xInput.hasFocus() -> "x"
-            yInput.hasFocus() -> "y"
-            zInput.hasFocus() -> "z"
-            else -> "percent"
-        }
+        val focused = lastEditedField
         if (focused == "percent") {
             val value = number(percentInput)
             if (value == null || value !in 1f..1000f) {
