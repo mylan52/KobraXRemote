@@ -684,9 +684,13 @@ class MainActivity : Activity() {
                     .putString("slicer_process", process.selectedItem.toString())
                     .putString("slicer_filament", filament.selectedItem.toString())
                     .putInt("slicer_infill", infill.progress).apply()
+                // Certains fournisseurs Android n'indexent pas les fichiers 3MF
+                // sous les MIME types habituels. Le filtre MIME les masquait donc.
+                // On laisse le sélecteur afficher tous les fichiers, puis sliceModel()
+                // valide strictement l'extension .stl ou .3mf avant tout transfert.
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE)
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("model/stl", "model/3mf", "application/sla", "application/vnd.ms-3mfdocument"))
+                    type = "*/*"
+                    addCategory(Intent.CATEGORY_OPENABLE)
                 }
                 startActivityForResult(intent, 42)
             }.show()
