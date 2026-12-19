@@ -1,26 +1,35 @@
-# Kobra X Slicer — Raspberry Pi 5 / Home Assistant OS
+# Kobra X Slicer — add-on local Home Assistant OS (Raspberry Pi 5)
 
-Add-on Home Assistant ARM64. Il embarque OrcaSlicer 2.5.4 et récupère le bundle de profils officiel Anycubic depuis le dépôt OrcaSlicer. Le profil machine ciblé est **Anycubic Kobra X 0.4 nozzle**.
+Le service embarque OrcaSlicer 2.5.4 et les profils officiels Anycubic, dont **Anycubic Kobra X 0.4 nozzle**. Il expose une API privée sur le port TCP 8098.
 
-## Installation
+## Installation sur Home Assistant OS
 
-Le dépôt contient le manifeste `repository.yaml` à sa racine et le dossier d'add-on `kobra_slicer/`. Ajouter le dépôt GitHub à la boutique des add-ons Home Assistant, actualiser, puis installer **Kobra X Slicer**.
+**Important : le dépôt GitHub KobraXRemote est privé.** Home Assistant Supervisor ne peut pas cloner ce dépôt privé depuis la boutique d'add-ons sans authentification. Ne pas essayer d'ajouter directement cette URL comme dépôt personnalisé.
 
-Dans la configuration de l'add-on, définir un jeton API long et aléatoire (obligatoire), puis démarrer l'add-on. Ne pas publier le port 8098 sur Internet. Accès depuis le téléphone uniquement par Tailscale.
+Installer le dossier comme add-on local :
 
-Données persistantes dans `/share/kobra_slicer`.
+1. Copier le dossier complet `kobra_slicer` dans le dossier `/addons/` de Home Assistant, de façon à obtenir `/addons/kobra_slicer/config.yaml`, `Dockerfile`, `build.yaml`, `run.sh` et `server/main.py`.
+2. Dans Home Assistant, ouvrir **Paramètres → Add-ons → Boutique des add-ons**, puis utiliser le menu en haut à droite et **Recharger**.
+3. Ouvrir la section des add-ons locaux, sélectionner **Kobra X Slicer**, puis installer.
+4. Dans la configuration, définir un jeton API aléatoire long (au moins 32 caractères) et conserver exactement le même jeton dans l'application Android.
+5. Démarrer l'add-on. La première construction de l'image peut prendre un certain temps sur le Raspberry Pi 5.
+6. Depuis le téléphone connecté à Tailscale, l'URL de l'API est `http://100.119.86.121:8098` si l'adresse Tailscale du Home Assistant n'a pas changé.
+
+Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HTTP et doit rester accessible uniquement depuis le réseau privé/Tailscale de confiance. Le point de santé `GET /health` est sans authentification ; toutes les routes `/api/*` exigent `Authorization: Bearer <api_token>`.
+
+Les fichiers persistants sont conservés dans `/share/kobra_slicer`.
 
 ## API
 
-Toutes les routes sauf `GET /health` exigent `Authorization: Bearer <api_token>`.
+- `GET /health` : disponibilité du moteur et état des profils (sans authentification).
+- `GET /api/profiles` : profils de couche et filaments disponibles (Bearer requis).
+- `POST /api/models` : import multipart STL/3MF (Bearer requis).
+- `POST /api/jobs/{id}/slice` : tranchage (Bearer requis).
+- `GET /api/jobs/{id}` : état et statistiques (Bearer requis).
+- `GET /api/jobs/{id}/gcode` : téléchargement du G-code (Bearer requis).
 
-- `GET /health` : disponibilité du moteur et état du profil.
-- `GET /api/profiles` : profils de couche et filaments disponibles.
-- `POST /api/models` : import multipart STL/3MF.
-- `POST /api/jobs/{id}/slice` : tranchage.
-- `GET /api/jobs/{id}` : état et statistiques.
-- `GET /api/jobs/{id}/gcode` : téléchargement G-code.
+## Tests et limites
 
-## Validation obligatoire
+Le workflow GitHub construit l'image **linux/arm64**, lance l'API, vérifie l'authentification, importe un STL, exécute OrcaSlicer avec le profil Kobra X, puis vérifie et télécharge un G-code non vide. Ce test sous émulation ARM64 valide le logiciel et son API, mais ne remplace pas le test sur le Raspberry Pi 5 réel.
 
-Le profil officiel OrcaSlicer est fourni, mais l'image ARM64 doit encore être construite et le CLI testé sur le Raspberry Pi 5. Effectuer un premier tranchage de test, vérifier le G-code et contrôler les dimensions, le démarrage, les températures et les macros avant de lancer une impression réelle. Le logiciel ne peut pas valider à distance la mécanique ni le firmware de l'imprimante.
+Avant toute impression réelle, vérifier dans OrcaSlicer les dimensions, le plateau, le filament, les températures, le start/end G-code et les macros propres au firmware de l'imprimante. Le premier lancement doit être surveillé. Aucun test CI ne peut valider la mécanique, le firmware ou la connexion physique à la Kobra X.
