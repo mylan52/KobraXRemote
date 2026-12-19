@@ -1,4 +1,4 @@
-name: Validate Kobra X Slicer ARM64 image
+name: Validate Kobra X Slicer ARM64 image and Orca payload
 
 on:
   push:
