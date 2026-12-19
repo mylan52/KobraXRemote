@@ -533,20 +533,17 @@ class MainActivity : Activity() {
         ) {
             data?.data?.let { uri ->
                 android.app.AlertDialog.Builder(this)
-                    .setTitle("Envoyer et démarrer ?")
-                    .setMessage(
-                        "Vérifie que le plateau est libre et que le fichier est bien tranché pour la Kobra X."
-                    )
+                    .setTitle("Transfert du G-code")
+                    .setMessage("Choisis un transfert sans impression ou un lancement réel. Le lancement ne sera effectué que si tu sélectionnes explicitement cette option.")
                     .setNegativeButton("Annuler", null)
-                    .setPositiveButton("Envoyer / démarrer") { _, _ ->
-                        upload(uri)
-                    }
+                    .setNeutralButton("Transférer sans imprimer") { _, _ -> upload(uri, startPrint = false) }
+                    .setPositiveButton("Envoyer et imprimer") { _, _ -> upload(uri, startPrint = true) }
                     .show()
             }
         }
     }
 
-    private fun upload(uri: android.net.Uri) {
+    private fun upload(uri: android.net.Uri, startPrint: Boolean) {
         message("Préparation du fichier…")
 
         thread {
@@ -599,7 +596,7 @@ class MainActivity : Activity() {
                     .setType(MultipartBody.FORM)
                     .addFormDataPart("file", temp.name, fileBody)
                     .addFormDataPart("select", "true")
-                    .addFormDataPart("print", "true")
+                    .addFormDataPart("print", startPrint.toString())
                     .build()
 
                 val response = http.newCall(
@@ -733,7 +730,8 @@ class MainActivity : Activity() {
                         "G-code : ${gcodeFile.length() / 1024} Ko\n\nLancer l’impression maintenant ?"
                     android.app.AlertDialog.Builder(this).setTitle("G-code prêt").setMessage(info)
                         .setNegativeButton("Garder / annuler", null)
-                        .setPositiveButton("Envoyer et imprimer") { _, _ -> sendSlicedGcode(gcodeFile) }.show()
+                        .setNeutralButton("Transférer sans imprimer") { _, _ -> sendSlicedGcode(gcodeFile, startPrint = false) }
+                        .setPositiveButton("Envoyer et imprimer") { _, _ -> sendSlicedGcode(gcodeFile, startPrint = true) }.show()
                     message("Tranchage terminé. Vérifie les paramètres avant impression.")
                 }
             } catch (e: Exception) {
@@ -760,6 +758,11 @@ class MainActivity : Activity() {
         val anycubic = payload.optJSONObject("anycubic")
         val effectivePrint = payload.optBoolean("effectivePrint", false)
         val confirmed = anycubic?.optBoolean("confirmed", false) ?: false
+        val requestedPrint = anycubic?.optBoolean("print", effectivePrint) ?: effectivePrint
+
+        if (!requestedPrint && !effectivePrint && !confirmed) {
+            return "Transfert terminé et fichier enregistré dans Home Assistant / Anycubic. Aucun démarrage demandé."
+        }
 
         return if (effectivePrint && confirmed) {
             "Transfert terminé et démarrage confirmé par l'intégration Anycubic. Surveille la première couche."
@@ -768,13 +771,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun sendSlicedGcode(file: File) {
+    private fun sendSlicedGcode(file: File, startPrint: Boolean) {
         message("Envoi du G-code à la Kobra X…")
         thread {
             try {
                 val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
                     .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
-                    .addFormDataPart("select", "true").addFormDataPart("print", "true").build()
+                    .addFormDataPart("select", "true").addFormDataPart("print", startPrint.toString()).build()
                 val response = slicerHttp.newCall(request("/api/anycubic/octoprint/api/files/local", "POST", multipart)).execute()
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw IOException("Upload imprimante refusé (${response.code}) : $raw")
