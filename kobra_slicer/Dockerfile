@@ -39,11 +39,11 @@ RUN set -eux; \
     test -n "$ORCA_ENTRY"; test -x "$ORCA_ENTRY"; \
     ln -s "$ORCA_ENTRY" /usr/local/bin/orca-slicer
 # Copy the complete Anycubic profile bundle (machine/process/filament presets and base presets).
-RUN git clone --depth 1 --filter=blob:none --sparse https://github.com/OrcaSlicer/OrcaSlicer.git /tmp/orca-src && \
+RUN git clone --depth 1 --branch "v${ORCA_VERSION}" --filter=blob:none --sparse https://github.com/OrcaSlicer/OrcaSlicer.git /tmp/orca-src && \
     git -C /tmp/orca-src sparse-checkout set resources/profiles/Anycubic && \
     mkdir -p /opt/orca-profiles && \
     cp -a /tmp/orca-src/resources/profiles/Anycubic /opt/orca-profiles/ && \
-    curl -fL https://raw.githubusercontent.com/OrcaSlicer/OrcaSlicer/main/resources/profiles/Anycubic.json -o /opt/orca-profiles/Anycubic.json && \
+    curl -fL https://raw.githubusercontent.com/OrcaSlicer/OrcaSlicer/v${ORCA_VERSION}/resources/profiles/Anycubic.json -o /opt/orca-profiles/Anycubic.json && \
     test -s /opt/orca-profiles/Anycubic.json && \
     rm -rf /tmp/orca-src
 
