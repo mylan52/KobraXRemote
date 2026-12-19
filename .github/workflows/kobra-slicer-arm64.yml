@@ -85,41 +85,15 @@ jobs:
           export MAX_UPLOAD_MB=20
           python3 -m unittest -v test_printer_lan
           python3 - <<'PY'
-          import json
-          import urllib.request
           import main
           from fastapi import HTTPException
-
-          class FakeResponse:
-              def __init__(self, payload):
-                  self.payload = json.dumps(payload).encode()
-              def __enter__(self):
-                  return self
-              def __exit__(self, *args):
-                  return False
-              def read(self, size=-1):
-                  return self.payload[:size]
-
-          original = urllib.request.urlopen
           try:
-              urllib.request.urlopen = lambda *a, **k: FakeResponse({
-                  "ctrlType": "lan", "modelId": 20030,
-                  "modelName": "Anycubic Kobra X", "token": "must-not-leak"
-              })
-              result = main.identify_printer()
-              assert result["ok"] and result["model_id"] == "20030", result
-              assert "token" not in result and "must-not-leak" not in json.dumps(result)
-              urllib.request.urlopen = lambda *a, **k: FakeResponse({
-                  "ctrlType": "lan", "modelId": 20025, "modelName": "Kobra S1"
-              })
-              try:
-                  main.identify_printer()
-                  raise AssertionError("unsupported model was accepted")
-              except HTTPException as exc:
-                  assert exc.status_code == 409
-              print("Read-only Kobra X identity tests passed.")
-          finally:
-              urllib.request.urlopen = original
+              main.identify_printer()
+              raise AssertionError("unencrypted printer identity endpoint was enabled")
+          except HTTPException as exc:
+              assert exc.status_code == 503
+              assert "jeton LAN tournant" in str(exc.detail)
+          print("Unencrypted printer identity bootstrap is disabled.")
           PY
           uvicorn main:app --host 127.0.0.1 --port 8098 > /tmp/kobra-api.log 2>&1 &
           SERVER_PID=$!
