@@ -1,43 +1,64 @@
-# Kobra X Remote — projet Android natif
+# KobraXRemote
 
-Application Android native pour piloter une Anycubic Kobra X via Home Assistant et le VPN Tailscale.
+Projet Android + Home Assistant pour préparer des fichiers d'impression destinés à l'Anycubic Kobra X, avec OrcaSlicer exécuté localement sur un Raspberry Pi 5.
 
-## Compilation en ligne avec GitHub Actions
+> **État actuel :** le tranchage et le téléchargement du G-code sont disponibles. L'envoi direct du G-code à l'imprimante et les commandes physiques depuis le module de tranchage ne sont pas implémentés. Les essais mécaniques sur une imprimante réelle restent distincts des tests logiciels CI.
 
-Aucun Android Studio ni SDK Android à installer sur le PC.
+## Architecture
 
-1. Crée un dépôt GitHub vide : https://github.com/new
-2. Choisis un nom, par exemple `KobraXRemote`. Pour éviter de publier le code, choisis **Private**.
-3. Dans le dépôt, clique sur **Add file → Upload files**.
-4. Décompresse cette archive sur ton PC, ouvre le dossier `KobraXRemote`, puis glisse-dépose **tout son contenu** dans GitHub. Il faut notamment conserver le dossier caché `.github` et son fichier `workflows/android-apk.yml`.
-5. Clique sur **Commit changes**.
-6. Ouvre l'onglet **Actions** du dépôt. Le workflow **Build Kobra X Remote APK** démarre automatiquement. Sinon, ouvre-le et clique sur **Run workflow**.
-7. Attends que l'exécution affiche une coche verte. Ouvre l'exécution, puis récupère `KobraXRemote-debug-apk` dans **Artifacts**.
-8. Décompresse l'artefact téléchargé : tu trouveras `app-debug.apk`. Transfère-le sur ton Redmi A2 et installe-le. Android peut demander d'autoriser l'installation depuis cette source.
+- **Application Android** : interface mobile pour accéder au service de tranchage et récupérer le G-code généré.
+- **Add-on Home Assistant OS** (dossier `kobra_slicer/`) : API privée sur le port TCP 8098, moteur OrcaSlicer 2.5.4 et profils Anycubic, dont le profil Kobra X 0,4 mm.
+- **Réseau** : accès prévu via le réseau privé/Tailscale. Le port 8098 utilise HTTP ; ne pas l'exposer sur Internet et ne pas créer de redirection de port sur le routeur.
 
-La compilation est effectuée sur GitHub Actions avec Java 17, Gradle 8.9 et Android SDK 35. L'APK généré est une version **debug**, adaptée aux essais et non publiée sur le Play Store.
+Le guide d'installation, la configuration, les routes API et les limites de sécurité du module sont décrits dans [kobra_slicer/README.md](kobra_slicer/README.md).
 
-## Configuration de l'application
+## Fonctions disponibles
 
-1. Installer et connecter Tailscale sur le téléphone.
-2. Dans l'application, vérifier l'adresse Home Assistant préremplie : `http://100.119.86.121:8123` (la remplacer si l'adresse Tailscale du Pi a changé).
-3. Saisir un jeton d'accès longue durée Home Assistant créé pour cette application. Ne jamais le partager.
-4. Appuyer sur **Enregistrer**, puis **Tester / actualiser**.
+- Import de modèles STL et 3MF dans le service.
+- Sélection des profils de processus et de filament disponibles.
+- Tranchage avec OrcaSlicer sur le Raspberry Pi.
+- Consultation de l'état d'une tâche et de ses statistiques.
+- Téléchargement du G-code généré vers le téléphone, puis enregistrement local.
+- Authentification de l'API du slicer par jeton Bearer.
 
-## Fonctions présentes dans cette première version
+Le G-code téléchargé doit être vérifié avant toute utilisation. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
 
-- Connexion Home Assistant par API REST avec jeton Bearer.
-- Stockage chiffré du jeton sur l'appareil (AndroidX Security / Android Keystore).
-- Lecture des états principaux de la Kobra X.
-- Pause, reprise, arrêt avec confirmation.
-- Contrôle vitesse, lumières, températures cibles et ventilateurs.
-- Sélection d'un G-code/3MF puis envoi via l'API OctoPrint exposée par l'intégration Anycubic.
-- Tentative d'affichage d'un instantané caméra Home Assistant.
+## Limites de sécurité concernant le LAN Anycubic
 
-## Important avant le premier lancement d'impression
+Les endpoints de statut MQTT et d'identification LAN sont volontairement désactivés (HTTP 503) : le mécanisme de récupération initiale des identifiants Anycubic utilise actuellement un échange HTTP non chiffré. Le certificat client éventuellement importé ne protège pas cet échange initial.
 
-Le fichier doit déjà être tranché pour la Kobra X. L'envoi utilise l'API OctoPrint compatible de l'intégration, route `POST /api/files/local`, avec `select=true` et `print=true`. L'option « Allow slicer uploads » doit être activée dans la configuration de l'intégration. Le démarrage de l'impression depuis ce client reste à valider sur l'imprimante réelle : faire le premier essai sous surveillance et vérifier le comportement avant toute impression longue.
+En conséquence :
+- aucune récupération du jeton LAN tournant n'est effectuée ;
+- aucune connexion MQTT n'est établie ;
+- le module ne propose aucune route pour démarrer, mettre en pause, reprendre ou annuler une impression, chauffer ou déplacer la machine ;
+- l'import facultatif du certificat ne réactive pas ces fonctions.
 
-## Limites de cette archive
+Ne jamais publier les jetons API, certificats privés ou clés privées. Utiliser un jeton API long et unique, le conserver uniquement dans la configuration locale et l'application, et le renouveler immédiatement s'il a été exposé.
 
-Cette archive contient le **code source et le workflow de compilation**, pas un APK déjà compilé. La compilation GitHub doit réussir avant qu'un APK puisse être téléchargé. Le workflow n'utilise aucun secret GitHub et ne nécessite pas d'y enregistrer le jeton Home Assistant : le jeton est saisi directement dans l'application sur le téléphone.
+## Compilation Android
+
+Le workflow [Build Kobra X Remote APK](.github/workflows/android-apk.yml) compile l'APK debug avec Java 17, Gradle 8.9 et Android SDK 35. Il est déclenché par les changements pertinents sur les branches configurées ou manuellement depuis GitHub Actions.
+
+Après une exécution réussie, télécharger l'artefact **KobraXRemote-debug-apk** depuis la page de l'exécution. L'APK debug est destiné aux essais ; ce n'est pas une publication Play Store.
+
+## Tests du module ARM64
+
+Le workflow [Kobra X Slicer ARM64](.github/workflows/kobra-slicer-arm64.yml) construit l'image Linux ARM64 et exécute des tests d'intégration : démarrage de l'API, authentification, import STL, tranchage avec OrcaSlicer et téléchargement du G-code. Les tests de sécurité et d'import de certificat sont également exécutés.
+
+Ces tests valident le comportement logiciel dans l'environnement CI ; ils ne remplacent pas un essai sur le Raspberry Pi et l'imprimante réels.
+
+## Arborescence principale
+
+- `app/` : application Android.
+- `kobra_slicer/` : add-on Home Assistant OS, serveur API et moteur OrcaSlicer.
+- `tools/windows/` : outils Windows facultatifs, dont le script d'import du certificat.
+- `.github/workflows/` : compilation Android, intégration ARM64 et contrôles associés.
+
+## Procédure avant une impression réelle
+
+1. Vérifier le G-code, le profil machine, le filament, le plateau, les températures et les macros propres au firmware.
+2. Transférer le fichier par une méthode prise en charge par l'imprimante, indépendamment de ce module.
+3. Effectuer le premier essai sous surveillance et rester à proximité de l'arrêt d'urgence.
+4. Ne pas considérer une réussite CI ou un tranchage réussi comme une validation de sécurité mécanique.
+
+Voir [le guide du module Home Assistant](kobra_slicer/README.md) pour les détails techniques et les limitations actuelles.
