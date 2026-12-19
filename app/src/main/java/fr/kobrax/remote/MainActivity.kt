@@ -2,11 +2,17 @@
 package fr.kobrax.remote
 
 import android.app.Activity
+import android.app.Dialog
 import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.content.Context
+import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
@@ -608,23 +614,42 @@ class MainActivity : Activity() {
         }
     }
 
-    // Affichage de l'interface Home Assistant dans une WebView.
-    // La première ouverture peut demander une connexion HA.
+    // WebView plein écran avec session web Home Assistant.
+    // La connexion manuelle est conservée par les cookies Android.
     private fun cameraSnapshot() {
         message("Ouverture de l'interface caméra…")
+
+        CookieManager.getInstance().setAcceptCookie(true)
 
         val webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.loadsImagesAutomatically = true
             settings.mediaPlaybackRequiresUserGesture = false
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+
+            CookieManager.getInstance()
+                .setAcceptThirdPartyCookies(this, true)
 
             webViewClient = object : WebViewClient() {
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    return false
+                }
 
                 override fun onPageFinished(
                     view: WebView?,
                     url: String?
                 ) {
-                    message("Interface Home Assistant chargée.")
+                    message("Page Home Assistant chargée.")
                 }
 
                 override fun onReceivedError(
@@ -633,9 +658,7 @@ class MainActivity : Activity() {
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
-                        message(
-                            "Erreur caméra : ${error?.description}"
-                        )
+                        message("Erreur caméra : ${error?.description}")
                     }
                 }
             }
@@ -643,11 +666,64 @@ class MainActivity : Activity() {
             loadUrl("$host/lovelace")
         }
 
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Caméra Anycubic Kobra X")
-            .setView(webView)
-            .setPositiveButton("Fermer", null)
-            .create()
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(15, 18, 24))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(12, 4, 8, 4)
+            setBackgroundColor(Color.rgb(25, 32, 43))
+        }
+
+        val title = TextView(this).apply {
+            text = "Home Assistant – Caméra Kobra X"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+
+        header.addView(
+            title,
+            LinearLayout.LayoutParams(0, 52, 1f)
+        )
+
+        val closeButton = Button(this).apply {
+            text = "Fermer"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(0, 115, 145))
+            setOnClickListener {
+                dialog.dismiss()
+            }
+        }
+
+        header.addView(
+            closeButton,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                48
+            )
+        )
+
+        layout.addView(header)
+
+        layout.addView(
+            webView,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        dialog.setContentView(layout)
+        dialog.setCancelable(true)
 
         dialog.setOnDismissListener {
             webView.stopLoading()
@@ -655,6 +731,20 @@ class MainActivity : Activity() {
         }
 
         dialog.show()
+
+        dialog.window?.apply {
+            setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+            setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            )
+            setBackgroundDrawableResource(android.R.color.black)
+        }
+
+        webView.requestFocus()
+        message("Connecte-toi à Home Assistant si demandé.")
     }
 
     private fun message(text: String) {
