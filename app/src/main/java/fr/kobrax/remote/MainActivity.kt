@@ -620,7 +620,7 @@ class MainActivity : Activity() {
 
         if (requestCode == 42 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { uri ->
-                ModelPreviewDialog(this, uri) { sliceModel(uri) }.show()
+                ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
             }
             return
         }
@@ -735,7 +735,7 @@ class MainActivity : Activity() {
             .header("Accept", "application/json").method(method, body).build()
     }
 
-    private fun sliceModel(uri: android.net.Uri) {
+    private fun sliceModel(uri: android.net.Uri, scaledFile: File? = null) {
         message("Envoi du modèle au Raspberry Pi…")
         thread {
             var temp: File? = null
@@ -744,14 +744,20 @@ class MainActivity : Activity() {
                     val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                     if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
                 } ?: "model.stl"
-                val ext = name.substringAfterLast('.', "").lowercase()
-                if (ext !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
-                temp = File(cacheDir, "slicer_upload_$name")
-                contentResolver.openInputStream(uri)?.use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
-                    ?: throw IOException("Impossible de lire le fichier.")
+                val originalExt = name.substringAfterLast('.', "").lowercase()
+                if (originalExt !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
+                val uploadName = if (scaledFile != null) name.substringBeforeLast('.', name) + "_redimensionne.stl" else name
+                temp = File(cacheDir, "slicer_upload_$uploadName")
+                if (scaledFile != null) {
+                    scaledFile.inputStream().use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
+                    scaledFile.delete()
+                } else {
+                    contentResolver.openInputStream(uri)?.use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
+                        ?: throw IOException("Impossible de lire le fichier.")
+                }
                 if (temp!!.length() == 0L || temp!!.length() > 200L * 1024 * 1024) throw IOException("Fichier vide ou supérieur à 200 Mo.")
                 val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
-                    .addFormDataPart("file", name, temp!!.asRequestBody("application/octet-stream".toMediaType())).build()
+                    .addFormDataPart("file", uploadName, temp!!.asRequestBody("application/octet-stream".toMediaType())).build()
                 val uploadResponse = slicerHttp.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
                 val uploadText = uploadResponse.body?.string().orEmpty()
                 if (!uploadResponse.isSuccessful) throw IOException("Import refusé (${uploadResponse.code}) : $uploadText")
