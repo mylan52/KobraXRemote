@@ -224,6 +224,9 @@ class MainActivity : Activity() {
             showSlicerSettings()
         })
         root.addView(label("Le modèle est tranché sur le Pi 5 avec OrcaSlicer. Le G-code peut ensuite être enregistré sur le téléphone.", 12f, Color.LTGRAY))
+        root.addView(action("Historique des tranchages", false) {
+            showSliceHistory()
+        })
 
         root.addView(gap(12))
         root.addView(
@@ -794,6 +797,7 @@ class MainActivity : Activity() {
                 val sliceText = sliceResponse.body?.string().orEmpty()
                 if (!sliceResponse.isSuccessful) throw IOException("Tranchage refusé (${sliceResponse.code}) : $sliceText")
                 val result = JSONObject(sliceText)
+                saveSliceHistory(name, processName, filamentName, infillValue, jobId)
                 val gcodeResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
                 if (!gcodeResponse.isSuccessful) throw IOException("Téléchargement G-code impossible (${gcodeResponse.code}).")
                 val gcodeFile = File(cacheDir, "KobraX_$jobId.gcode")
@@ -815,6 +819,73 @@ class MainActivity : Activity() {
                 runOnUiThread { message("Erreur slicer : ${e.message}") }
             } finally { temp?.delete() }
         }
+    }
+
+    private fun saveSliceHistory(
+        modelName: String,
+        process: String,
+        filament: String,
+        infill: Int,
+        jobId: String
+    ) {
+        try {
+            val history = try {
+                org.json.JSONArray(prefs.getString("slice_history", "[]") ?: "[]")
+            } catch (_: Exception) {
+                org.json.JSONArray()
+            }
+            val updated = org.json.JSONArray()
+            updated.put(JSONObject()
+                .put("model", modelName.take(160))
+                .put("process", process.take(80))
+                .put("filament", filament.take(80))
+                .put("infill", infill)
+                .put("job_id", jobId.take(100))
+                .put("date", System.currentTimeMillis()))
+            for (i in 0 until minOf(history.length(), 19)) {
+                val item = history.optJSONObject(i) ?: continue
+                updated.put(item)
+            }
+            prefs.edit().putString("slice_history", updated.toString()).apply()
+        } catch (_: Exception) {
+            // L'historique est facultatif : une erreur de stockage ne bloque pas le G-code.
+        }
+    }
+
+    private fun showSliceHistory() {
+        val history = try {
+            org.json.JSONArray(prefs.getString("slice_history", "[]") ?: "[]")
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+        if (history.length() == 0) {
+            message("Aucun tranchage enregistré pour le moment.")
+            return
+        }
+        val lines = (0 until history.length()).mapNotNull { itemIndex ->
+            val item = history.optJSONObject(itemIndex) ?: return@mapNotNull null
+            val date = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, java.util.Locale.FRANCE
+            ).format(java.util.Date(item.optLong("date")))
+            (itemIndex + 1).toString() + ". " + item.optString("model") +
+                "\n" + date + "\n" + item.optString("process") + " · " +
+                item.optString("filament") + " · " + item.optInt("infill") + " %"
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Historique des tranchages (" + lines.size + ")")
+            .setItems(lines.toTypedArray(), null)
+            .setNeutralButton("Effacer") { _, _ ->
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Effacer l'historique ?")
+                    .setMessage("Les 20 dernières opérations enregistrées seront supprimées.")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Effacer") { _, _ ->
+                        prefs.edit().remove("slice_history").apply()
+                        message("Historique effacé.")
+                    }.show()
+            }
+            .setPositiveButton("Fermer", null)
+            .show()
     }
 
     private fun saveGcodeToDevice(file: File) {
