@@ -35,8 +35,8 @@ Le script ne déclenche aucune action sur l'imprimante. Ne jamais publier ni par
 
 - `GET /health` : disponibilité du moteur et état des profils (sans authentification).
 - `GET /api/profiles` : profils de couche et filaments disponibles (Bearer requis).
-- `GET /api/printer/status` : ouverture d'une session MQTT TLS en lecture seule et remontée des températures/état. Requiert les fichiers client Anycubic `anycubic_slicer.pem` et `anycubic_slicer_key.pem` placés localement dans `/share/kobra_slicer/config/`; la clé privée n'est jamais retournée ni journalisée.
-- `GET /api/printer/identify` : contrôle HTTP en lecture seule de l'identité LAN (modèle Kobra X 20030, mode LAN), sans récupérer ni exposer le jeton tournant (Bearer requis). L'adresse IPv4 privée se règle avec l'option `printer_host` (par défaut `192.168.1.33`).
+- `GET /api/printer/status` : volontairement désactivé (HTTP 503). Le bootstrap des identifiants MQTT utilise actuellement HTTP non chiffré ; la présence d'un certificat MQTT ne protège pas cet échange initial. Aucun identifiant n'est demandé à l'imprimante.
+- `GET /api/printer/identify` : volontairement désactivé (HTTP 503). L'endpoint Anycubic `/info` transmet un jeton LAN tournant en HTTP non chiffré ; aucune requête n'est donc envoyée tant qu'un mécanisme de bootstrap authentifié/chiffré n'a pas été vérifié.
 - `POST /api/models` : import multipart STL/3MF (Bearer requis).
 - `POST /api/jobs/{id}/slice` : tranchage (Bearer requis).
 - `GET /api/jobs/{id}` : état et statistiques (Bearer requis).
