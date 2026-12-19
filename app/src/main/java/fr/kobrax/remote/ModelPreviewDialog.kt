@@ -238,6 +238,33 @@ class ModelPreviewDialog(
         panel.addView(mirrorRow)
 
         panel.addView(TextView(activity).apply {
+            text = "ALIGNEMENT RAPIDE DES FACES"
+            textSize = 13f; setTextColor(Color.CYAN); setPadding(0, 8, 0, 2)
+        })
+        val alignRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        fun alignButton(label: String, rx: Int, ry: Int, rz: Int) {
+            alignRow.addView(Button(activity).apply {
+                text = label; isAllCaps = false
+                setOnClickListener { rotationX = rx; rotationY = ry; rotationZ = rz; updateTransformedPreview() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        alignButton("Dessus", 0, 0, 0)
+        alignButton("Dessous", 180, 0, 0)
+        alignButton("Gauche", 0, 90, 0)
+        alignButton("Droite", 0, 270, 0)
+        panel.addView(alignRow)
+        val alignRow2 = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        fun alignButton2(label: String, rx: Int, ry: Int, rz: Int) {
+            alignRow2.addView(Button(activity).apply {
+                text = label; isAllCaps = false
+                setOnClickListener { rotationX = rx; rotationY = ry; rotationZ = rz; updateTransformedPreview() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        alignButton2("Avant", 90, 0, 0)
+        alignButton2("Arrière", 270, 0, 0)
+        panel.addView(alignRow2)
+
+        panel.addView(TextView(activity).apply {
             text = "ORIENTATION DU MODÈLE"
             textSize = 13f
             setTextColor(Color.CYAN)
@@ -296,6 +323,16 @@ class ModelPreviewDialog(
                 panel.findViewWithTag<TextView>("rotation_Z")?.text = "Rotation Z : 0°"
                 updateTransformedPreview()
             }
+        })
+
+        panel.addView(TextView(activity).apply {
+            text = "ANALYSE DU MAILLAGE"
+            textSize = 13f; setTextColor(Color.CYAN); setPadding(0, 8, 0, 2)
+        })
+        panel.addView(Button(activity).apply {
+            text = "Analyser les défauts et proposer une réparation"
+            isAllCaps = false
+            setOnClickListener { analyzeAndOfferRepair() }
         })
 
         val controls = LinearLayout(activity).apply {
@@ -445,6 +482,43 @@ class ModelPreviewDialog(
         updateDimensionFields()
         updateTransformedPreview()
         originalModel?.let { info.text = "Dimensions d'origine restaurées · ${it.triangleCount} triangles" }
+    }
+
+    private fun analyzeAndOfferRepair() {
+        val model = originalModel ?: return
+        thread {
+            try {
+                val report = model.analyze()
+                val repaired = model.repaired()
+                activity.runOnUiThread {
+                    val summary = "Triangles : " + model.triangleCount +
+                        "\nSurface : " + String.format(java.util.Locale.FRANCE, "%.2f", report.surface) + " mm²" +
+                        "\nVolume absolu : " + String.format(java.util.Locale.FRANCE, "%.2f", report.volume) + " mm³" +
+                        "\nArêtes ouvertes : " + report.boundaryEdges +
+                        "\nArêtes non-manifold : " + report.nonManifoldEdges +
+                        "\nTriangles dégénérés : " + report.degenerateTriangles +
+                        "\nTriangles dupliqués : " + report.duplicateTriangles +
+                        "\n\nNettoyage proposé : suppression des triangles dégénérés et doublons. Les trous ne sont pas bouchés automatiquement."
+                    if (repaired.triangleCount < model.triangleCount) {
+                        AlertDialog.Builder(activity).setTitle("Analyse du maillage")
+                            .setMessage(summary + "\n\nTriangles après nettoyage : " + repaired.triangleCount + ". Appliquer ?")
+                            .setNegativeButton("Conserver l'original", null)
+                            .setPositiveButton("Nettoyer") { _, _ ->
+                                originalModel = repaired
+                                updateDimensionFields()
+                                updateTransformedPreview()
+                                info.text = "Nettoyage appliqué : " + (model.triangleCount - repaired.triangleCount) + " triangles retirés."
+                            }.show()
+                    } else {
+                        AlertDialog.Builder(activity).setTitle("Analyse du maillage")
+                            .setMessage(summary + "\n\nAucun doublon ou triangle dégénéré supprimable détecté.")
+                            .setPositiveButton("Fermer", null).show()
+                    }
+                }
+            } catch (e: Exception) {
+                activity.runOnUiThread { info.text = "Analyse impossible : " + e.message }
+            }
+        }
     }
 
     private fun hasTransform(): Boolean =
@@ -712,6 +786,15 @@ class ModelPreviewDialog(
     }
 }
 
+private data class MeshReport(
+    val surface: Double,
+    val volume: Double,
+    val boundaryEdges: Int,
+    val nonManifoldEdges: Int,
+    val degenerateTriangles: Int,
+    val duplicateTriangles: Int
+)
+
 private data class PreviewMesh(
     val triangles: FloatArray,
     val bounds: FloatArray,
@@ -735,6 +818,55 @@ private data class PreviewMesh(
             if (max(maxX - minX, max(maxY - minY, maxZ - minZ)) <= 0f) throw IOException("Modèle sans volume.")
             return PreviewMesh(points, floatArrayOf(minX, minY, minZ, maxX, maxY, maxZ), points.size / 9)
         }
+    }
+
+    fun analyze(): MeshReport {
+        val edges = HashMap<String, Int>()
+        val trianglesSeen = HashSet<String>()
+        var degenerate = 0
+        var duplicate = 0
+        var surface = 0.0
+        var signedVolume = 0.0
+        fun vertex(i: Int): String = (triangles[i] * 10000f).toLong().toString() + "," +
+            (triangles[i + 1] * 10000f).toLong() + "," + (triangles[i + 2] * 10000f).toLong()
+        fun edge(a: String, b: String) = if (a < b) a + "|" + b else b + "|" + a
+        for (i in triangles.indices step 9) {
+            val ax=triangles[i]; val ay=triangles[i+1]; val az=triangles[i+2]
+            val bx=triangles[i+3]; val by=triangles[i+4]; val bz=triangles[i+5]
+            val cx=triangles[i+6]; val cy=triangles[i+7]; val cz=triangles[i+8]
+            val ux=bx-ax; val uy=by-ay; val uz=bz-az
+            val vx=cx-ax; val vy=cy-ay; val vz=cz-az
+            val nx=uy*vz-uz*vy; val ny=uz*vx-ux*vz; val nz=ux*vy-uy*vx
+            val area2=sqrt((nx*nx+ny*ny+nz*nz).toDouble())
+            if (area2 < 1e-8) degenerate++
+            surface += area2 * 0.5
+            signedVolume += (ax.toDouble()*(by*cz-bz*cy) + ay.toDouble()*(bz*cx-bx*cz) + az.toDouble()*(bx*cy-by*cx)) / 6.0
+            val va=vertex(i); val vb=vertex(i+3); val vc=vertex(i+6)
+            if (!trianglesSeen.add(listOf(va,vb,vc).sorted().joinToString(";"))) duplicate++
+            listOf(edge(va,vb),edge(vb,vc),edge(vc,va)).forEach { edges[it]=(edges[it]?:0)+1 }
+        }
+        return MeshReport(surface, kotlin.math.abs(signedVolume), edges.values.count { it == 1 },
+            edges.values.count { it > 2 }, degenerate, duplicate)
+    }
+
+    fun repaired(): PreviewMesh {
+        val kept = ArrayList<Float>(triangles.size)
+        val seen = HashSet<String>()
+        for (i in triangles.indices step 9) {
+            val ax=triangles[i]; val ay=triangles[i+1]; val az=triangles[i+2]
+            val bx=triangles[i+3]; val by=triangles[i+4]; val bz=triangles[i+5]
+            val cx=triangles[i+6]; val cy=triangles[i+7]; val cz=triangles[i+8]
+            val ux=bx-ax; val uy=by-ay; val uz=bz-az
+            val vx=cx-ax; val vy=cy-ay; val vz=cz-az
+            val nx=uy*vz-uz*vy; val ny=uz*vx-ux*vz; val nz=ux*vy-uy*vx
+            if (nx*nx+ny*ny+nz*nz < 1e-16f) continue
+            fun key(x: Float,y: Float,z: Float) = (x*10000f).toLong().toString() + "," + (y*10000f).toLong() + "," + (z*10000f).toLong()
+            val signature=listOf(key(ax,ay,az),key(bx,by,bz),key(cx,cy,cz)).sorted().joinToString(";")
+            if (!seen.add(signature)) continue
+            for (j in 0..8) kept.add(triangles[i+j])
+        }
+        if (kept.isEmpty()) throw IOException("La réparation supprimerait tout le maillage.")
+        return fromTriangles(kept.toFloatArray())
     }
 
     fun transformed(
