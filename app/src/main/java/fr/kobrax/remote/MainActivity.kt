@@ -612,7 +612,7 @@ class MainActivity : Activity() {
         }
     }
 
-    // Affichage direct du flux vidéo de la caméra Kobra X.
+    // Caméra en plein écran immersif.
     private fun cameraSnapshot() {
         message("Connexion au flux vidéo de la Kobra X…")
 
@@ -646,6 +646,8 @@ class MainActivity : Activity() {
                     CookieManager.getInstance().setAcceptCookie(true)
 
                     val webView = WebView(this).apply {
+                        setBackgroundColor(Color.BLACK)
+
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.loadsImagesAutomatically = true
@@ -656,7 +658,7 @@ class MainActivity : Activity() {
                                 view: WebView?,
                                 url: String?
                             ) {
-                                message("Flux caméra chargé.")
+                                message("Caméra connectée.")
                             }
 
                             override fun onReceivedError(
@@ -689,6 +691,7 @@ class MainActivity : Activity() {
                                     justify-content: center;
                                     overflow: hidden;
                                 }
+
                                 img {
                                     width: 100%;
                                     height: 100%;
@@ -712,52 +715,8 @@ class MainActivity : Activity() {
 
                     val dialog = Dialog(this)
                     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-
-                    val layout = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setBackgroundColor(Color.BLACK)
-                    }
-
-                    val header = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding(12, 4, 8, 4)
-                        setBackgroundColor(Color.rgb(25, 32, 43))
-                    }
-
-                    val title = TextView(this).apply {
-                        text = "KOBRA X – VIDÉO EN DIRECT"
-                        textSize = 14f
-                        setTextColor(Color.WHITE)
-                        setTypeface(null, android.graphics.Typeface.BOLD)
-                    }
-
-                    header.addView(
-                        title,
-                        LinearLayout.LayoutParams(0, 52, 1f)
-                    )
-
-                    val close = Button(this).apply {
-                        text = "Fermer"
-                        isAllCaps = false
-                        setOnClickListener {
-                            dialog.dismiss()
-                        }
-                    }
-
-                    header.addView(close)
-                    layout.addView(header)
-
-                    layout.addView(
-                        webView,
-                        LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            0,
-                            1f
-                        )
-                    )
-
-                    dialog.setContentView(layout)
+                    dialog.setContentView(webView)
+                    dialog.setCancelable(true)
 
                     dialog.setOnDismissListener {
                         webView.stopLoading()
@@ -771,7 +730,21 @@ class MainActivity : Activity() {
                             WindowManager.LayoutParams.MATCH_PARENT,
                             WindowManager.LayoutParams.MATCH_PARENT
                         )
+
                         setBackgroundDrawableResource(android.R.color.black)
+
+                        addFlags(
+                            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        )
+
+                        decorView.systemUiVisibility = (
+                            View.SYSTEM_UI_FLAG_FULLSCREEN
+                            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        )
                     }
                 }
 
