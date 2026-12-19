@@ -1,13 +1,17 @@
+import base64
 import json
 import os
+import re
 import shutil
+import ssl
 import subprocess
+import tempfile
 import threading
 import uuid
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, UploadFile, File, Header, HTTPException
+from fastapi import FastAPI, UploadFile, File, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from printer_lan import PrinterLanError, monitor
 
@@ -150,6 +154,104 @@ def printer_status(authorization: Optional[str] = Header(None)):
 def printer_identify(authorization: Optional[str] = Header(None)):
     authorize(authorization)
     return identify_printer()
+
+
+
+@app.post("/api/printer/certificate")
+async def install_printer_certificate(request: Request, authorization: Optional[str] = Header(None)):
+    """Install the locally extracted Anycubic client identity after validating its certificate/key pair."""
+    authorize(authorization)
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(400, "Corps JSON invalide.")
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Corps JSON invalide.")
+    cert_values, key_values = payload.get("certificates"), payload.get("keys")
+    if not isinstance(cert_values, list) or not isinstance(key_values, list):
+        raise HTTPException(400, "Certificats et clés manquants.")
+    if not 1 <= len(cert_values) <= 8 or not 1 <= len(key_values) <= 4:
+        raise HTTPException(400, "Nombre de certificats ou de clés invalide.")
+
+    def decode_blocks(values, pattern, label):
+        blocks = []
+        for value in values:
+            if not isinstance(value, str) or len(value) > 65536:
+                raise HTTPException(400, f"Bloc {label} invalide ou trop volumineux.")
+            try:
+                raw = base64.b64decode(value, validate=True)
+                text = raw.decode("ascii")
+            except Exception:
+                raise HTTPException(400, f"Encodage {label} invalide.")
+            if not re.fullmatch(pattern, text, re.DOTALL):
+                raise HTTPException(400, f"Format PEM {label} invalide.")
+            blocks.append(text.strip() + "\n")
+        return list(dict.fromkeys(blocks))
+
+    certs = decode_blocks(cert_values, r"-----BEGIN CERTIFICATE-----\s*[A-Za-z0-9+/=\r\n]+?\s*-----END CERTIFICATE-----", "certificat")
+    keys = decode_blocks(key_values, r"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----\s*[A-Za-z0-9+/=\r\n]+?\s*-----END (?:RSA |EC )?PRIVATE KEY-----", "clé privée")
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    temp_dir = Path(tempfile.mkdtemp(prefix="identity-", dir=str(CONFIG)))
+    os.chmod(temp_dir, 0o700)
+    selected = None
+    try:
+        cert_paths, key_paths = [], []
+        for index, value in enumerate(certs):
+            path = temp_dir / f"cert-{index}.pem"
+            path.write_text(value, encoding="ascii")
+            cert_paths.append(path)
+        for index, value in enumerate(keys):
+            path = temp_dir / f"key-{index}.pem"
+            path.write_text(value, encoding="ascii")
+            key_paths.append(path)
+
+        for cert_path in cert_paths:
+            try:
+                decoded = ssl._ssl._test_decode_cert(str(cert_path))
+                common_names = [
+                    item[0][1] for group in decoded.get("subject", [])
+                    for item in group if item[0] == "commonName"
+                ]
+            except Exception:
+                continue
+            if "AnycubicSlicer" not in common_names:
+                continue
+            for key_path in key_paths:
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
+                context.set_ciphers("DEFAULT:@SECLEVEL=0")
+                try:
+                    context.load_cert_chain(str(cert_path), str(key_path))
+                    selected = (cert_path, key_path)
+                    break
+                except (OSError, ssl.SSLError):
+                    continue
+            if selected:
+                break
+
+        if not selected:
+            raise HTTPException(422, "Aucune paire valide correspondant au certificat AnycubicSlicer n'a été trouvée.")
+
+        staged = []
+        for source, destination in (
+            (selected[0], CONFIG / "anycubic_slicer.pem"),
+            (selected[1], CONFIG / "anycubic_slicer_key.pem"),
+        ):
+            stage = CONFIG / (destination.name + ".new-" + uuid.uuid4().hex)
+            stage.write_bytes(source.read_bytes())
+            os.chmod(stage, 0o600)
+            staged.append((stage, destination))
+        for stage, destination in staged:
+            os.replace(stage, destination)
+        return {
+            "ok": True,
+            "certificate": "AnycubicSlicer reconnu",
+            "private_key": "paire vérifiée et installée",
+            "message": "Identité TLS installée localement. Aucune commande n'a été envoyée à l'imprimante."
+        }
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 @app.get("/api/profiles")
