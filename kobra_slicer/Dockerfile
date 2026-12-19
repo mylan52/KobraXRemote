@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip python3-venv curl ca-certificates git \
+    python3 python3-pip python3-venv curl ca-certificates git squashfs-tools file \
     libgtk-3-0 libwebkit2gtk-4.1-0 libnotify4 libnss3 libxss1 \
     libxtst6 libatspi2.0-0 libdrm2 libgbm1 libasound2t64 \
     libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 \
