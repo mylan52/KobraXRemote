@@ -423,6 +423,10 @@ class MainActivity : Activity() {
             printerLanText.text = "Configure d'abord l'adresse et le jeton API dans « Trancher un STL / 3MF »."
             return
         }
+        if (!isAllowedSlicerUrl(base)) {
+            printerLanText.text = "URL refusée : réseau privé ou Tailscale requis sur le port 8098."
+            return
+        }
 
         printerLanText.text = "Interrogation du statut LAN… (lecture seule)"
         thread {
