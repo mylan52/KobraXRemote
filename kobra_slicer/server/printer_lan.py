@@ -216,7 +216,7 @@ class ReadOnlyMonitor:
     def _on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):
         with self._lock:
             self._snapshot["connected"] = False
-            if getattr(reason_code, "is_failure", False):
+            if getattr(reason_code, "is_failure", False) and not self._tls_error:
                 self._snapshot["error"] = "Connexion MQTT interrompue."
         self._connected.clear()
 
@@ -233,11 +233,11 @@ class ReadOnlyMonitor:
             raise PrinterLanError(
                 "Certificat client Anycubic absent. Place les fichiers anycubic_slicer.pem et "
                 "anycubic_slicer_key.pem dans /share/kobra_slicer/config/ (clé privée jamais à partager).", 409)
+        if len(TLS_FINGERPRINT) != 64 or any(ch not in "0123456789abcdef" for ch in TLS_FINGERPRINT):
+            raise PrinterLanError("Empreinte TLS de la Kobra X non configurée : connexion refusée.", 409)
         creds = fetch_credentials(host)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
-        if len(TLS_FINGERPRINT) != 64 or any(ch not in "0123456789abcdef" for ch in TLS_FINGERPRINT):
-            raise PrinterLanError("Empreinte TLS de la Kobra X non configurée : connexion refusée.", 409)
         context.verify_mode = ssl.CERT_NONE
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.set_ciphers("DEFAULT:@SECLEVEL=0")
@@ -262,6 +262,8 @@ class ReadOnlyMonitor:
             if not self._connected.wait(12):
                 client.loop_stop()
                 client.disconnect()
+                if self._tls_error:
+                    raise PrinterLanError(self._tls_error, 502)
                 raise PrinterLanError("La Kobra X n'a pas confirmé la connexion MQTT en 12 secondes.", 504)
         except PrinterLanError:
             raise
