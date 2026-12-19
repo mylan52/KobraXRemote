@@ -295,7 +295,7 @@ class ModelPreviewDialog(
         val scroll = android.widget.ScrollView(activity).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
-            addView(panel, android.widget.ScrollView.LayoutParams(
+            addView(panel, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ))
