@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxtst6 libatspi2.0-0 libdrm2 libgbm1 libasound2t64 \
     libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 \
     libpango-1.0-0 libcairo2 libglib2.0-0 libfontconfig1 \
-    libfreetype6 libdbus-1-3 libsecret-1-0 libcurl4t64 xvfb \\
+    libfreetype6 libdbus-1-3 libsecret-1-0 libcurl4t64 xvfb \
     && rm -rf /var/lib/apt/lists/*
 
 RUN python3 -m venv /opt/venv
