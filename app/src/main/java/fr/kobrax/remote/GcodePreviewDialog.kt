@@ -49,9 +49,9 @@ class GcodePreviewDialog(
             var lastLayerZ = Double.NaN
             val maxSegments = 160000
             BufferedReader(InputStreamReader(input)).use { reader ->
-                var raw: String?
-                while (result.size < maxSegments && reader.readLine().also { raw = it } != null) {
-                    val line = raw!!.trim()
+                while (result.size < maxSegments) {
+                    val raw = reader.readLine() ?: break
+                    val line = raw.trim()
                     if (line.isEmpty()) continue
                     val comment = line.substringAfter(';', "")
                     val upperComment = comment.uppercase()
