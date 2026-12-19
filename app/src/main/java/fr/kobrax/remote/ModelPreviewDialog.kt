@@ -53,6 +53,7 @@ class ModelPreviewDialog(
     private var dialog: Dialog? = null
     private lateinit var preview: ModelPreviewView
     private lateinit var info: TextView
+    private lateinit var dimensionOverlay: TextView
     private lateinit var loading: ProgressBar
     private lateinit var fileName: String
     private var originalModel: PreviewMesh? = null
@@ -117,6 +118,16 @@ class ModelPreviewDialog(
         stage.addView(loading, FrameLayout.LayoutParams(
             48, 48, Gravity.CENTER
         ))
+        dimensionOverlay = TextView(activity).apply {
+            text = "X — mm   Y — mm   Z — mm"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0x99000000.toInt())
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+        }
+        stage.addView(dimensionOverlay, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START
+        ).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) })
         // Hauteur explicite : le poids pouvait être réduit à quelques pixels
         // lorsque les commandes dépassaient la hauteur disponible de la fenêtre.
         panel.addView(stage, LinearLayout.LayoutParams(
@@ -130,6 +141,13 @@ class ModelPreviewDialog(
             setPadding(0, 4, 0, 8)
         }
         panel.addView(info)
+        panel.addView(CheckBox(activity).apply {
+            text = "Afficher le modèle en transparence"
+            isChecked = false
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.CYAN)
+            setOnCheckedChangeListener { _, checked -> preview.setTransparent(checked) }
+        })
 
         panel.addView(TextView(activity).apply {
             text = "REDIMENSIONNEMENT"
@@ -527,10 +545,17 @@ class ModelPreviewDialog(
             offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
             mirrorX || mirrorY || mirrorZ || layFlat.isChecked
 
+    private fun updateDimensionOverlay(model: PreviewMesh) {
+        val b = model.bounds
+        dimensionOverlay.text = String.format(java.util.Locale.FRANCE,
+            "X %.1f mm   Y %.1f mm   Z %.1f mm", b[3] - b[0], b[4] - b[1], b[5] - b[2])
+    }
+
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
         val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         preview.setModel(transformed)
+        updateDimensionOverlay(transformed)
         val b = transformed.bounds
         info.text = String.format(java.util.Locale.FRANCE,
             "Modèle orienté : %.1f × %.1f × %.1f mm · X %.0f° / Y %.0f° / Z %.0f°",
@@ -588,6 +613,7 @@ class ModelPreviewDialog(
                     modelReady = true
                     updateDimensionFields()
                     preview.setModel(model)
+                    updateDimensionOverlay(model)
                     val b = model.bounds
                     info.text = String.format(
                         java.util.Locale.FRANCE,
@@ -947,6 +973,7 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
     @Volatile private var yaw = -0.65f
     @Volatile private var pitch = 0.55f
     @Volatile private var zoom = 1f
+    @Volatile private var transparent = false
     private var lastX = 0f
     private var lastY = 0f
 
@@ -954,6 +981,7 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
     private var positionHandle = 0
     private var normalHandle = 0
     private var mvpHandle = 0
+    private var alphaHandle = 0
     private var vertexBufferId = 0
     private var vertexCount = 0
     private var aspect = 1f
@@ -979,6 +1007,11 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         setRenderer(this)
         renderMode = RENDERMODE_WHEN_DIRTY
         preserveEGLContextOnPause = true
+    }
+
+    fun setTransparent(value: Boolean) {
+        transparent = value
+        requestRender()
     }
 
     fun setModel(value: PreviewMesh) {
@@ -1050,12 +1083,13 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         """.trimIndent()
         val fragmentShader = """
             precision mediump float;
+            uniform float uAlpha;
             varying vec3 vNormal;
             void main() {
                 vec3 lightDir = normalize(vec3(-0.35, 0.55, 0.75));
                 float diffuse = abs(dot(normalize(vNormal), lightDir));
                 float shade = 0.38 + 0.62 * diffuse;
-                gl_FragColor = vec4(vec3(0.20, 0.49, 0.78) * shade, 1.0);
+                gl_FragColor = vec4(vec3(0.20, 0.49, 0.78) * shade, uAlpha);
             }
         """.trimIndent()
 
@@ -1079,6 +1113,7 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         normalHandle = GLES20.glGetAttribLocation(program, "aNormal")
         mvpHandle = GLES20.glGetUniformLocation(program, "uMvp")
+        alphaHandle = GLES20.glGetUniformLocation(program, "uAlpha")
         mesh?.let { uploadMesh(it) }
     }
 
@@ -1169,6 +1204,14 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         Matrix.multiplyMM(mvp, 0, projection, 0, modelView, 0)
 
         GLES20.glUseProgram(program)
+        val alpha = if (transparent) 0.38f else 1f
+        GLES20.glUniform1f(alphaHandle, alpha)
+        if (transparent) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        } else {
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
         GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBufferId)
         GLES20.glEnableVertexAttribArray(positionHandle)
