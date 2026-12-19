@@ -35,7 +35,11 @@ class PrinterLanTests(unittest.TestCase):
         ]) as http:
             result = printer_lan.fetch_credentials("192.168.1.33")
         self.assertEqual(result["device_id"], "device-test")
-        self.assertNotIn("password", result)
+        # Credentials are needed internally by the MQTT client; only the public status/API must hide them.
+        self.assertEqual(result["password"], "p-test")
+        public_status = json.dumps(printer_lan.ReadOnlyMonitor().status())
+        self.assertNotIn("p-test", public_status)
+        self.assertNotIn("u-test", public_status)
         self.assertEqual(http.call_count, 2)
         self.assertTrue(http.call_args_list[1].args[2].startswith("/ctrl?"))
 
