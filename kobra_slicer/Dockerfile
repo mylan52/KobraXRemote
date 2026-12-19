@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pip python3-venv curl ca-certificates git squashfs-tools file \
     libgtk-3-0 libwebkit2gtk-4.1-0 libnotify4 libnss3 libxss1 \
     libxtst6 libatspi2.0-0 libdrm2 libgbm1 libasound2t64 \
-    libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 \
+    libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libopengl0 libgl1 \
     libpango-1.0-0 libcairo2 libglib2.0-0 libfontconfig1 \
     libfreetype6 libdbus-1-3 libsecret-1-0 libcurl4t64 xvfb \
     && rm -rf /var/lib/apt/lists/*
