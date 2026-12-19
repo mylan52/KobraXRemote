@@ -4,6 +4,7 @@ mkdir -p /share/kobra_slicer/uploads /share/kobra_slicer/output /share/kobra_sli
 export KOBRA_SLICER_TOKEN="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("api_token", ""))')"
 export MAX_UPLOAD_MB="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("max_upload_mb", 200))')"
 export KOBRA_PRINTER_HOST="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("printer_host", "192.168.1.33"))')"
+export KOBRA_PRINTER_TLS_FINGERPRINT="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("printer_tls_fingerprint", ""))')"
 export KOBRA_CLIENT_CERT="/share/kobra_slicer/config/anycubic_slicer.pem"
 export KOBRA_CLIENT_KEY="/share/kobra_slicer/config/anycubic_slicer_key.pem"
 export ORCA_BIN="/usr/local/bin/orca-slicer"
