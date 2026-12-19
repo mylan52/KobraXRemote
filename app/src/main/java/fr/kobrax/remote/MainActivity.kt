@@ -670,8 +670,9 @@ class MainActivity : Activity() {
             .setPositiveButton("Choisir le modèle") { _, _ ->
                 val base = url.text.toString().trim().trimEnd('/')
                 val apiToken = token.text.toString().trim()
-                if (!(base.startsWith("http://") || base.startsWith("https://")) || apiToken.isBlank()) {
-                    message("URL ou jeton du slicer invalide."); return@setPositiveButton
+                if (!isAllowedSlicerUrl(base) || apiToken.isBlank()) {
+                    message("URL refusée : utilise une IPv4 privée ou Tailscale, sur le port 8098, sans chemin supplémentaire.");
+                    return@setPositiveButton
                 }
                 prefs.edit().putString("slicer_url", base).putString("slicer_token", apiToken)
                     .putString("slicer_process", process.selectedItem.toString())
@@ -685,8 +686,39 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    // N'envoie jamais le jeton API vers un nom DNS ou une adresse publique.
+    // Les seules destinations autorisées sont des IPv4 RFC1918 ou Tailscale (100.64/10).
+    private fun isAllowedSlicerUrl(value: String): Boolean {
+        return try {
+            val uri = java.net.URI(value)
+            if (uri.scheme !in listOf("http", "https") ||
+                uri.userInfo != null || uri.query != null || uri.fragment != null ||
+                (uri.path != null && uri.path.isNotEmpty()) || uri.port != 8098) {
+                return false
+            }
+            val host = uri.host ?: return false
+            val parts = host.split(".")
+            if (parts.size != 4 || parts.any { part ->
+                    part.isEmpty() || (part.length > 1 && part.startsWith("0")) ||
+                        part.toIntOrNull() !in 0..255
+                }) return false
+            val octets = parts.map { it.toInt() }
+            val a = octets[0]
+            val b = octets[1]
+            (a == 10) ||
+                (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) ||
+                (a == 100 && b in 64..127)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
         val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
+        if (!isAllowedSlicerUrl(base)) {
+            throw IOException("URL du slicer non autorisée : réseau privé/Tailscale requis sur le port 8098.")
+        }
         val token = prefs.getString("slicer_token", "") ?: ""
         return Request.Builder().url(base + path).header("Authorization", "Bearer $token")
             .header("Accept", "application/json").method(method, body).build()
