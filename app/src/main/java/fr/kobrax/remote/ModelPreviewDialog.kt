@@ -257,7 +257,7 @@ class ModelPreviewDialog(
         fun alignButton2(label: String, rx: Int, ry: Int, rz: Int) {
             alignRow2.addView(Button(activity).apply {
                 text = label; isAllCaps = false
-                setOnClickListener { rotationX = rx; rotationY = ry; rotationZ = rz; updateTransformedPreview() }
+                setOnClickListener { rotationX = rx.toFloat(); rotationY = ry.toFloat(); rotationZ = rz.toFloat(); updateTransformedPreview() }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         alignButton2("Avant", 90, 0, 0)
