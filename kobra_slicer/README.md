@@ -19,6 +19,18 @@ Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HT
 
 Les fichiers persistants sont conservés dans `/share/kobra_slicer`.
 
+## Installation de l'identité TLS Anycubic (lecture seule)
+
+La lecture d'état MQTT de la Kobra X nécessite le certificat client installé par Anycubic Slicer Next sur un PC Windows. Le dépôt fournit le script PowerShell 5.1 `tools/windows/import_anycubic_certificate.ps1` :
+
+1. Installer et ouvrir Anycubic Slicer Next au moins une fois sur le PC Windows où il est déjà configuré.
+2. Vérifier que le PC et le Raspberry Pi sont connectés à Tailscale.
+3. Télécharger le script depuis le dépôt privé et l'exécuter dans Windows PowerShell (pas besoin de copier/coller le certificat ou la clé dans une conversation).
+4. Saisir l'adresse Tailscale du module, puis le jeton API configuré dans l'add-on. Le jeton est demandé en saisie sécurisée.
+5. Le script extrait localement les blocs PEM de `cloud_mqtt.dll`, les transmet uniquement à l'API authentifiée sur le réseau privé et le serveur vérifie la paire certificat/clé avant de l'installer avec des permissions restrictives.
+
+Le script ne déclenche aucune action sur l'imprimante. Ne jamais publier ni partager le fichier de clé privée. Si l'import échoue, ne pas modifier manuellement les certificats : conserver le message d'erreur et diagnostiquer avant de poursuivre.
+
 ## API
 
 - `GET /health` : disponibilité du moteur et état des profils (sans authentification).
