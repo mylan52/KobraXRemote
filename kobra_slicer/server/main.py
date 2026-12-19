@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import hmac
 import re
 import shutil
 import ssl
@@ -26,6 +27,7 @@ FILAMENT_DIR = PROFILE_ROOT / "filament"
 TOKEN = os.environ.get("KOBRA_SLICER_TOKEN", "")
 PRINTER_HOST = os.environ.get("KOBRA_PRINTER_HOST", "192.168.1.33").strip()
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "200"))
+MAX_CERT_REQUEST_BYTES = 1024 * 1024
 SLICE_LOCK = threading.Lock()
 
 MACHINE = "Anycubic Kobra X 0.4 nozzle"
@@ -61,7 +63,7 @@ app = FastAPI(title="Kobra X Slicer API", version="0.2.0")
 def authorize(value: Optional[str]):
     if not TOKEN:
         raise HTTPException(503, "Jeton API non configuré dans les options de l'add-on.")
-    if value != "Bearer " + TOKEN:
+    if not isinstance(value, str) or not hmac.compare_digest(value, "Bearer " + TOKEN):
         raise HTTPException(401, "Jeton API invalide.")
 
 
@@ -161,9 +163,21 @@ def printer_identify(authorization: Optional[str] = Header(None)):
 async def install_printer_certificate(request: Request, authorization: Optional[str] = Header(None)):
     """Install the locally extracted Anycubic client identity after validating its certificate/key pair."""
     authorize(authorization)
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_CERT_REQUEST_BYTES:
+                raise HTTPException(413, "Requête de certificats trop volumineuse.")
+        except ValueError:
+            raise HTTPException(400, "En-tête Content-Length invalide.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_CERT_REQUEST_BYTES:
+            raise HTTPException(413, "Requête de certificats trop volumineuse.")
+        body.extend(chunk)
     try:
-        payload = await request.json()
-    except Exception:
+        payload = json.loads(body)
+    except (UnicodeDecodeError, ValueError):
         raise HTTPException(400, "Corps JSON invalide.")
     if not isinstance(payload, dict):
         raise HTTPException(400, "Corps JSON invalide.")
