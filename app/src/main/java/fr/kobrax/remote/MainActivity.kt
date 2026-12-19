@@ -649,7 +649,7 @@ class MainActivity : Activity() {
         panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
         val process = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("0.20mm Standard", "0.12mm Standard", "0.16mm Standard", "0.28mm Draft"))
+                listOf("0.20mm Standard", "0.12mm Standard", "0.16mm Standard", "0.28mm Standard"))
         }
         panel.addView(process)
         panel.addView(label("Filament", 13f, Color.DKGRAY, true))
