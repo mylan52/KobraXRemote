@@ -1,88 +1,223 @@
-import os, uuid, json, shutil, subprocess
+import json
+import os
+import shutil
+import subprocess
+import threading
+import uuid
 from pathlib import Path
 from typing import Optional
+
 from fastapi import FastAPI, UploadFile, File, Header, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
 
-ROOT=Path("/share/kobra_slicer")
-JOBS=ROOT/"jobs"
-CONFIG=ROOT/"config"
-ORCA=Path("/opt/orca/AppRun")
-TOKEN=os.environ.get("KOBRA_SLICER_TOKEN","")
-MAX_UPLOAD_MB=int(os.environ.get("MAX_UPLOAD_MB","200"))
-for p in (JOBS,CONFIG): p.mkdir(parents=True,exist_ok=True)
-app=FastAPI(title="Kobra X Slicer API",version="0.1.0")
+ROOT = Path("/share/kobra_slicer")
+JOBS = ROOT / "jobs"
+CONFIG = ROOT / "config"
+ORCA = Path(os.environ.get("ORCA_BIN", "/opt/orca/usr/bin/orca-slicer"))
+PROFILE_ROOT = Path(os.environ.get("ORCA_PROFILES", "/opt/orca-profiles/Anycubic"))
+MACHINE_DIR = PROFILE_ROOT / "machine"
+PROCESS_DIR = PROFILE_ROOT / "process"
+FILAMENT_DIR = PROFILE_ROOT / "filament"
+TOKEN = os.environ.get("KOBRA_SLICER_TOKEN", "")
+MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "200"))
+SLICE_LOCK = threading.Lock()
 
-def auth(value: Optional[str]):
-    if not TOKEN: raise HTTPException(503,"Jeton API non configuré dans l'add-on.")
-    if value != "Bearer "+TOKEN: raise HTTPException(401,"Jeton invalide.")
+MACHINE = "Anycubic Kobra X 0.4 nozzle"
+PROCESS_PRESETS = {
+    "0.08mm Standard": "0.08mm Standard @Anycubic Kobra X 0.4 nozzle.json",
+    "0.12mm High Quality": "0.12mm High Quality @Anycubic Kobra X 0.4 nozzle.json",
+    "0.12mm Standard": "0.12mm Standard @Anycubic Kobra X 0.4 nozzle.json",
+    "0.16mm High Quality": "0.16mm High Quality @Anycubic Kobra X 0.4 nozzle.json",
+    "0.16mm Standard": "0.16mm Standard @Anycubic Kobra X 0.4 nozzle.json",
+    "0.20mm High Quality": "0.20mm High Quality @Anycubic Kobra X 0.4 nozzle.json",
+    "0.20mm Standard": "0.20mm Standard @Anycubic Kobra X 0.4 nozzle.json",
+    "0.24mm Standard": "0.24mm Standard @Anycubic Kobra X 0.4 nozzle.json",
+    "0.28mm Standard": "0.28mm Standard @Anycubic Kobra X 0.4 nozzle.json",
+}
+FILAMENT_PRESETS = {
+    "Anycubic PLA": "Anycubic PLA @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic PLA+": "Anycubic PLA+ @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic PLA Matte": "Anycubic PLA Matte @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic PLA Silk": "Anycubic PLA Silk @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic PLA High Speed": "Anycubic PLA High Speed @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic PETG": "Anycubic PETG @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic TPU 95A": "Anycubic TPU 95A @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic ABS": "Anycubic ABS @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic ASA": "Anycubic ASA @Anycubic Kobra X 0.4 nozzle.json",
+}
 
-def folder(job_id):
-    if not job_id.isalnum(): raise HTTPException(400,"ID invalide")
-    p=JOBS/job_id
-    if not p.exists(): raise HTTPException(404,"Travail introuvable")
-    return p
+for directory in (JOBS, CONFIG):
+    directory.mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(title="Kobra X Slicer API", version="0.2.0")
+
+
+def authorize(value: Optional[str]):
+    if not TOKEN:
+        raise HTTPException(503, "Jeton API non configuré dans les options de l'add-on.")
+    if value != "Bearer " + TOKEN:
+        raise HTTPException(401, "Jeton API invalide.")
+
+
+def job_folder(job_id: str) -> Path:
+    if not job_id.isalnum() or len(job_id) != 16:
+        raise HTTPException(400, "Identifiant de tâche invalide.")
+    path = JOBS / job_id
+    if not path.is_dir():
+        raise HTTPException(404, "Tâche introuvable.")
+    return path
+
+
+def profile_status():
+    return {
+        "machine": (MACHINE_DIR / (MACHINE + ".json")).is_file(),
+        "process_count": sum((PROCESS_DIR / f).is_file() for f in PROCESS_PRESETS.values()),
+        "filament_count": sum((FILAMENT_DIR / f).is_file() for f in FILAMENT_PRESETS.values()),
+        "engine": ORCA.is_file(),
+    }
+
 
 @app.get("/health")
-def health(): return {"ok":True,"engine":"OrcaSlicer","machine_profile":"Anycubic Kobra X","profile_ready":False}
+def health():
+    status = profile_status()
+    return {
+        "ok": status["engine"] and status["machine"] and status["process_count"] > 0 and status["filament_count"] > 0,
+        "engine": "OrcaSlicer",
+        "machine_profile": MACHINE,
+        "profile_status": status,
+    }
+
+
+@app.get("/api/profiles")
+def profiles(authorization: Optional[str] = Header(None)):
+    authorize(authorization)
+    status = profile_status()
+    if not status["machine"]:
+        raise HTTPException(503, "Profil machine Kobra X absent de l'image.")
+    return {
+        "machine": MACHINE,
+        "processes": [name for name, file in PROCESS_PRESETS.items() if (PROCESS_DIR / file).is_file()],
+        "filaments": [name for name, file in FILAMENT_PRESETS.items() if (FILAMENT_DIR / file).is_file()],
+        "status": status,
+    }
+
 
 @app.post("/api/models")
-async def upload_model(file: UploadFile=File(...), authorization: Optional[str]=Header(None)):
-    auth(authorization)
-    suffix=Path(file.filename or "").suffix.lower()
-    if suffix not in (".stl",".3mf",".obj"): raise HTTPException(415,"Formats acceptés : STL, 3MF, OBJ")
-    job_id=uuid.uuid4().hex[:16]; p=JOBS/job_id; p.mkdir()
-    target=p/("model"+suffix); size=0
-    with target.open("wb") as out:
-        while chunk:=await file.read(1024*1024):
-            size+=len(chunk)
-            if size>MAX_UPLOAD_MB*1024*1024:
-                shutil.rmtree(p,ignore_errors=True); raise HTTPException(413,"Fichier trop volumineux")
-            out.write(chunk)
-    (p/"job.json").write_text(json.dumps({"id":job_id,"filename":file.filename,"status":"uploaded"}))
-    return {"job_id":job_id,"filename":file.filename,"size":size,"status":"uploaded"}
+async def upload_model(file: UploadFile = File(...), authorization: Optional[str] = Header(None)):
+    authorize(authorization)
+    filename = Path(file.filename or "model.stl").name
+    suffix = Path(filename).suffix.lower()
+    if suffix not in (".stl", ".3mf"):
+        raise HTTPException(415, "Formats acceptés : STL et 3MF.")
+    job_id = uuid.uuid4().hex[:16]
+    folder = JOBS / job_id
+    folder.mkdir(parents=True, exist_ok=False)
+    target = folder / ("model" + suffix)
+    size = 0
+    try:
+        with target.open("wb") as output:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD_MB * 1024 * 1024:
+                    raise HTTPException(413, f"Fichier supérieur à {MAX_UPLOAD_MB} Mo.")
+                output.write(chunk)
+        (folder / "job.json").write_text(json.dumps({
+            "id": job_id, "filename": filename, "size": size, "status": "uploaded"
+        }))
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return {"job_id": job_id, "filename": filename, "size": size, "status": "uploaded"}
 
-class SliceOptions(BaseModel):
-    layer_height: float=0.20
-    infill: int=15
-    filament: str="Anycubic PLA"
-    process: str="0.20mm Standard"
-    plate: int=0
 
 @app.post("/api/jobs/{job_id}/slice")
-def slice_model(job_id:str, options:SliceOptions, authorization:Optional[str]=Header(None)):
-    auth(authorization); p=folder(job_id)
-    models=[x for x in p.iterdir() if x.suffix.lower() in (".stl",".3mf",".obj")]
-    if not models: raise HTTPException(400,"Modèle absent")
-    if not ORCA.exists(): raise HTTPException(503,"Moteur OrcaSlicer absent")
-    if not 0.05<=options.layer_height<=0.40 or not 0<=options.infill<=100:
-        raise HTTPException(400,"Paramètres hors limites")
-    out=p/"output"; out.mkdir(exist_ok=True)
-    cmd=[str(ORCA),str(models[0]),"--slice",str(options.plate),"--outputdir",str(out),"--datadir",str(CONFIG),"--export-statistics"]
-    try: result=subprocess.run(cmd,capture_output=True,text=True,timeout=1800)
-    except subprocess.TimeoutExpired: raise HTTPException(504,"Tranchage expiré après 30 minutes")
-    log=(result.stdout+"\n"+result.stderr)[-12000:]; (p/"slice.log").write_text(log)
-    if result.returncode: raise HTTPException(500,"Échec OrcaSlicer : "+log[-2000:])
-    gcode=next(iter(out.glob("*.gcode")),None)
-    if not gcode: raise HTTPException(500,"Aucun G-code produit : profils Orca à initialiser")
-    stats={}
-    stat=next(iter(out.glob("*statistics*.json")),None)
-    if stat:
-        try: stats=json.loads(stat.read_text())
-        except Exception: pass
-    meta={"id":job_id,"status":"sliced","gcode":gcode.name,"statistics":stats}
-    (p/"job.json").write_text(json.dumps(meta))
+def slice_model(job_id: str, options: dict, authorization: Optional[str] = Header(None)):
+    authorize(authorization)
+    folder = job_folder(job_id)
+    status = profile_status()
+    if not status["engine"] or not status["machine"]:
+        raise HTTPException(503, f"Moteur/profil machine indisponible : {status}")
+    process_name = options.get("process", "0.20mm Standard")
+    filament_name = options.get("filament", "Anycubic PLA")
+    infill = int(options.get("infill", 15))
+    plate = int(options.get("plate", 0))
+    if process_name not in PROCESS_PRESETS or not (PROCESS_DIR / PROCESS_PRESETS[process_name]).is_file():
+        raise HTTPException(400, "Profil de qualité indisponible.")
+    if filament_name not in FILAMENT_PRESETS or not (FILAMENT_DIR / FILAMENT_PRESETS[filament_name]).is_file():
+        raise HTTPException(400, "Profil filament indisponible.")
+    if not 0 <= infill <= 100 or plate != 0:
+        raise HTTPException(400, "Paramètres de tranchage invalides.")
+
+    models = [p for p in folder.iterdir() if p.suffix.lower() in (".stl", ".3mf")]
+    if len(models) != 1:
+        raise HTTPException(400, "Le fichier modèle est absent ou ambigu.")
+
+    output_dir = folder / "output"
+    output_dir.mkdir(exist_ok=True)
+    override = folder / "overrides.json"
+    override.write_text(json.dumps({"sparse_infill_density": f"{infill}%"}))
+    machine_file = MACHINE_DIR / (MACHINE + ".json")
+    process_file = PROCESS_DIR / PROCESS_PRESETS[process_name]
+    filament_file = FILAMENT_DIR / FILAMENT_PRESETS[filament_name]
+    data_dir = CONFIG / "orca-user"
+
+    command = [
+        str(ORCA), str(models[0]),
+        "--slice", str(plate),
+        "--outputdir", str(output_dir),
+        "--datadir", str(data_dir),
+        "--load-settings", ";".join((str(machine_file), str(process_file), str(override))),
+        "--load-filaments", str(filament_file),
+        "--export-statistics",
+    ]
+    try:
+        with SLICE_LOCK:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=1800)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(504, "Tranchage interrompu après 30 minutes.")
+    except OSError as exc:
+        raise HTTPException(503, f"Impossible de démarrer OrcaSlicer : {exc}")
+
+    log = (result.stdout + "\n" + result.stderr)[-16000:]
+    (folder / "slice.log").write_text(log)
+    if result.returncode != 0:
+        (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "log": log}))
+        raise HTTPException(500, "OrcaSlicer a échoué : " + log[-2500:])
+
+    gcode = next(iter(output_dir.glob("*.gcode")), None)
+    if gcode is None:
+        raise HTTPException(500, "OrcaSlicer n'a généré aucun G-code. Consultez le journal.")
+    stats = {}
+    stats_file = next(iter(output_dir.glob("*statistics*.json")), None)
+    if stats_file:
+        try:
+            stats = json.loads(stats_file.read_text())
+        except (ValueError, OSError):
+            pass
+    meta = {
+        "id": job_id, "status": "sliced", "filename": gcode.name,
+        "gcode": gcode.name, "size": gcode.stat().st_size,
+        "process": process_name, "filament": filament_name,
+        "infill": infill, "statistics": stats,
+    }
+    (folder / "job.json").write_text(json.dumps(meta))
     return meta
 
+
 @app.get("/api/jobs/{job_id}")
-def get_job(job_id:str,authorization:Optional[str]=Header(None)):
-    auth(authorization); return json.loads((folder(job_id)/"job.json").read_text())
+def get_job(job_id: str, authorization: Optional[str] = Header(None)):
+    authorize(authorization)
+    return json.loads((job_folder(job_id) / "job.json").read_text())
+
 
 @app.get("/api/jobs/{job_id}/gcode")
-def download_gcode(job_id:str,authorization:Optional[str]=Header(None)):
-    auth(authorization); p=folder(job_id); meta=json.loads((p/"job.json").read_text())
-    if meta.get("status")!="sliced": raise HTTPException(409,"Travail non tranché")
-    f=p/"output"/meta["gcode"]
-    if not f.exists(): raise HTTPException(404,"G-code absent")
-    return FileResponse(f,filename=f.name,media_type="application/octet-stream")
+def download_gcode(job_id: str, authorization: Optional[str] = Header(None)):
+    authorize(authorization)
+    folder = job_folder(job_id)
+    meta = json.loads((folder / "job.json").read_text())
+    if meta.get("status") != "sliced":
+        raise HTTPException(409, "Cette tâche n'est pas tranchée.")
+    path = folder / "output" / meta["gcode"]
+    if not path.is_file():
+        raise HTTPException(404, "G-code introuvable.")
+    return FileResponse(path, filename=path.name, media_type="application/octet-stream")
