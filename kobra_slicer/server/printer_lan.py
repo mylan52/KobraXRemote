@@ -31,6 +31,18 @@ KEY_PATH = Path(os.environ.get("KOBRA_CLIENT_KEY", "/share/kobra_slicer/config/a
 MODEL_ID = "20030"
 MQTT_BASE = "anycubic/anycubicCloud/v1"
 MAX_HTTP_BODY = 65536
+TLS_FINGERPRINT = os.environ.get("KOBRA_PRINTER_TLS_FINGERPRINT", "").strip().lower().replace(":", "")
+
+
+def verify_peer_fingerprint(certificate_der, expected=TLS_FINGERPRINT):
+    """Fail closed unless the presented printer certificate matches the pinned SHA-256."""
+    normalized = str(expected or "").strip().lower().replace(":", "")
+    if len(normalized) != 64 or any(ch not in "0123456789abcdef" for ch in normalized):
+        raise PrinterLanError("Empreinte TLS de la Kobra X non configurée : connexion refusée.", 409)
+    actual = hashlib.sha256(certificate_der).hexdigest()
+    if not secrets.compare_digest(actual, normalized):
+        raise PrinterLanError("Le certificat TLS présenté par la Kobra X ne correspond pas à l’empreinte approuvée.", 502)
+    return actual
 
 
 class PrinterLanError(RuntimeError):
@@ -125,12 +137,27 @@ class ReadOnlyMonitor:
         self._connected = threading.Event()
         self._client = None
         self._credentials = None
+        self._tls_error = None
         self._snapshot = {
             "connected": False, "model": "Anycubic Kobra X", "model_id": MODEL_ID,
             "firmware": None, "state": "unknown", "filename": None, "progress": None,
             "nozzle_temp": None, "nozzle_target": None, "bed_temp": None, "bed_target": None,
             "updated_at": None, "tls_fingerprint": None, "error": None,
         }
+
+    def _on_socket_open(self, client, userdata, sock):
+        try:
+            certificate = sock.getpeercert(binary_form=True)
+            if not certificate:
+                raise PrinterLanError("Le serveur MQTT n’a présenté aucun certificat TLS.", 502)
+            fingerprint = verify_peer_fingerprint(certificate)
+            with self._lock:
+                self._snapshot["tls_fingerprint"] = fingerprint
+        except PrinterLanError as exc:
+            with self._lock:
+                self._tls_error = str(exc)
+                self._snapshot["error"] = str(exc)
+            client.disconnect()
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
         if getattr(reason_code, "is_failure", False):
@@ -209,7 +236,9 @@ class ReadOnlyMonitor:
         creds = fetch_credentials(host)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE  # printer presents a self-signed local certificate
+        if len(TLS_FINGERPRINT) != 64 or any(ch not in "0123456789abcdef" for ch in TLS_FINGERPRINT):
+            raise PrinterLanError("Empreinte TLS de la Kobra X non configurée : connexion refusée.", 409)
+        context.verify_mode = ssl.CERT_NONE
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.set_ciphers("DEFAULT:@SECLEVEL=0")
         try:
@@ -220,11 +249,13 @@ class ReadOnlyMonitor:
                              protocol=mqtt.MQTTv311)
         client.username_pw_set(creds["username"], creds["password"])
         client.tls_set_context(context)
+        client.on_socket_open = self._on_socket_open
         client.on_connect = self._on_connect
         client.on_message = self._on_message
         client.on_disconnect = self._on_disconnect
         self._credentials = creds
         self._connected.clear()
+        self._tls_error = None
         try:
             client.connect(host, 9883, keepalive=60)
             client.loop_start()
