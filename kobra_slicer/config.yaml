@@ -1,5 +1,5 @@
 name: "Kobra X Slicer"
-version: "0.2.1"
+version: "0.2.2"
 slug: "kobra_x_slicer"
 description: "Tranchage STL/3MF sur Raspberry Pi avec OrcaSlicer et le profil officiel Anycubic Kobra X."
 url: "https://github.com/mylan52/KobraXRemote"
