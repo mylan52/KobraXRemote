@@ -62,6 +62,15 @@ class ModelPreviewDialog(
     private var rotationX = 0
     private var rotationY = 0
     private var rotationZ = 0
+    private var offsetX = 0f
+    private var offsetY = 0f
+    private var offsetZ = 0f
+    private var mirrorX = false
+    private var mirrorY = false
+    private var mirrorZ = false
+    private lateinit var positionXInput: EditText
+    private lateinit var positionYInput: EditText
+    private lateinit var positionZInput: EditText
     private lateinit var layFlat: CheckBox
     private lateinit var percentInput: EditText
     private lateinit var xInput: EditText
@@ -187,6 +196,46 @@ class ModelPreviewDialog(
             setOnClickListener { resetScale() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         panel.addView(scaleActions)
+
+        panel.addView(TextView(activity).apply {
+            text = "POSITION DU MODÈLE (mm)"
+            textSize = 13f
+            setTextColor(Color.CYAN)
+            setPadding(0, 8, 0, 2)
+        })
+        val positionRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun addPosition(label: String, input: EditText) {
+            val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            column.addView(TextView(activity).apply { text = label; textSize = 11f; setTextColor(Color.LTGRAY) })
+            column.addView(input)
+            positionRow.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 5 })
+        }
+        positionXInput = positionInput("0")
+        positionYInput = positionInput("0")
+        positionZInput = positionInput("0")
+        addPosition("Décalage X", positionXInput)
+        addPosition("Décalage Y", positionYInput)
+        addPosition("Décalage Z", positionZInput)
+        panel.addView(positionRow)
+        panel.addView(Button(activity).apply {
+            text = "Appliquer le déplacement"
+            isAllCaps = false
+            setOnClickListener { applyPosition() }
+        })
+        panel.addView(TextView(activity).apply { text = "SYMETRIE"; textSize = 13f; setTextColor(Color.CYAN); setPadding(0, 8, 0, 2) })
+        val mirrorRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        fun mirrorCheck(label: String, axis: Int): CheckBox = CheckBox(activity).apply {
+            text = label; setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.CYAN)
+            setOnCheckedChangeListener { _, checked ->
+                when (axis) { 0 -> mirrorX = checked; 1 -> mirrorY = checked; else -> mirrorZ = checked }
+                updateTransformedPreview()
+            }
+        }
+        mirrorRow.addView(mirrorCheck("Miroir X", 0), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mirrorRow.addView(mirrorCheck("Miroir Y", 1), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mirrorRow.addView(mirrorCheck("Miroir Z", 2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(mirrorRow)
 
         panel.addView(TextView(activity).apply {
             text = "ORIENTATION DU MODÈLE"
@@ -320,6 +369,24 @@ class ModelPreviewDialog(
     private fun dp(value: Int): Int =
         (value * activity.resources.displayMetrics.density + 0.5f).toInt()
 
+    private fun positionInput(value: String): EditText = EditText(activity).apply {
+        setText(value); setSingleLine(true); textSize = 13f
+        setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+        inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+        setPadding(8, 2, 8, 2)
+    }
+
+    private fun applyPosition() {
+        fun number(input: EditText): Float? = input.text.toString().trim().replace(',', '.').toFloatOrNull()
+        val x = number(positionXInput); val y = number(positionYInput); val z = number(positionZInput)
+        if (x == null || y == null || z == null || listOf(x, y, z).any { !it.isFinite() || it !in -1000f..1000f }) {
+            info.text = "Déplacement invalide : chaque axe doit être compris entre −1000 et +1000 mm."
+            return
+        }
+        offsetX = x; offsetY = y; offsetZ = z
+        updateTransformedPreview()
+    }
+
     private fun scaleInput(value: String): EditText = EditText(activity).apply {
         setText(value)
         setSingleLine(true)
@@ -382,11 +449,13 @@ class ModelPreviewDialog(
 
     private fun hasTransform(): Boolean =
         scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
-            rotationX != 0 || rotationY != 0 || rotationZ != 0 || layFlat.isChecked
+            rotationX != 0 || rotationY != 0 || rotationZ != 0 ||
+            offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
+            mirrorX || mirrorY || mirrorZ || layFlat.isChecked
 
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
-        val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked)
+        val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         preview.setModel(transformed)
         val b = transformed.bounds
         info.text = String.format(java.util.Locale.FRANCE,
@@ -396,7 +465,7 @@ class ModelPreviewDialog(
 
     private fun createTransformedStl(): File {
         val model = originalModel ?: throw IOException("Modèle non chargé.")
-        val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked)
+        val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         val points = transformed.triangles
         val file = File(activity.cacheDir, "modele_prepare_${System.currentTimeMillis()}.stl")
         DataOutputStream(file.outputStream().buffered()).use { out ->
@@ -671,7 +740,9 @@ private data class PreviewMesh(
     fun transformed(
         sx: Float, sy: Float, sz: Float,
         rx: Int, ry: Int, rz: Int,
-        placeOnBed: Boolean
+        placeOnBed: Boolean,
+        offsetX: Float = 0f, offsetY: Float = 0f, offsetZ: Float = 0f,
+        mirrorX: Boolean = false, mirrorY: Boolean = false, mirrorZ: Boolean = false
     ): PreviewMesh {
         val b = bounds
         val cx = (b[0] + b[3]) * 0.5f
@@ -685,9 +756,9 @@ private data class PreviewMesh(
         val cZ = cos(az); val sZ = sin(az)
         val result = triangles.copyOf()
         for (i in result.indices step 3) {
-            var x = (result[i] - cx) * sx
-            var y = (result[i + 1] - cy) * sy
-            var z = (result[i + 2] - cz) * sz
+            var x = (result[i] - cx) * sx * (if (mirrorX) -1f else 1f)
+            var y = (result[i + 1] - cy) * sy * (if (mirrorY) -1f else 1f)
+            var z = (result[i + 2] - cz) * sz * (if (mirrorZ) -1f else 1f)
             val y1 = y * cX - z * sX
             val z1 = y * sX + z * cX
             y = y1; z = z1
@@ -698,6 +769,11 @@ private data class PreviewMesh(
             val y3 = x * sZ + y * cZ
             x = x3; y = y3
             result[i] = x; result[i + 1] = y; result[i + 2] = z
+        }
+        for (i in result.indices step 3) {
+            result[i] += offsetX
+            result[i + 1] += offsetY
+            result[i + 2] += offsetZ
         }
         var mesh = fromTriangles(result)
         if (placeOnBed) {
