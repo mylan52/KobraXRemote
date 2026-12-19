@@ -245,7 +245,7 @@ class ModelPreviewDialog(
         fun alignButton(label: String, rx: Int, ry: Int, rz: Int) {
             alignRow.addView(Button(activity).apply {
                 text = label; isAllCaps = false
-                setOnClickListener { rotationX = rx; rotationY = ry; rotationZ = rz; updateTransformedPreview() }
+                setOnClickListener { rotationX = rx.toFloat(); rotationY = ry.toFloat(); rotationZ = rz.toFloat(); updateTransformedPreview() }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         alignButton("Dessus", 0, 0, 0)
