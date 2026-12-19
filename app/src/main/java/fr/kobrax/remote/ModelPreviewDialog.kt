@@ -88,7 +88,7 @@ class ModelPreviewDialog(
         fileName = activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
             if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
-        } ?: "Modèle 3D"
+        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Modèle 3D"
 
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
