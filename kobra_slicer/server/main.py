@@ -168,6 +168,8 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "--load-filaments", str(filament_file),
         "--load-defaultfila",
         "--allow-newer-file",
+        "--arrange", "1",
+        "--ensure-on-bed",
         f"--sparse-infill-density={infill}%",
         "--export-statistics",
     ]
