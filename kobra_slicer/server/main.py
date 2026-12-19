@@ -15,7 +15,7 @@ from fastapi import FastAPI, UploadFile, File, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from printer_lan import PrinterLanError, monitor
 
-ROOT = Path("/share/kobra_slicer")
+ROOT = Path(os.environ.get("KOBRA_DATA_DIR", "/share/kobra_slicer"))
 JOBS = ROOT / "jobs"
 CONFIG = ROOT / "config"
 ORCA = Path(os.environ.get("ORCA_BIN", "/usr/local/bin/orca-slicer"))
