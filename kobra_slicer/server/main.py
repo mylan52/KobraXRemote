@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 ROOT = Path("/share/kobra_slicer")
 JOBS = ROOT / "jobs"
 CONFIG = ROOT / "config"
-ORCA = Path(os.environ.get("ORCA_BIN", "/opt/orca/usr/bin/orca-slicer"))
+ORCA = Path(os.environ.get("ORCA_BIN", "/usr/local/bin/orca-slicer"))
 PROFILE_ROOT = Path(os.environ.get("ORCA_PROFILES", "/opt/orca-profiles/Anycubic"))
 MACHINE_DIR = PROFILE_ROOT / "machine"
 PROCESS_DIR = PROFILE_ROOT / "process"
@@ -162,7 +162,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     data_dir = CONFIG / "orca-user"
 
     command = [
-        str(ORCA), str(models[0]),
+        "xvfb-run", "-a", str(ORCA), str(models[0]),
         "--slice", str(plate),
         "--outputdir", str(output_dir),
         "--datadir", str(data_dir),
