@@ -69,6 +69,8 @@ class ModelPreviewDialog(
     private var mirrorX = false
     private var mirrorY = false
     private var mirrorZ = false
+    private var duplicateCount = 1
+    private lateinit var duplicateInput: EditText
     private lateinit var positionXInput: EditText
     private lateinit var positionYInput: EditText
     private lateinit var positionZInput: EditText
@@ -351,6 +353,35 @@ class ModelPreviewDialog(
         })
 
         panel.addView(TextView(activity).apply {
+            text = "DUPLICATION DU MODÈLE"
+            textSize = 13f; setTextColor(Color.CYAN); setPadding(0, 8, 0, 2)
+        })
+        val duplicateRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        duplicateRow.addView(TextView(activity).apply {
+            text = "Nombre d'exemplaires (1 à 5)"
+            textSize = 12f; setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        duplicateInput = positionInput("1")
+        duplicateRow.addView(duplicateInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(duplicateRow)
+        panel.addView(Button(activity).apply {
+            text = "Appliquer les duplications"
+            isAllCaps = false
+            setOnClickListener {
+                val count = duplicateInput.text.toString().toIntOrNull()
+                if (count == null || count !in 1..5) {
+                    info.text = "Indique un nombre d'exemplaires entre 1 et 5."
+                } else {
+                    duplicateCount = count
+                    updateTransformedPreview()
+                }
+            }
+        })
+
+        panel.addView(TextView(activity).apply {
             text = "ANALYSE DU MAILLAGE"
             textSize = 13f; setTextColor(Color.CYAN); setPadding(0, 8, 0, 2)
         })
@@ -550,7 +581,7 @@ class ModelPreviewDialog(
         scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
             rotationX != 0f || rotationY != 0f || rotationZ != 0f ||
             offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
-            mirrorX || mirrorY || mirrorZ || layFlat.isChecked
+            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1
 
     private fun updateDimensionOverlay(model: PreviewMesh) {
         val b = model.bounds
@@ -561,17 +592,19 @@ class ModelPreviewDialog(
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
         val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
-        preview.setModel(transformed)
-        updateDimensionOverlay(transformed)
-        val b = transformed.bounds
+        val displayed = transformed.duplicated(duplicateCount)
+        preview.setModel(displayed)
+        updateDimensionOverlay(displayed)
+        val b = displayed.bounds
         info.text = String.format(java.util.Locale.FRANCE,
-            "Modèle orienté : %.1f × %.1f × %.1f mm · X %.0f° / Y %.0f° / Z %.0f°",
-            b[3] - b[0], b[4] - b[1], b[5] - b[2], rotationX, rotationY, rotationZ)
+            "%d exemplaire(s) · encombrement %.1f × %.1f × %.1f mm · X %.0f° / Y %.0f° / Z %.0f°",
+            duplicateCount, b[3] - b[0], b[4] - b[1], b[5] - b[2], rotationX, rotationY, rotationZ)
     }
 
     private fun createTransformedStl(): File {
         val model = originalModel ?: throw IOException("Modèle non chargé.")
-        val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+        val prepared = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+        val transformed = prepared.duplicated(duplicateCount)
         val points = transformed.triangles
         val file = File(activity.cacheDir, "modele_prepare_${System.currentTimeMillis()}.stl")
         DataOutputStream(file.outputStream().buffered()).use { out ->
@@ -851,6 +884,27 @@ private data class PreviewMesh(
             if (max(maxX - minX, max(maxY - minY, maxZ - minZ)) <= 0f) throw IOException("Modèle sans volume.")
             return PreviewMesh(points, floatArrayOf(minX, minY, minZ, maxX, maxY, maxZ), points.size / 9)
         }
+    }
+
+    fun duplicated(count: Int): PreviewMesh {
+        if (count <= 1) return this
+        if (count !in 1..5 || triangleCount.toLong() * count > 500_000L) {
+            throw IOException("Trop de triangles pour dupliquer ce modèle en toute sécurité.")
+        }
+        val width = (bounds[3] - bounds[0]).coerceAtLeast(0.1f)
+        val gap = max(3f, width * 0.05f)
+        val stepX = width + gap
+        val combined = FloatArray(triangles.size * count)
+        for (copy in 0 until count) {
+            val shift = copy * stepX
+            val destination = copy * triangles.size
+            for (i in triangles.indices step 3) {
+                combined[destination + i] = triangles[i] + shift
+                combined[destination + i + 1] = triangles[i + 1]
+                combined[destination + i + 2] = triangles[i + 2]
+            }
+        }
+        return fromTriangles(combined)
     }
 
     fun analyze(): MeshReport {
