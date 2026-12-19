@@ -10,8 +10,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
-import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -614,137 +612,175 @@ class MainActivity : Activity() {
         }
     }
 
-    // WebView plein écran avec session web Home Assistant.
-    // La connexion manuelle est conservée par les cookies Android.
+    // Affichage direct du flux vidéo de la caméra Kobra X.
     private fun cameraSnapshot() {
-        message("Ouverture de l'interface caméra…")
+        message("Connexion au flux vidéo de la Kobra X…")
 
-        CookieManager.getInstance().setAcceptCookie(true)
+        thread {
+            try {
+                val entity = "camera.anycubic_kobra_x_camera"
 
-        val webView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.databaseEnabled = true
-            settings.loadsImagesAutomatically = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.setSupportZoom(true)
-            settings.builtInZoomControls = true
-            settings.displayZoomControls = false
-            isFocusable = true
-            isFocusableInTouchMode = true
+                val response = http.newCall(
+                    request("/api/states/$entity")
+                ).execute()
 
-            CookieManager.getInstance()
-                .setAcceptThirdPartyCookies(this, true)
+                val raw = response.body?.string().orEmpty()
 
-            webViewClient = object : WebViewClient() {
-
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): Boolean {
-                    return false
+                if (!response.isSuccessful) {
+                    throw IOException("Home Assistant ${response.code} : $raw")
                 }
 
-                override fun onPageFinished(
-                    view: WebView?,
-                    url: String?
-                ) {
-                    message("Page Home Assistant chargée.")
+                val attributes = JSONObject(raw).getJSONObject("attributes")
+                val cameraToken = attributes.optString("access_token")
+
+                if (cameraToken.isBlank()) {
+                    throw IOException("Jeton temporaire de caméra introuvable.")
                 }
 
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: WebResourceError?
-                ) {
-                    if (request?.isForMainFrame == true) {
-                        message("Erreur caméra : ${error?.description}")
+                val streamUrl =
+                    "$host/api/camera_proxy_stream/$entity?token=$cameraToken"
+
+                runOnUiThread {
+                    message("Ouverture du flux vidéo…")
+
+                    CookieManager.getInstance().setAcceptCookie(true)
+
+                    val webView = WebView(this).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadsImagesAutomatically = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(
+                                view: WebView?,
+                                url: String?
+                            ) {
+                                message("Flux caméra chargé.")
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    message("Erreur vidéo : ${error?.description}")
+                                }
+                            }
+                        }
+                    }
+
+                    val html = """
+                        <!DOCTYPE html>
+                        <html>
+                        <head>
+                            <meta name="viewport"
+                                  content="width=device-width, initial-scale=1">
+                            <style>
+                                html, body {
+                                    margin: 0;
+                                    padding: 0;
+                                    width: 100%;
+                                    height: 100%;
+                                    background: #000;
+                                    display: flex;
+                                    align-items: center;
+                                    justify-content: center;
+                                    overflow: hidden;
+                                }
+                                img {
+                                    width: 100%;
+                                    height: 100%;
+                                    object-fit: contain;
+                                }
+                            </style>
+                        </head>
+                        <body>
+                            <img src="$streamUrl">
+                        </body>
+                        </html>
+                    """.trimIndent()
+
+                    webView.loadDataWithBaseURL(
+                        "$host/",
+                        html,
+                        "text/html",
+                        "UTF-8",
+                        null
+                    )
+
+                    val dialog = Dialog(this)
+                    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+                    val layout = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setBackgroundColor(Color.BLACK)
+                    }
+
+                    val header = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(12, 4, 8, 4)
+                        setBackgroundColor(Color.rgb(25, 32, 43))
+                    }
+
+                    val title = TextView(this).apply {
+                        text = "KOBRA X – VIDÉO EN DIRECT"
+                        textSize = 14f
+                        setTextColor(Color.WHITE)
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                    }
+
+                    header.addView(
+                        title,
+                        LinearLayout.LayoutParams(0, 52, 1f)
+                    )
+
+                    val close = Button(this).apply {
+                        text = "Fermer"
+                        isAllCaps = false
+                        setOnClickListener {
+                            dialog.dismiss()
+                        }
+                    }
+
+                    header.addView(close)
+                    layout.addView(header)
+
+                    layout.addView(
+                        webView,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            0,
+                            1f
+                        )
+                    )
+
+                    dialog.setContentView(layout)
+
+                    dialog.setOnDismissListener {
+                        webView.stopLoading()
+                        webView.destroy()
+                    }
+
+                    dialog.show()
+
+                    dialog.window?.apply {
+                        setLayout(
+                            WindowManager.LayoutParams.MATCH_PARENT,
+                            WindowManager.LayoutParams.MATCH_PARENT
+                        )
+                        setBackgroundDrawableResource(android.R.color.black)
                     }
                 }
-            }
 
-            loadUrl("$host/lovelace")
-        }
-
-        val dialog = Dialog(this)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(15, 18, 24))
-        }
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(12, 4, 8, 4)
-            setBackgroundColor(Color.rgb(25, 32, 43))
-        }
-
-        val title = TextView(this).apply {
-            text = "Home Assistant – Caméra Kobra X"
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-
-        header.addView(
-            title,
-            LinearLayout.LayoutParams(0, 52, 1f)
-        )
-
-        val closeButton = Button(this).apply {
-            text = "Fermer"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(0, 115, 145))
-            setOnClickListener {
-                dialog.dismiss()
+            } catch (e: Exception) {
+                runOnUiThread {
+                    message("Erreur caméra : ${e.message}")
+                }
             }
         }
-
-        header.addView(
-            closeButton,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                48
-            )
-        )
-
-        layout.addView(header)
-
-        layout.addView(
-            webView,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        )
-
-        dialog.setContentView(layout)
-        dialog.setCancelable(true)
-
-        dialog.setOnDismissListener {
-            webView.stopLoading()
-            webView.destroy()
-        }
-
-        dialog.show()
-
-        dialog.window?.apply {
-            setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT
-            )
-            setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            )
-            setBackgroundDrawableResource(android.R.color.black)
-        }
-
-        webView.requestFocus()
-        message("Connecte-toi à Home Assistant si demandé.")
     }
 
     private fun message(text: String) {
