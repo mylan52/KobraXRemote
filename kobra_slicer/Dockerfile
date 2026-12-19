@@ -1,11 +1,9 @@
 ARG BUILD_FROM=ubuntu:24.04
 FROM ${BUILD_FROM}
-
 ARG BUILD_ARCH=aarch64
 ARG ORCA_VERSION=2.5.4
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
-ENV DISPLAY=
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -30,8 +28,7 @@ RUN case "${BUILD_ARCH}" in \
     chmod +x /tmp/orca.AppImage && cd /opt && /tmp/orca.AppImage --appimage-extract && \
     mv squashfs-root orca && rm /tmp/orca.AppImage
 
-# Official OrcaSlicer vendor profiles, including machine/process/filament presets
-# and their inherited Anycubic base profiles.
+# Copy the complete Anycubic profile bundle (machine/process/filament presets and base presets).
 RUN git clone --depth 1 --filter=blob:none --sparse https://github.com/OrcaSlicer/OrcaSlicer.git /tmp/orca-src && \
     git -C /tmp/orca-src sparse-checkout set resources/profiles/Anycubic resources/profiles/Anycubic.json && \
     mkdir -p /opt/orca-profiles && \
@@ -42,6 +39,5 @@ RUN git clone --depth 1 --filter=blob:none --sparse https://github.com/OrcaSlice
 COPY server/ /app/
 COPY run.sh /run.sh
 RUN chmod +x /run.sh
-
 EXPOSE 8098
 CMD ["/run.sh"]
