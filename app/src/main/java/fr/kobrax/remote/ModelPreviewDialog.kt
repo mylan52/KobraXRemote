@@ -362,10 +362,8 @@ class ModelPreviewDialog(
 
     private fun resetScale() {
         scaleX = 1f; scaleY = 1f; scaleZ = 1f
-        rotationX = 0; rotationY = 0; rotationZ = 0
-        if (::layFlat.isInitialized) layFlat.isChecked = true
-        originalModel?.let { preview.setModel(it) }
         updateDimensionFields()
+        updateTransformedPreview()
         originalModel?.let { info.text = "Dimensions d'origine restaurées · ${it.triangleCount} triangles" }
     }
 
