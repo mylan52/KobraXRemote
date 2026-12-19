@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var hostInput: EditText
     private lateinit var tokenInput: EditText
     private lateinit var feedback: TextView
+    private lateinit var printerLanText: TextView
     private var pendingGcodeFile: File? = null
 
     private var host = "http://100.119.86.121:80"
@@ -145,6 +146,23 @@ class MainActivity : Activity() {
         }
 
         root.addView(progress)
+        root.addView(gap(12))
+
+        root.addView(label("SURVEILLANCE LAN DIRECTE — LECTURE SEULE", 15f, Color.CYAN, true))
+        printerLanText = label(
+            "Non interrogée. Le statut direct sera disponible lors du test final, imprimante allumée.",
+            14f,
+            Color.WHITE
+        )
+        root.addView(printerLanText)
+        root.addView(action("Actualiser le statut LAN (lecture seule)", false) {
+            refreshPrinterStatus()
+        })
+        root.addView(label(
+            "Cette lecture utilise le certificat Anycubic installé sur le Raspberry Pi. Elle ne lance aucune impression, chauffe ni aucun déplacement. Ne pas lancer avant le test final.",
+            12f,
+            Color.LTGRAY
+        ))
         root.addView(gap(14))
 
         root.addView(label("COMMANDES", 15f, Color.CYAN, true))
@@ -387,6 +405,95 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     message("Connexion impossible : ${e.message}")
+                }
+            }
+        }
+    }
+
+    /**
+     * Interroge uniquement l'API de télémétrie LAN du slicer.
+     * Aucun endpoint de commande ou d'impression n'est appelé ici.
+     */
+    private fun refreshPrinterStatus() {
+        if (!::printerLanText.isInitialized) return
+
+        val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
+        val apiToken = prefs.getString("slicer_token", "") ?: ""
+        if (base.isBlank() || apiToken.isBlank()) {
+            printerLanText.text = "Configure d'abord l'adresse et le jeton API dans « Trancher un STL / 3MF »."
+            return
+        }
+
+        printerLanText.text = "Interrogation du statut LAN… (lecture seule)"
+        thread {
+            try {
+                val monitorRequest = Request.Builder()
+                    .url("$base/api/printer/status")
+                    .header("Authorization", "Bearer $apiToken")
+                    .header("Accept", "application/json")
+                    .get()
+                    .build()
+
+                val response = slicerHttp.newCall(monitorRequest).execute()
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val detail = try {
+                        JSONObject(raw).optString("detail", "Réponse API invalide.")
+                    } catch (_: Exception) {
+                        "Réponse API invalide."
+                    }
+                    throw IOException("API ${response.code} : $detail")
+                }
+
+                val data = JSONObject(raw)
+                val connected = data.optBoolean("connected", false)
+                val progressValue = data.opt("progress")?.toString()?.takeIf {
+                    it != "null" && it.isNotBlank()
+                } ?: "—"
+                val nozzle = data.opt("nozzle_temp")?.toString()?.takeIf { it != "null" } ?: "—"
+                val nozzleTarget = data.opt("nozzle_target")?.toString()?.takeIf { it != "null" } ?: "—"
+                val bed = data.opt("bed_temp")?.toString()?.takeIf { it != "null" } ?: "—"
+                val bedTarget = data.opt("bed_target")?.toString()?.takeIf { it != "null" } ?: "—"
+                val firmware = data.optString("firmware", "—").ifBlank { "—" }
+                val state = data.optString("state", "inconnu")
+                val filename = data.optString("filename", "—").ifBlank { "—" }
+
+                val summary = buildString {
+                    append(if (connected) "LAN : connecté" else "LAN : non connecté")
+                    append("\nModèle : ")
+                    append(data.optString("model", "Anycubic Kobra X"))
+                    append("\nFirmware : ")
+                    append(firmware)
+                    append("\nÉtat : ")
+                    append(state)
+                    append("\nProgression : ")
+                    append(progressValue)
+                    append("\nBuse : ")
+                    append(nozzle)
+                    append(" / ")
+                    append(nozzleTarget)
+                    append(" °C")
+                    append("\nPlateau : ")
+                    append(bed)
+                    append(" / ")
+                    append(bedTarget)
+                    append(" °C")
+                    append("\nFichier : ")
+                    append(filename)
+                    data.optString("error").takeIf { it.isNotBlank() && it != "null" }?.let {
+                        append("\nInformation : ")
+                        append(it)
+                    }
+                }
+
+                runOnUiThread {
+                    printerLanText.text = summary
+                    message(if (connected) "Statut LAN Kobra X actualisé." else "Statut reçu, connexion LAN non confirmée.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    printerLanText.text = "Statut LAN indisponible : ${e.message}\nSi l'imprimante est éteinte, ce résultat est normal. Aucun ordre n'a été envoyé."
+                    message("Lecture LAN impossible.")
                 }
             }
         }
