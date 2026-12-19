@@ -45,6 +45,13 @@ class CertificateImportTests(unittest.TestCase):
                 asyncio.run(main.install_printer_certificate(request, "Bearer wrong"))
         self.assertEqual(err.exception.status_code, 401)
 
+    def test_rejects_oversized_request(self):
+        request = make_request({"padding": "x" * (main.MAX_CERT_REQUEST_BYTES + 1)})
+        with mock.patch.object(main, "TOKEN", "expected"):
+            with self.assertRaises(main.HTTPException) as err:
+                asyncio.run(main.install_printer_certificate(request, "Bearer expected"))
+        self.assertEqual(err.exception.status_code, 413)
+
     def test_rejects_malformed_pem_without_writing_files(self):
         with tempfile.TemporaryDirectory() as temp:
             request = make_request({
