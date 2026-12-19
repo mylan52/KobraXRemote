@@ -151,9 +151,8 @@ class ModelPreviewDialog(
         thread {
             try {
                 val model = activity.contentResolver.openInputStream(uri)?.use { input ->
-                    val bytes = input.readBytes()
+                    val bytes = readLimited(input, MAX_PREVIEW_BYTES)
                     if (bytes.isEmpty()) throw IOException("Fichier vide.")
-                    if (bytes.size > 200 * 1024 * 1024) throw IOException("Fichier supérieur à 200 Mo.")
                     when (fileName.substringAfterLast('.', "").lowercase()) {
                         "stl" -> parseStl(bytes)
                         "3mf" -> parse3mf(bytes)
@@ -216,7 +215,7 @@ class ModelPreviewDialog(
         while (true) {
             val entry = zip.nextEntry ?: break
             if (!entry.isDirectory && entry.name.endsWith(".model", true)) {
-                modelXml = zip.readBytes()
+                modelXml = readLimited(zip, MAX_PREVIEW_BYTES)
                 break
             }
         }
@@ -283,6 +282,20 @@ class ModelPreviewDialog(
         return PreviewMesh.fromTriangles(coords)
     }
 
+    private fun readLimited(input: java.io.InputStream, limit: Int): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > limit) throw IOException("Fichier trop volumineux pour l'aperçu local (limite 64 Mo). Le tranchage reste possible.")
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
     private fun littleInt(bytes: ByteArray, offset: Int): Int =
         (bytes[offset].toInt() and 255) or
             ((bytes[offset + 1].toInt() and 255) shl 8) or
@@ -299,6 +312,7 @@ class ModelPreviewDialog(
 
     companion object {
         private const val MAX_TRIANGLES = 100_000
+        private const val MAX_PREVIEW_BYTES = 64 * 1024 * 1024
     }
 }
 
