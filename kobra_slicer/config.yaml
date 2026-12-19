@@ -1,5 +1,5 @@
 name: "Kobra X Slicer"
-version: "0.2.0"
+version: "0.2.1"
 slug: "kobra_x_slicer"
 description: "Tranchage STL/3MF sur Raspberry Pi avec OrcaSlicer et le profil officiel Anycubic Kobra X."
 url: "https://github.com/mylan52/KobraXRemote"
@@ -13,8 +13,7 @@ ports:
 ports_description:
   8098/tcp: "API du slicer, à utiliser uniquement sur le réseau privé"
 map:
-  - type: share
-    read_only: false
+  - share:rw
 options:
   api_token: ""
   max_upload_mb: 200
