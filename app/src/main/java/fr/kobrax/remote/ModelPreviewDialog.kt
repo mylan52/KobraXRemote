@@ -59,9 +59,9 @@ class ModelPreviewDialog(
     private var scaleX = 1f
     private var scaleY = 1f
     private var scaleZ = 1f
-    private var rotationX = 0
-    private var rotationY = 0
-    private var rotationZ = 0
+    private var rotationX = 0f
+    private var rotationY = 0f
+    private var rotationZ = 0f
     private var offsetX = 0f
     private var offsetY = 0f
     private var offsetZ = 0f
@@ -245,7 +245,7 @@ class ModelPreviewDialog(
         fun alignButton(label: String, rx: Int, ry: Int, rz: Int) {
             alignRow.addView(Button(activity).apply {
                 text = label; isAllCaps = false
-                setOnClickListener { rotationX = rx; rotationY = ry; rotationZ = rz; updateTransformedPreview() }
+                setOnClickListener { rotationX = rx.toFloat(); rotationY = ry.toFloat(); rotationZ = rz.toFloat(); updateTransformedPreview() }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         alignButton("Dessus", 0, 0, 0)
