@@ -23,6 +23,7 @@ Les fichiers persistants sont conservés dans `/share/kobra_slicer`.
 
 - `GET /health` : disponibilité du moteur et état des profils (sans authentification).
 - `GET /api/profiles` : profils de couche et filaments disponibles (Bearer requis).
+- `GET /api/printer/status` : ouverture d'une session MQTT TLS en lecture seule et remontée des températures/état. Requiert les fichiers client Anycubic `anycubic_slicer.pem` et `anycubic_slicer_key.pem` placés localement dans `/share/kobra_slicer/config/`; la clé privée n'est jamais retournée ni journalisée.
 - `GET /api/printer/identify` : contrôle HTTP en lecture seule de l'identité LAN (modèle Kobra X 20030, mode LAN), sans récupérer ni exposer le jeton tournant (Bearer requis). L'adresse IPv4 privée se règle avec l'option `printer_host` (par défaut `192.168.1.33`).
 - `POST /api/models` : import multipart STL/3MF (Bearer requis).
 - `POST /api/jobs/{id}/slice` : tranchage (Bearer requis).
