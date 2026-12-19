@@ -38,6 +38,18 @@ def make_request(payload):
 
 
 class CertificateImportTests(unittest.TestCase):
+    def test_printer_identity_fails_closed_without_http_request(self):
+        import urllib.request
+        with mock.patch.object(
+            urllib.request, "urlopen",
+            side_effect=AssertionError("Unencrypted printer HTTP must never be called")
+        ) as urlopen:
+            with self.assertRaises(main.HTTPException) as err:
+                main.identify_printer()
+        self.assertEqual(err.exception.status_code, 503)
+        self.assertIn("jeton LAN tournant", str(err.exception))
+        urlopen.assert_not_called()
+
     def test_requires_api_token(self):
         request = make_request({})
         with mock.patch.object(main, "TOKEN", "expected"):
