@@ -180,7 +180,7 @@ async def install_printer_certificate(request: Request, authorization: Optional[
                 raise HTTPException(400, f"Bloc {label} invalide ou trop volumineux.")
             try:
                 raw = base64.b64decode(value, validate=True)
-                text = raw.decode("ascii")
+                text = raw.decode("ascii").strip()
             except Exception:
                 raise HTTPException(400, f"Encodage {label} invalide.")
             if not re.fullmatch(pattern, text, re.DOTALL):
