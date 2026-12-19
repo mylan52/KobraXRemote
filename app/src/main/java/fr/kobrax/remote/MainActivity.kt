@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var feedback: TextView
     private lateinit var printerLanText: TextView
     private var pendingGcodeFile: File? = null
+    private var darkTheme = true
 
     private var host = "http://100.119.86.121:80"
 
@@ -80,6 +81,7 @@ class MainActivity : Activity() {
         )
 
         host = prefs.getString("host", host) ?: host
+        darkTheme = prefs.getBoolean("dark_theme", true)
 
         buildUi()
         refresh()
@@ -88,7 +90,7 @@ class MainActivity : Activity() {
     private fun buildUi() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(15, 18, 24))
+            setBackgroundColor(if (darkTheme) Color.rgb(15, 18, 24) else Color.rgb(245, 247, 250))
             setPadding(18, 18, 18, 24)
         }
 
@@ -105,6 +107,11 @@ class MainActivity : Activity() {
             )
         )
         root.addView(gap(14))
+        root.addView(action(if (darkTheme) "☀ Passer au thème clair" else "🌙 Passer au thème sombre", false) {
+            darkTheme = !darkTheme
+            prefs.edit().putBoolean("dark_theme", darkTheme).apply()
+            buildUi()
+        })
 
         hostInput = edit(host, "Adresse Home Assistant")
         root.addView(hostInput)
@@ -1495,7 +1502,12 @@ class MainActivity : Activity() {
     ) = TextView(this).apply {
         this.text = text
         textSize = size
-        setTextColor(color)
+        setTextColor(if (darkTheme) color else when (color) {
+            Color.WHITE -> Color.rgb(28, 35, 44)
+            Color.LTGRAY -> Color.rgb(82, 91, 103)
+            Color.CYAN -> Color.rgb(0, 105, 130)
+            else -> color
+        })
 
         if (bold) {
             setTypeface(null, android.graphics.Typeface.BOLD)
@@ -1510,8 +1522,8 @@ class MainActivity : Activity() {
     ) = EditText(this).apply {
         setText(value)
         hint = hintText
-        setTextColor(Color.WHITE)
-        setHintTextColor(Color.GRAY)
+        setTextColor(if (darkTheme) Color.WHITE else Color.rgb(28, 35, 44))
+        setHintTextColor(if (darkTheme) Color.GRAY else Color.rgb(110, 118, 129))
         setSingleLine(true)
         setPadding(12, 8, 12, 8)
     }
@@ -1550,13 +1562,15 @@ class MainActivity : Activity() {
         isAllCaps = false
         textSize = 12f
 
-        setTextColor(Color.WHITE)
+        setTextColor(if (darkTheme || primary) Color.WHITE else Color.rgb(28, 35, 44))
 
         setBackgroundColor(
             if (primary) {
                 Color.rgb(0, 115, 145)
-            } else {
+            } else if (darkTheme) {
                 Color.rgb(43, 51, 63)
+            } else {
+                Color.rgb(224, 230, 237)
             }
         )
 
