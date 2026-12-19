@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var printerLanText: TextView
     private var pendingGcodeFile: File? = null
     private var darkTheme = true
+    private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
     private var host = "http://100.119.86.121:80"
 
@@ -91,14 +92,14 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(if (darkTheme) Color.rgb(15, 18, 24) else Color.rgb(245, 247, 250))
-            setPadding(18, 18, 18, 24)
+            setPadding(if (tabletMode) 32 else 18, if (tabletMode) 28 else 18, if (tabletMode) 32 else 18, if (tabletMode) 36 else 24)
         }
 
         val scroll = ScrollView(this)
         scroll.addView(root)
         setContentView(scroll)
 
-        root.addView(label("KOBRA X REMOTE", 25f, Color.WHITE, true))
+        root.addView(label("KOBRA X REMOTE", if (tabletMode) 30f else 25f, Color.WHITE, true))
         root.addView(
             label(
                 "Contrôle local via Home Assistant + Tailscale",
@@ -1526,6 +1527,7 @@ class MainActivity : Activity() {
         setHintTextColor(if (darkTheme) Color.GRAY else Color.rgb(110, 118, 129))
         setSingleLine(true)
         setPadding(12, 8, 12, 8)
+        minHeight = if (tabletMode) (56 * resources.displayMetrics.density).toInt() else (44 * resources.displayMetrics.density).toInt()
     }
 
     private fun textPasswordType() =
@@ -1560,7 +1562,9 @@ class MainActivity : Activity() {
     ) = Button(this).apply {
         this.text = text
         isAllCaps = false
-        textSize = 12f
+        textSize = if (tabletMode) 14f else 12f
+        minHeight = if (tabletMode) (54 * resources.displayMetrics.density).toInt() else (44 * resources.displayMetrics.density).toInt()
+        minWidth = if (tabletMode) (112 * resources.displayMetrics.density).toInt() else 0
 
         setTextColor(if (darkTheme || primary) Color.WHITE else Color.rgb(28, 35, 44))
 
