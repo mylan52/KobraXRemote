@@ -985,7 +985,7 @@ class MainActivity : Activity() {
                     val hours = seconds / 3600
                     val minutes = (seconds % 3600) / 60
                     val secs = seconds % 60
-                    if (hours > 0) "\${hours} h \${minutes} min" else "\${minutes} min \${secs} s"
+                    if (hours > 0) "${hours} h ${minutes} min" else "${minutes} min ${secs} s"
                 } ?: "Non indiquée dans le fichier"
                 val sizeBytes = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
                 val details = buildString {
@@ -1015,7 +1015,7 @@ class MainActivity : Activity() {
                     message("Analyse G-code terminée.")
                 }
             } catch (e: Exception) {
-                runOnUiThread { message("Analyse G-code impossible : \${e.message}") }
+                runOnUiThread { message("Analyse G-code impossible : ${e.message}") }
             }
         }
     }
@@ -1049,7 +1049,6 @@ class MainActivity : Activity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         panel.addView(search)
-        panel.addView(action("Importer STL, 3MF ou G-code", true) { dialog.dismiss(); importLibraryFile() })
         panel.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -1058,6 +1057,7 @@ class MainActivity : Activity() {
             .setView(panel)
             .setNegativeButton("Fermer", null)
             .create()
+        panel.addView(action("Importer STL, 3MF ou G-code", true) { dialog.dismiss(); importLibraryFile() })
 
         fun refreshList(query: String = "") {
             list.removeAllViews()
@@ -1065,7 +1065,7 @@ class MainActivity : Activity() {
                 libraryDirectory().listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("stl", "3mf", "gcode", "gc") }
                     ?.sortedByDescending { it.lastModified() } ?: emptyList()
             } catch (e: Exception) {
-                message("Bibliothèque inaccessible : \${e.message}")
+                message("Bibliothèque inaccessible : ${e.message}")
                 emptyList()
             }
             val filtered = files.filter { it.name.contains(query.trim(), ignoreCase = true) }
@@ -1085,7 +1085,7 @@ class MainActivity : Activity() {
                     setPadding(8, 10, 8, 10)
                 }
                 item.addView(label(file.name, 14f, Color.WHITE, true))
-                item.addView(label("$category · \${file.length() / 1024} Ko · \${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}", 11f, Color.LTGRAY))
+                item.addView(label("$category · ${file.length() / 1024} Ko · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}", 11f, Color.LTGRAY))
                 val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 controls.addView(action(if (ext == "GCODE" || ext == "GC") "Analyser" else "Ouvrir / préparer", false) {
                     if (ext == "GCODE" || ext == "GC") {
@@ -1170,11 +1170,11 @@ class MainActivity : Activity() {
                     throw IOException("Fichier vide.")
                 }
                 runOnUiThread {
-                    message("Fichier ajouté à la bibliothèque : \${destination.name}")
+                    message("Fichier ajouté à la bibliothèque : ${destination.name}")
                     showLocalLibrary()
                 }
             } catch (e: Exception) {
-                runOnUiThread { message("Import impossible : \${e.message}") }
+                runOnUiThread { message("Import impossible : ${e.message}") }
             }
         }
     }
