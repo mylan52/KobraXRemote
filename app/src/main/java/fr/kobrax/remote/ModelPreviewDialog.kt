@@ -108,8 +108,10 @@ class ModelPreviewDialog(
         stage.addView(loading, FrameLayout.LayoutParams(
             48, 48, Gravity.CENTER
         ))
+        // Hauteur explicite : le poids pouvait être réduit à quelques pixels
+        // lorsque les commandes dépassaient la hauteur disponible de la fenêtre.
         panel.addView(stage, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(190)
         ).apply { topMargin = 12; bottomMargin = 8 })
 
         info = TextView(activity).apply {
@@ -290,8 +292,16 @@ class ModelPreviewDialog(
         actions.addView(slice, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         panel.addView(actions)
 
+        val scroll = android.widget.ScrollView(activity).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            addView(panel, android.widget.ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
         dialog = Dialog(activity).apply {
-            setContentView(panel)
+            setContentView(scroll)
             setCancelable(true)
             window?.setBackgroundDrawableResource(android.R.color.transparent)
             window?.setLayout(
@@ -306,6 +316,9 @@ class ModelPreviewDialog(
         }
         loadModel()
     }
+
+    private fun dp(value: Int): Int =
+        (value * activity.resources.displayMetrics.density + 0.5f).toInt()
 
     private fun scaleInput(value: String): EditText = EditText(activity).apply {
         setText(value)
