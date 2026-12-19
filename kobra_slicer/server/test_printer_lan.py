@@ -43,6 +43,15 @@ class PrinterLanTests(unittest.TestCase):
         self.assertEqual(http.call_count, 2)
         self.assertTrue(http.call_args_list[1].args[2].startswith("/ctrl?"))
 
+    def test_tls_fingerprint_requires_valid_sha256_pin(self):
+        certificate = b"test-certificate"
+        fingerprint = hashlib.sha256(certificate).hexdigest()
+        self.assertEqual(printer_lan.verify_peer_fingerprint(certificate, fingerprint), fingerprint)
+        with self.assertRaises(printer_lan.PrinterLanError):
+            printer_lan.verify_peer_fingerprint(certificate, "")
+        with self.assertRaises(printer_lan.PrinterLanError):
+            printer_lan.verify_peer_fingerprint(certificate, "0" * 64)
+
     def test_host_rejects_non_private_addresses(self):
         with mock.patch.object(printer_lan, "PRINTER_HOST", "8.8.8.8"):
             with self.assertRaises(printer_lan.PrinterLanError):
