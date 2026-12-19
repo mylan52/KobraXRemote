@@ -55,8 +55,7 @@ class PrinterLanTests(unittest.TestCase):
     def test_missing_tls_pin_fails_before_lan_authentication(self):
         monitor = printer_lan.ReadOnlyMonitor()
         with mock.patch.object(printer_lan, "TLS_FINGERPRINT", ""), \
-             mock.patch.object(printer_lan.CERT_PATH, "is_file", return_value=True), \
-             mock.patch.object(printer_lan.KEY_PATH, "is_file", return_value=True), \
+             mock.patch("pathlib.Path.is_file", return_value=True), \
              mock.patch.object(printer_lan, "fetch_credentials") as fetch:
             with self.assertRaises(printer_lan.PrinterLanError) as err:
                 monitor.connect_readonly()
