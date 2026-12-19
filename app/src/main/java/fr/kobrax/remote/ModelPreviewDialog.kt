@@ -210,16 +210,46 @@ class ModelPreviewDialog(
     }
 
     private fun parse3mf(bytes: ByteArray): PreviewMesh {
+        // Les fichiers 3MF multi-objets (notamment ceux exportés par les slicers)
+        // peuvent stocker le maillage dans 3D/Objects/*.model et ne laisser dans
+        // 3D/3dmodel.model que des références <components>. On inspecte donc
+        // toutes les entrées .model au lieu de supposer que la première contient
+        // directement le maillage.
         val zip = ZipInputStream(ByteArrayInputStream(bytes))
-        var modelXml: ByteArray? = null
+        val modelEntries = ArrayList<Pair<String, ByteArray>>()
+        var totalModelBytes = 0
         while (true) {
             val entry = zip.nextEntry ?: break
             if (!entry.isDirectory && entry.name.endsWith(".model", true)) {
-                modelXml = readLimited(zip, MAX_PREVIEW_BYTES)
-                break
+                val xml = readLimited(zip, MAX_PREVIEW_BYTES)
+                totalModelBytes += xml.size
+                if (totalModelBytes > MAX_PREVIEW_BYTES) {
+                    throw IOException("Données 3MF trop volumineuses pour l'aperçu local (limite 64 Mo).")
+                }
+                modelEntries.add(entry.name to xml)
             }
         }
-        val xml = modelXml ?: throw IOException("Aucun fichier 3D trouvé dans l'archive 3MF.")
+        if (modelEntries.isEmpty()) throw IOException("Aucun fichier 3D trouvé dans l'archive 3MF.")
+
+        // Le modèle racine est prioritaire, puis les maillages des objets séparés.
+        val orderedEntries = modelEntries.sortedBy {
+            if (it.first.equals("3D/3dmodel.model", true)) 0 else 1
+        }
+        var lastError: Exception? = null
+        for ((_, xml) in orderedEntries) {
+            try {
+                return parse3mfModelXml(xml)
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw IOException(
+            "Maillage 3MF introuvable dans les fichiers de modèle de l'archive.",
+            lastError
+        )
+    }
+
+    private fun parse3mfModelXml(xml: ByteArray): PreviewMesh {
         val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }
         val parser = factory.newPullParser()
         parser.setInput(ByteArrayInputStream(xml), "UTF-8")
@@ -231,6 +261,16 @@ class ModelPreviewDialog(
         var objectDepth = -1
         var vertexCount = 0
 
+        fun attribute(name: String): String? {
+            parser.getAttributeValue(null, name)?.let { return it }
+            for (i in 0 until parser.attributeCount) {
+                if (parser.getAttributeName(i).substringAfter(':') == name) {
+                    return parser.getAttributeValue(i)
+                }
+            }
+            return null
+        }
+
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
@@ -240,22 +280,24 @@ class ModelPreviewDialog(
                         objectDepth = parser.depth
                     }
                     "mesh" -> if (inObject) foundMesh = true
-                    "vertex" -> if (inObject && foundMesh) {
-                        val x = parser.getAttributeValue(null, "x")?.toFloatOrNull()
-                        val y = parser.getAttributeValue(null, "y")?.toFloatOrNull()
-                        val z = parser.getAttributeValue(null, "z")?.toFloatOrNull()
-                        if (x != null && y != null && z != null) {
+                    "vertex" -> if (inObject && foundMesh && vertices.size / 3 < MAX_VERTICES) {
+                        val x = attribute("x")?.toFloatOrNull()
+                        val y = attribute("y")?.toFloatOrNull()
+                        val z = attribute("z")?.toFloatOrNull()
+                        if (x != null && y != null && z != null &&
+                            x.isFinite() && y.isFinite() && z.isFinite()) {
                             vertices.add(x); vertices.add(y); vertices.add(z)
                             vertexCount++
                         }
                     }
-                    "triangle" -> if (inObject && foundMesh) {
-                        val a = parser.getAttributeValue(null, "v1")?.toIntOrNull()
-                        val b = parser.getAttributeValue(null, "v2")?.toIntOrNull()
-                        val c = parser.getAttributeValue(null, "v3")?.toIntOrNull()
+                    "triangle" -> if (inObject && foundMesh &&
+                        triangles.size / 3 < MAX_TRIANGLES) {
+                        val a = attribute("v1")?.toIntOrNull()
+                        val b = attribute("v2")?.toIntOrNull()
+                        val c = attribute("v3")?.toIntOrNull()
                         if (a != null && b != null && c != null &&
-                            a in 0 until vertexCount && b in 0 until vertexCount && c in 0 until vertexCount &&
-                            triangles.size / 3 < MAX_TRIANGLES) {
+                            a in 0 until vertexCount && b in 0 until vertexCount &&
+                            c in 0 until vertexCount) {
                             triangles.add(a); triangles.add(b); triangles.add(c)
                         }
                     }
@@ -269,7 +311,9 @@ class ModelPreviewDialog(
             event = parser.next()
         }
 
-        if (vertices.isEmpty() || triangles.isEmpty()) throw IOException("Maillage 3MF introuvable.")
+        if (vertices.isEmpty() || triangles.isEmpty()) {
+            throw IOException("Cette entrée 3MF ne contient pas de maillage direct.")
+        }
         val points = vertices.toFloatArray()
         val coords = FloatArray(triangles.size * 3)
         var out = 0
@@ -312,6 +356,7 @@ class ModelPreviewDialog(
 
     companion object {
         private const val MAX_TRIANGLES = 100_000
+        private const val MAX_VERTICES = MAX_TRIANGLES * 3
         private const val MAX_PREVIEW_BYTES = 64 * 1024 * 1024
     }
 }
