@@ -132,6 +132,7 @@ class PrinterMonitorService : Service() {
         if (host.isBlank() || token.isBlank() || !isAllowedHomeAssistantUrl(host)) {
             showAlert("Surveillance interrompue", "La configuration Home Assistant est absente ou l'adresse n'est pas autorisée.")
             prefs.edit().putBoolean("monitor_enabled", false).apply()
+            KobraStatusWidget.updateWidgets(this, "Surveillance arrêtée · configuration invalide", 0)
             stopSelf()
             return
         }
@@ -180,6 +181,7 @@ class PrinterMonitorService : Service() {
                 val wasConnected = prefs.getBoolean("monitor_service_connected", false)
                 if (wasConnected) showAlert("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
                 prefs.edit().putBoolean("monitor_service_connected", false).apply()
+                KobraStatusWidget.updateWidgets(this, "Connexion Home Assistant indisponible", 0)
                 updateForeground("Connexion Home Assistant indisponible")
             } finally {
                 pollInFlight = false
