@@ -29,7 +29,8 @@ class PrinterMonitorService : Service() {
         .readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(18, TimeUnit.SECONDS)
         .build()
-    private var polling = false
+    @Volatile private var polling = false
+    @Volatile private var pollInFlight = false
     private lateinit var prefs: android.content.SharedPreferences
 
     private val pollTask = object : Runnable {
@@ -103,7 +104,8 @@ class PrinterMonitorService : Service() {
     }
 
     private fun pollHomeAssistant() {
-        if (polling.not()) return
+        if (!polling || pollInFlight) return
+        pollInFlight = true
         val host = (prefs.getString("host", "") ?: "").trim().trimEnd('/')
         val token = prefs.getString("token", "") ?: ""
         if (host.isBlank() || token.isBlank()) {
@@ -152,13 +154,14 @@ class PrinterMonitorService : Service() {
                 } catch (_: Exception) { 0 }
                 KobraStatusWidget.updateWidgets(this, "État : $current · $progress %", progress)
                 updateForeground("État : $current · $progress %")
-                handler.postDelayed(pollTask, POLL_INTERVAL)
             } catch (e: Exception) {
                 val wasConnected = prefs.getBoolean("monitor_service_connected", false)
                 if (wasConnected) showAlert("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
                 prefs.edit().putBoolean("monitor_service_connected", false).apply()
                 updateForeground("Connexion Home Assistant indisponible")
-                handler.postDelayed(pollTask, POLL_INTERVAL)
+            } finally {
+                pollInFlight = false
+                if (polling) handler.postDelayed(pollTask, POLL_INTERVAL)
             }
         }
     }
