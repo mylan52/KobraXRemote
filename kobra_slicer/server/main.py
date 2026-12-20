@@ -338,7 +338,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     except (OSError, ValueError) as exc:
         raise HTTPException(500, f"Profil de processus illisible : {exc}")
     process_settings.update({
-        "fill_pattern": infill_pattern,
+        "sparse_infill_pattern": infill_pattern,
         "wall_loops": str(wall_loops),
         "top_shell_layers": str(top_layers),
         "bottom_shell_layers": str(bottom_layers),
