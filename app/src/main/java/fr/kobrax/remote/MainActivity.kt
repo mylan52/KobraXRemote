@@ -649,6 +649,11 @@ class MainActivity : Activity() {
             return
         }
 
+        if (requestCode == 47 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { compareInfillConfigs(it) }
+            return
+        }
+
         if (requestCode == 44 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { analyzeGcode(it) }
             return
@@ -737,6 +742,13 @@ class MainActivity : Activity() {
             setText(prefs.getFloat("filament_price_per_kg", 25f).toString())
         }
         panel.addView(filamentPrice)
+        panel.addView(action("Comparer les remplissages (10 / 15 / 20 / 30 %)", false) {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type = "*/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+            }
+            startActivityForResult(intent, 47)
+        })
         android.app.AlertDialog.Builder(this).setTitle("Slicer Kobra X – Raspberry Pi")
             .setView(panel).setNegativeButton("Annuler", null)
             .setPositiveButton("Choisir le modèle") { _, _ ->
@@ -805,6 +817,75 @@ class MainActivity : Activity() {
         val token = prefs.getString("slicer_token", "") ?: ""
         return Request.Builder().url(base + path).header("Authorization", "Bearer $token")
             .header("Accept", "application/json").method(method, body).build()
+    }
+
+    private fun compareInfillConfigs(uri: android.net.Uri) {
+        message("Comparaison des remplissages en cours sur le Raspberry Pi…")
+        thread {
+            var source: File? = null
+            try {
+                val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+                } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "model.stl"
+                val ext = name.substringAfterLast('.', "").lowercase()
+                if (ext !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
+                source = File(cacheDir, "compare_\${System.currentTimeMillis()}_$name")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    source!!.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw IOException("Impossible de lire le modèle.")
+                if (source!!.length() == 0L || source!!.length() > 200L * 1024 * 1024) {
+                    throw IOException("Fichier vide ou supérieur à 200 Mo.")
+                }
+
+                val processName = prefs.getString("slicer_process", "0.20mm Standard") ?: "0.20mm Standard"
+                val filamentName = prefs.getString("slicer_filament", "Anycubic PLA") ?: "Anycubic PLA"
+                val pricePerKg = prefs.getFloat("filament_price_per_kg", 25f).toDouble()
+                val results = mutableListOf<String>()
+                for (infill in listOf(10, 15, 20, 30)) {
+                    val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                        .addFormDataPart("file", name, source!!.asRequestBody("application/octet-stream".toMediaType()))
+                        .build()
+                    val uploadResponse = slicerHttp.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
+                    val uploadText = uploadResponse.body?.string().orEmpty()
+                    if (!uploadResponse.isSuccessful) throw IOException("Import refusé (\${uploadResponse.code}) : $uploadText")
+                    val jobId = JSONObject(uploadText).getString("job_id")
+                    val options = JSONObject().put("process", processName).put("filament", filamentName)
+                        .put("infill", infill).put("plate", 0)
+                    val body = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                    val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", body)).execute()
+                    val sliceText = sliceResponse.body?.string().orEmpty()
+                    if (!sliceResponse.isSuccessful) throw IOException("Tranchage à $infill % refusé (\${sliceResponse.code}) : $sliceText")
+                    val download = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
+                    if (!download.isSuccessful) throw IOException("G-code à $infill % indisponible (\${download.code}).")
+                    val gcode = File(cacheDir, "compare_$jobId.gcode")
+                    try {
+                        download.body?.byteStream()?.use { input -> gcode.outputStream().use { output -> input.copyTo(output) } }
+                            ?: throw IOException("G-code vide pour $infill %.")
+                        if (gcode.length() == 0L) throw IOException("G-code vide pour $infill %.")
+                        val metrics = readSlicedGcodeMetrics(gcode)
+                        val cost = metrics.filamentGrams?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it / 1000.0 * pricePerKg) }
+                            ?: "indisponible"
+                        results.add("$infill % : durée \${metrics.durationText}, filament \${metrics.filamentText}, coût $cost")
+                    } finally {
+                        gcode.delete()
+                    }
+                }
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Comparaison des remplissages")
+                        .setMessage("Modèle : $name\nProfil : $processName\nFilament : $filamentName\n\n" +
+                            results.joinToString("\n\n") +
+                            "\n\nComparaison indicative : les valeurs proviennent de quatre tranchages distincts. Aucun G-code n'a été envoyé à l'imprimante.")
+                        .setPositiveButton("Fermer", null).show()
+                    message("Comparaison terminée.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Comparaison impossible : \${e.message}") }
+            } finally {
+                source?.delete()
+            }
+        }
     }
 
     private fun sliceModel(uri: android.net.Uri, scaledFile: File? = null) {
