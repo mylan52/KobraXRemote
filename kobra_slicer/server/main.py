@@ -284,6 +284,20 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     filament_name = options.get("filament", "Anycubic PLA")
     infill = int(options.get("infill", 15))
     plate = int(options.get("plate", 0))
+    supports = options.get("supports", False)
+    support_type = options.get("support_type", "normal(auto)")
+    support_style = options.get("support_style", "default")
+    support_angle = int(options.get("support_threshold_angle", 30))
+    support_on_bed = options.get("support_on_build_plate_only", False)
+    support_spacing = float(options.get("support_base_pattern_spacing", 2.5))
+    if not isinstance(supports, bool) or not isinstance(support_on_bed, bool):
+        raise HTTPException(400, "Les options de supports doivent être booléennes.")
+    if support_type not in {"normal(auto)", "tree(auto)", "normal(manual)", "tree(manual)"}:
+        raise HTTPException(400, "Type de support invalide.")
+    if support_style not in {"default", "grid", "snug", "organic", "tree_slim", "tree_strong", "tree_hybrid"}:
+        raise HTTPException(400, "Style de support invalide.")
+    if not 0 <= support_angle <= 90 or not 0.5 <= support_spacing <= 10:
+        raise HTTPException(400, "Angle ou espacement des supports invalide.")
     if process_name not in PROCESS_PRESETS or not (PROCESS_DIR / PROCESS_PRESETS[process_name]).is_file():
         raise HTTPException(400, "Profil de qualité indisponible.")
     if filament_name not in FILAMENT_PRESETS or not (FILAMENT_DIR / FILAMENT_PRESETS[filament_name]).is_file():
@@ -314,6 +328,12 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "--arrange", "1",
         "--ensure-on-bed",
         f"--sparse-infill-density={infill}%",
+        f"--enable-support={1 if supports else 0}",
+        f"--support-type={support_type}",
+        f"--support-style={support_style}",
+        f"--support-threshold-angle={support_angle}",
+        f"--support-on-build-plate-only={1 if support_on_bed else 0}",
+        f"--support-base-pattern-spacing={support_spacing:g}",
         "--export-statistics",
     ]
     try:
@@ -344,7 +364,10 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "id": job_id, "status": "sliced", "filename": gcode.name,
         "gcode": gcode.name, "size": gcode.stat().st_size,
         "process": process_name, "filament": filament_name,
-        "infill": infill, "statistics": stats,
+        "infill": infill, "supports": supports, "support_type": support_type,
+        "support_style": support_style, "support_threshold_angle": support_angle,
+        "support_on_build_plate_only": support_on_bed,
+        "support_base_pattern_spacing": support_spacing, "statistics": stats,
     }
     (folder / "job.json").write_text(json.dumps(meta))
     return meta
