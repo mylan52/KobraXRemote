@@ -72,7 +72,9 @@ class ModelPreviewDialog(
     private var duplicateCount = 1
     private var cutEnabled = false
     private var cutHeight = 0f
+    private var cutAxis = 2
     private var keepAboveCut = false
+    private lateinit var cutAxisSpinner: android.widget.Spinner
     private lateinit var cutHeightInput: EditText
     private lateinit var cutKeepAbove: CheckBox
     private var alignLargestFace = false
@@ -398,10 +400,15 @@ class ModelPreviewDialog(
             }
         })
 
-        panel.addView(TextView(activity).apply { text = "DÉCOUPE HORIZONTALE (PLAN Z)"; textSize = 14f; setTextColor(Color.CYAN) })
-        panel.addView(TextView(activity).apply { text = "Coupe le maillage à une hauteur Z. La section créée reste ouverte : vérifie le résultat dans le slicer avant impression."; textSize = 11f; setTextColor(Color.LTGRAY) })
-        cutHeightInput = positionInput("0.0")
-        cutKeepAbove = CheckBox(activity).apply { text = "Conserver la partie au-dessus du plan"; isChecked = false; setTextColor(Color.WHITE) }
+        panel.addView(TextView(activity).apply { text = "DÉCOUPE PLANAIRE (AXE X / Y / Z)"; textSize = 14f; setTextColor(Color.CYAN) })
+        panel.addView(TextView(activity).apply { text = "Coupe le maillage selon un plan parallèle à l'un des trois axes. La section créée reste ouverte : vérifie le résultat dans le slicer avant impression."; textSize = 11f; setTextColor(Color.LTGRAY) })
+        cutAxisSpinner = android.widget.Spinner(activity).apply {
+            adapter = android.widget.ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, listOf("Z · hauteur", "X · largeur", "Y · profondeur"))
+            setSelection(0)
+        }
+        panel.addView(cutAxisSpinner)
+        cutHeightInput = positionInput("Coordonnée du plan en mm")
+        cutKeepAbove = CheckBox(activity).apply { text = "Conserver le côté positif de l'axe"; isChecked = false; setTextColor(Color.WHITE) }
         panel.addView(cutHeightInput)
         panel.addView(cutKeepAbove)
         val cutRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -409,15 +416,19 @@ class ModelPreviewDialog(
             text = "Appliquer la découpe"; isAllCaps = false
             setOnClickListener {
                 val value = cutHeightInput.text.toString().trim().replace(',', '.').toFloatOrNull()
+                val axis = listOf(2, 0, 1)[cutAxisSpinner.selectedItemPosition.coerceIn(0, 2)]
                 val bounds = originalModel?.bounds
-                if (value == null || bounds == null || value <= bounds[2] || value >= bounds[5]) {
-                    info.text = "Hauteur Z invalide : elle doit être comprise dans les limites du modèle."
+                val minIndex = axis
+                val maxIndex = axis + 3
+                if (value == null || bounds == null || value <= bounds[minIndex] || value >= bounds[maxIndex]) {
+                    info.text = "Coordonnée invalide : elle doit être comprise dans les limites du modèle sur cet axe."
                 } else {
+                    cutAxis = axis
                     cutHeight = value
                     keepAboveCut = cutKeepAbove.isChecked
                     cutEnabled = true
                     updateTransformedPreview()
-                    info.text = info.text.toString() + " · découpe Z activée (section ouverte)."
+                    info.text = info.text.toString() + " · découpe " + listOf("X", "Y", "Z")[axis] + " activée (section ouverte)."
                 }
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -869,7 +880,7 @@ class ModelPreviewDialog(
 
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
-        val source = if (cutEnabled) model.clippedAtZ(cutHeight, keepAboveCut) else model
+        val source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
         var transformed = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
         else if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
@@ -888,7 +899,7 @@ class ModelPreviewDialog(
         if (!directory.exists() && !directory.mkdirs()) throw IOException("Bibliothèque locale inaccessible.")
         val outputs = ArrayList<File>(2)
         for ((label, above) in listOf("bas" to false, "haut" to true)) {
-            var part = model.clippedAtZ(cutHeight, above)
+            var part = model.clippedAtAxis(cutAxis, cutHeight, above)
             part = part.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
             if (selectedFaceNormal != null) part = part.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
             else if (alignLargestFace) part = part.alignedToLargestFace(offsetX, offsetY, offsetZ)
@@ -1209,14 +1220,22 @@ private data class PreviewMesh(
         }
     }
 
-    fun clippedAtZ(height: Float, keepAbove: Boolean): PreviewMesh {
+    fun clippedAtZ(height: Float, keepAbove: Boolean): PreviewMesh = clippedAtAxis(2, height, keepAbove)
+
+    fun clippedAtAxis(axis: Int, plane: Float, keepPositive: Boolean): PreviewMesh {
+        if (axis !in 0..2) throw IOException("Axe de découpe invalide.")
         val output = ArrayList<Float>(triangles.size)
-        data class P(val x: Float, val y: Float, val z: Float)
-        fun inside(p: P) = if (keepAbove) p.z >= height else p.z <= height
+        data class P(val x: Float, val y: Float, val z: Float) {
+            fun coordinate() = when (axis) { 0 -> x; 1 -> y; else -> z }
+        }
+        fun inside(p: P) = if (keepPositive) p.coordinate() >= plane else p.coordinate() <= plane
         fun intersect(a: P, b: P): P {
-            val dz = b.z - a.z
-            val t = if (kotlin.math.abs(dz) < 1e-9f) 0f else ((height - a.z) / dz).coerceIn(0f, 1f)
-            return P(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, height)
+            val delta = b.coordinate() - a.coordinate()
+            val t = if (kotlin.math.abs(delta) < 1e-9f) 0f else ((plane - a.coordinate()) / delta).coerceIn(0f, 1f)
+            val x = a.x + (b.x - a.x) * t
+            val y = a.y + (b.y - a.y) * t
+            val z = a.z + (b.z - a.z) * t
+            return when (axis) { 0 -> P(plane, y, z); 1 -> P(x, plane, z); else -> P(x, y, plane) }
         }
         for (i in triangles.indices step 9) {
             val polygon = listOf(P(triangles[i], triangles[i+1], triangles[i+2]), P(triangles[i+3], triangles[i+4], triangles[i+5]), P(triangles[i+6], triangles[i+7], triangles[i+8]))
@@ -1237,7 +1256,7 @@ private data class PreviewMesh(
                 output.add(d.x); output.add(d.y); output.add(d.z)
             }
         }
-        if (output.isEmpty()) throw IOException("La découpe ne conserve aucun triangle. Choisis une autre hauteur Z.")
+        if (output.isEmpty()) throw IOException("La découpe ne conserve aucun triangle. Choisis une autre position.")
         return fromTriangles(output.toFloatArray())
     }
 
