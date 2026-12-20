@@ -36,6 +36,8 @@ L'aperçu Android prend en charge les transformations suivantes avant l'envoi au
 
 L'outil de coupe planaire permet de conserver l'un ou l'autre côté d'un plan parallèle aux axes X, Y ou Z, ou d'un plan personnalisé défini par une normale et un décalage, puis d'exporter les deux parties dans la bibliothèque locale. **Les surfaces de coupe ne sont pas refermées automatiquement** : le maillage résultant peut être ouvert et doit être inspecté/réparé dans un outil adapté avant toute impression. L'export STL respecte le même axe et le même côté que l'aperçu.
 
+La peinture des supports utilise les attributs de triangle `paint_supports` reconnus par OrcaSlicer : vert pour forcer un support, rouge pour l'interdire. Chaque tap marque un triangle entier. L'export est un 3MF simplifié reconstruit à partir du maillage préparé ; les métadonnées de projet/couleurs d'un 3MF source ne sont donc pas conservées lorsque cette peinture est utilisée.
+
 Le texte peut être ajouté en relief ou gravé sur une face supérieure plane. Le relief est construit à partir d'une grille de petits volumes ; la gravure remplace les triangles coplanaires sélectionnés par un fond et des parois. Ce traitement est volontairement limité à la face supérieure plane et ne remplace pas un outil de CAO vectoriel.
 
 Le lecteur 3MF regroupe les maillages directs des objets construits et applique les transformations de placement des éléments de construction. Les assemblages 3MF qui ne contiennent que des références de composants imbriqués peuvent rester partiellement représentés dans l'aperçu ; le fichier 3MF original est conservé pour le tranchage tant qu'aucune transformation n'est demandée.
@@ -61,8 +63,8 @@ L'application refuse les URL HTTP publiques pour Home Assistant et limite l'URL 
 ## Limites fonctionnelles connues
 
 - Le tranchage expose les réglages courants listés plus haut, pas l'intégralité des centaines de paramètres de l'interface OrcaSlicer.
-- La peinture manuelle de supports, les zones d'exclusion de supports, les volumes négatifs pour trous d'inserts et les connecteurs géométriques automatiques ne sont pas encore pris en charge.
-- La découpe produit des surfaces ouvertes ; elle ne calcule pas de bouchons polygonaux ni de connecteurs d'assemblage.
+- La peinture manuelle force/bloque des triangles entiers via les attributs 3MF OrcaSlicer ; elle nécessite d'activer les supports automatiques. Elle n'offre pas encore de pinceau à rayon ni de structures de supports dessinées librement.
+- La découpe produit des surfaces ouvertes ; elle ne calcule pas de bouchons polygonaux ni de connecteurs d'assemblage. Les trous booléens pour inserts et les connecteurs géométriques automatiques restent absents.
 - L'analyse de risques et les diagnostics IA sont indicatifs. L'IA ne surveille pas automatiquement chaque image en continu et ne commande jamais l'imprimante.
 - Le statut LAN Anycubic direct reste désactivé tant que le bootstrap HTTP non chiffré n'est pas remplacé par un échange authentifié et chiffré.
 
