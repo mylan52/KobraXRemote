@@ -443,7 +443,7 @@ class ModelPreviewDialog(
                 textOperation = null
                 textContent = ""
                 updateTransformedPreview()
-                info.text = info.text.toString() + "\\nTexte retiré."
+                info.text = info.text.toString() + "\nTexte retiré."
             }
         })
 
