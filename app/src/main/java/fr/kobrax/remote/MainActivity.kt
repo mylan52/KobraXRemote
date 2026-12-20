@@ -10,8 +10,6 @@ import android.content.pm.PackageManager
 import android.app.Dialog
 import android.os.Bundle
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.content.Intent
 import android.graphics.Color
 import android.view.Gravity
@@ -71,14 +69,6 @@ class MainActivity : Activity() {
     @Volatile private var timelapseRunning = false
     private var darkTheme = true
     private var monitorActive = false
-    private val monitorHandler = Handler(Looper.getMainLooper())
-    private val monitorTask = object : Runnable {
-        override fun run() {
-            if (!monitorActive) return
-            refresh()
-            monitorHandler.postDelayed(this, 60_000L)
-        }
-    }
     private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
     private var host = "http://100.119.86.121:80"
@@ -412,7 +402,6 @@ class MainActivity : Activity() {
         if (monitorActive) {
             monitorActive = false
             prefs.edit().putBoolean("monitor_enabled", false).apply()
-            monitorHandler.removeCallbacks(monitorTask)
             stopService(Intent(this, PrinterMonitorService::class.java))
             message("Alertes automatiques désactivées.")
             buildUi()
@@ -429,7 +418,6 @@ class MainActivity : Activity() {
         monitorActive = true
         prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).remove("monitor_last_state").apply()
         createNotificationChannel()
-        monitorHandler.removeCallbacks(monitorTask)
         startMonitorService()
         buildUi()
         refresh()
@@ -460,7 +448,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        monitorHandler.removeCallbacks(monitorTask)
         super.onDestroy()
     }
 
