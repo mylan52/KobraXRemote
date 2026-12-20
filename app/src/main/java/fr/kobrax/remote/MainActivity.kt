@@ -382,7 +382,7 @@ class MainActivity : Activity() {
 
     private fun enableMonitoring() {
         monitorActive = true
-        prefs.edit().putBoolean("monitor_enabled", true).apply()
+        prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).remove("monitor_last_state").apply()
         createNotificationChannel()
         monitorHandler.removeCallbacks(monitorTask)
         monitorHandler.post(monitorTask)
@@ -443,7 +443,8 @@ class MainActivity : Activity() {
         val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
         val isFinished = current.contains("idle") || current.contains("finished") || current.contains("complete") || current.contains("terminé") || current.contains("ready")
         if (wasPrinting && isFinished) sendStatusNotification("Impression terminée", "La Kobra X est revenue à l’état : $state.")
-        if (current.contains("error") || current.contains("failed") || current.contains("fault") || current.contains("anomal")) {
+        val isAnomaly = current.contains("error") || current.contains("failed") || current.contains("fault") || current.contains("anomal")
+        if (isAnomaly && previous != current) {
             sendStatusNotification("Anomalie imprimante", "État signalé par Home Assistant : $state.")
         }
         prefs.edit().putString("monitor_last_state", state.take(120)).apply()
