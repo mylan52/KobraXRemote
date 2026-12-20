@@ -830,7 +830,8 @@ class MainActivity : Activity() {
                 } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "model.stl"
                 val ext = name.substringAfterLast('.', "").lowercase()
                 if (ext !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
-                source = File(cacheDir, "compare_\${System.currentTimeMillis()}_$name")
+                val safeName = name.substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^A-Za-z0-9._-]"), "_")
+                source = File(cacheDir, "compare_${System.currentTimeMillis()}_$safeName")
                 contentResolver.openInputStream(uri)?.use { input ->
                     source!!.outputStream().use { output -> input.copyTo(output) }
                 } ?: throw IOException("Impossible de lire le modèle.")
@@ -848,16 +849,16 @@ class MainActivity : Activity() {
                         .build()
                     val uploadResponse = slicerHttp.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
                     val uploadText = uploadResponse.body?.string().orEmpty()
-                    if (!uploadResponse.isSuccessful) throw IOException("Import refusé (\${uploadResponse.code}) : $uploadText")
+                    if (!uploadResponse.isSuccessful) throw IOException("Import refusé (${uploadResponse.code}) : $uploadText")
                     val jobId = JSONObject(uploadText).getString("job_id")
                     val options = JSONObject().put("process", processName).put("filament", filamentName)
                         .put("infill", infill).put("plate", 0)
                     val body = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                     val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", body)).execute()
                     val sliceText = sliceResponse.body?.string().orEmpty()
-                    if (!sliceResponse.isSuccessful) throw IOException("Tranchage à $infill % refusé (\${sliceResponse.code}) : $sliceText")
+                    if (!sliceResponse.isSuccessful) throw IOException("Tranchage à $infill % refusé (${sliceResponse.code}) : $sliceText")
                     val download = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
-                    if (!download.isSuccessful) throw IOException("G-code à $infill % indisponible (\${download.code}).")
+                    if (!download.isSuccessful) throw IOException("G-code à $infill % indisponible (${download.code}).")
                     val gcode = File(cacheDir, "compare_$jobId.gcode")
                     try {
                         download.body?.byteStream()?.use { input -> gcode.outputStream().use { output -> input.copyTo(output) } }
@@ -866,7 +867,7 @@ class MainActivity : Activity() {
                         val metrics = readSlicedGcodeMetrics(gcode)
                         val cost = metrics.filamentGrams?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it / 1000.0 * pricePerKg) }
                             ?: "indisponible"
-                        results.add("$infill % : durée \${metrics.durationText}, filament \${metrics.filamentText}, coût $cost")
+                        results.add("$infill % : durée ${metrics.durationText}, filament ${metrics.filamentText}, coût $cost")
                     } finally {
                         gcode.delete()
                     }
@@ -881,7 +882,7 @@ class MainActivity : Activity() {
                     message("Comparaison terminée.")
                 }
             } catch (e: Exception) {
-                runOnUiThread { message("Comparaison impossible : \${e.message}") }
+                runOnUiThread { message("Comparaison impossible : ${e.message}") }
             } finally {
                 source?.delete()
             }
