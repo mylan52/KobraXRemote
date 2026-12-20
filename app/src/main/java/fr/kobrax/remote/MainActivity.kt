@@ -1463,7 +1463,8 @@ class MainActivity : Activity() {
                 } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "model.stl"
                 val originalExt = name.substringAfterLast('.', "").lowercase()
                 if (originalExt !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
-                val uploadName = if (scaledFile != null) name.substringBeforeLast('.', name) + "_prepare.stl" else name
+                val preparedExtension = scaledFile?.extension?.lowercase()?.takeIf { it in listOf("stl", "3mf") } ?: "stl"
+                val uploadName = if (scaledFile != null) name.substringBeforeLast('.', name) + "_prepare." + preparedExtension else name
                 temp = File(cacheDir, "slicer_upload_$uploadName")
                 if (scaledFile != null) {
                     scaledFile.inputStream().use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
