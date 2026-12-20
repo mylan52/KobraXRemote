@@ -5,7 +5,6 @@ ARG ORCA_VERSION=2.5.4
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
-COPY requirements.txt /app/requirements.txt
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pip python3-venv curl ca-certificates git squashfs-tools file \
@@ -17,6 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN python3 -m venv /opt/venv
+COPY requirements.txt /app/requirements.txt
 ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
