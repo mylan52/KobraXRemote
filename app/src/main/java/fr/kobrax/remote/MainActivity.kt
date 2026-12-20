@@ -2,8 +2,16 @@
 package fr.kobrax.remote
 
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.Manifest
+import android.content.pm.PackageManager
 import android.app.Dialog
 import android.os.Bundle
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.content.Intent
 import android.graphics.Color
 import android.view.Gravity
@@ -53,6 +61,15 @@ class MainActivity : Activity() {
     private lateinit var printerLanText: TextView
     private var pendingGcodeFile: File? = null
     private var darkTheme = true
+    private var monitorActive = false
+    private val monitorHandler = Handler(Looper.getMainLooper())
+    private val monitorTask = object : Runnable {
+        override fun run() {
+            if (!monitorActive) return
+            refresh()
+            monitorHandler.postDelayed(this, 60_000L)
+        }
+    }
     private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
     private var host = "http://100.119.86.121:80"
@@ -83,6 +100,8 @@ class MainActivity : Activity() {
 
         host = prefs.getString("host", host) ?: host
         darkTheme = prefs.getBoolean("dark_theme", true)
+        monitorActive = prefs.getBoolean("monitor_enabled", false)
+        createNotificationChannel()
 
         buildUi()
         refresh()
@@ -143,6 +162,10 @@ class MainActivity : Activity() {
 
         statusText = label("Connexion en attente…", 15f, Color.WHITE)
         root.addView(statusText)
+        root.addView(action(
+            if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
+            false
+        ) { toggleMonitoring() })
 
         progress = ProgressBar(
             this,
@@ -422,6 +445,8 @@ class MainActivity : Activity() {
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
                     }
+                    handlePrinterState(result["État"] ?: "—")
+                    prefs.edit().putBoolean("monitor_last_connected", true).apply()
                     KobraStatusWidget.updateWidgets(
                         this@MainActivity,
                         "État : " + (result["État"] ?: "—") + " · " + percentage + " %",
@@ -433,6 +458,11 @@ class MainActivity : Activity() {
 
             } catch (e: Exception) {
                 runOnUiThread {
+                    val wasConnected = prefs.getBoolean("monitor_last_connected", false)
+                    if (monitorActive && wasConnected) {
+                        sendStatusNotification("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
+                    }
+                    prefs.edit().putBoolean("monitor_last_connected", false).apply()
                     KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
                     message("Connexion impossible : ${e.message}")
                 }
