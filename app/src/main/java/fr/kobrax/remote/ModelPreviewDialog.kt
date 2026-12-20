@@ -2646,6 +2646,7 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(normalHandle)
 
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         if (paintEnforcerBufferId != 0 && paintEnforcerVertexCount > 0) {
             GLES20.glUniform1f(alphaHandle, 1f)
             GLES20.glUniform3f(colorHandle, 0.12f, 0.95f, 0.32f)
@@ -2671,6 +2672,7 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
             GLES20.glDisableVertexAttribArray(normalHandle)
         }
 
+        GLES20.glDepthFunc(GLES20.GL_LESS)
         if (axesVisible && axesBufferId != 0) {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, axesBufferId)
             GLES20.glEnableVertexAttribArray(positionHandle)
