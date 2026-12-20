@@ -440,6 +440,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val wasMonitoring = monitorActive
+        monitorActive = prefs.getBoolean("monitor_enabled", monitorActive)
+        if (wasMonitoring != monitorActive) buildUi()
         if (monitorActive) {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
