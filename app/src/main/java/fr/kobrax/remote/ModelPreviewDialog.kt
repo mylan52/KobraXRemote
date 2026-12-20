@@ -925,6 +925,38 @@ class ModelPreviewDialog(
             "X %.1f mm   Y %.1f mm   Z %.1f mm", b[3] - b[0], b[4] - b[1], b[5] - b[2])
     }
 
+    private fun applyTextOperation(operation: String, rawText: String, rawDepth: String) {
+        val text = rawText.trim().take(24)
+        val depth = rawDepth.trim().replace(',', '.').toFloatOrNull()
+        if (text.isBlank()) {
+            info.text = "Saisis un texte de 1 à 24 caractères."
+            return
+        }
+        if (depth == null || depth !in 0.2f..2f) {
+            info.text = "Hauteur/profondeur invalide : indique une valeur de 0,2 à 2,0 mm."
+            return
+        }
+        val model = originalModel ?: return
+        try {
+            val source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
+            val previewText = applyTextToMesh(source, text, depth, operation)
+            textOperation = operation
+            textContent = text
+            textDepth = depth
+            var transformed = previewText.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ,
+                layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+            if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(
+                selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ
+            ) else if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
+            val displayed = transformed.duplicated(duplicateCount)
+            preview.setModel(displayed)
+            updateDimensionOverlay(displayed)
+            info.text = "Texte \${if (operation == "emboss") "en relief" else "gravé"} appliqué · $text · \${String.format(java.util.Locale.FRANCE, "%.1f", depth)} mm · \${displayed.triangleCount} triangles."
+        } catch (e: Exception) {
+            info.text = "Texte non appliqué : \${e.message}"
+        }
+    }
+
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
         val source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
