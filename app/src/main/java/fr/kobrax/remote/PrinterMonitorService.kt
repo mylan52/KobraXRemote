@@ -173,6 +173,12 @@ class PrinterMonitorService : Service() {
         manager.notify(ALERT_ID, notification)
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        polling = false
+        handler.removeCallbacksAndMessages(null)
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         polling = false
         handler.removeCallbacksAndMessages(null)
