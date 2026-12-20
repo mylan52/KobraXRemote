@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -19,6 +21,8 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Aperçu local et strictement passif d'un G-code.
@@ -249,6 +253,19 @@ class GcodePreviewDialog(
         }
         private var layer = 0
         private var showSupports = true
+        private var azimuth = Math.PI / 4.0
+        private var elevation = Math.PI / 5.0
+        private var zoom = 1.0f
+        private var lastTouchX = 0f
+        private var lastTouchY = 0f
+        private val scaleDetector = ScaleGestureDetector(context,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    zoom = (zoom * detector.scaleFactor).coerceIn(0.35f, 5.0f)
+                    invalidate()
+                    return true
+                }
+            })
         private val minX = segments.minOfOrNull { min(it.x1, it.x2) } ?: 0.0
         private val maxX = segments.maxOfOrNull { max(it.x1, it.x2) } ?: 1.0
         private val minY = segments.minOfOrNull { min(it.y1, it.y2) } ?: 0.0
@@ -259,37 +276,90 @@ class GcodePreviewDialog(
         fun setLayer(value: Int) { layer = value; invalidate() }
         fun setShowSupports(value: Boolean) { showSupports = value; invalidate() }
 
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount == 1 && !scaleDetector.isInProgress) {
+                        val dx = event.x - lastTouchX
+                        val dy = event.y - lastTouchY
+                        azimuth += dx * 0.009
+                        elevation = (elevation + dy * 0.009).coerceIn(-1.35, 1.35)
+                        invalidate()
+                    }
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    performClick()
+                    return true
+                }
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             canvas.drawColor(Color.rgb(248, 249, 251))
-            val pad = 28f * resources.displayMetrics.density
+            val density = resources.displayMetrics.density
+            val pad = 28f * density
             val usableW = max(1f, width - 2 * pad)
             val usableH = max(1f, height - 2 * pad)
-            val rangeX = max(1.0, maxX - minX)
-            val rangeY = max(1.0, maxY - minY)
-            val rangeZ = max(1.0, maxZ - minZ)
-            val scale = min(usableW / (rangeX + rangeY) .toFloat(), usableH / (rangeX + rangeY) .toFloat())
-            val zScale = scale * 0.65f
-            val bedCenterX = width / 2f
-            val bedBottom = height * 0.78f
+            val centerX = (minX + maxX) / 2.0
+            val centerY = (minY + maxY) / 2.0
+            val centerZ = minZ
+            val range = max(1.0, max(maxX - minX, max(maxY - minY, maxZ - minZ)))
+            val scale = min(usableW, usableH) / (range * 1.8).toFloat() * zoom
+            val ca = cos(azimuth); val sa = sin(azimuth)
+            val ce = cos(elevation); val se = sin(elevation)
+            val projected = ArrayList<FloatArray>(8)
+
             fun project(x: Double, y: Double, z: Double): Pair<Float, Float> {
-                val xx = (x - (minX + maxX) / 2.0).toFloat()
-                val yy = (y - (minY + maxY) / 2.0).toFloat()
-                val zz = (z - minZ).toFloat()
-                return Pair(bedCenterX + (xx - yy) * scale * 0.5f,
-                    bedBottom - (xx + yy) * scale * 0.25f - zz * zScale)
+                val dx = x - centerX
+                val dy = y - centerY
+                val dz = z - centerZ
+                val rotatedX = ca * dx - sa * dy
+                val rotatedY = sa * dx + ca * dy
+                val screenY = ce * rotatedY - se * dz
+                val screenX = rotatedX
+                return Pair(width / 2f + screenX.toFloat() * scale,
+                    height * 0.58f - screenY.toFloat() * scale)
             }
-            val bed = Path()
-            val corners = listOf(project(minX, minY, minZ), project(maxX, minY, minZ),
-                project(maxX, maxY, minZ), project(minX, maxY, minZ))
-            bed.moveTo(corners[0].first, corners[0].second)
-            for (i in 1 until corners.size) bed.lineTo(corners[i].first, corners[i].second)
-            bed.close()
+
+            val bedCorners = listOf(
+                project(minX, minY, minZ), project(maxX, minY, minZ),
+                project(maxX, maxY, minZ), project(minX, maxY, minZ)
+            )
+            val bed = Path().apply {
+                moveTo(bedCorners[0].first, bedCorners[0].second)
+                for (i in 1 until bedCorners.size) lineTo(bedCorners[i].first, bedCorners[i].second)
+                close()
+            }
             gridPaint.color = Color.rgb(205, 211, 220)
+            gridPaint.style = Paint.Style.FILL
             canvas.drawPath(bed, gridPaint)
-            val maxVisible = segments.size
-            for (i in 0 until maxVisible) {
-                val s = segments[i]
+            gridPaint.style = Paint.Style.STROKE
+            gridPaint.color = Color.rgb(150, 160, 174)
+            canvas.drawPath(bed, gridPaint)
+
+            for (s in segments) {
                 if (s.layer > layer || (!showSupports && s.support)) continue
                 val a = project(s.x1, s.y1, s.z1)
                 val b = project(s.x2, s.y2, s.z2)
@@ -298,14 +368,18 @@ class GcodePreviewDialog(
                     s.extrusion -> Color.rgb(0, 125, 190)
                     else -> Color.rgb(220, 145, 35)
                 }
-                paint.strokeWidth = if (s.extrusion) 2.4f * resources.displayMetrics.density else 1.2f * resources.displayMetrics.density
+                paint.strokeWidth = if (s.extrusion) 2.4f * density else 1.2f * density
                 canvas.drawLine(a.first, a.second, b.first, b.second, paint)
             }
+
             paint.color = Color.DKGRAY
-            paint.textSize = 12f * resources.displayMetrics.density
+            paint.textSize = 12f * density
             paint.style = Paint.Style.FILL
-            canvas.drawText("X ${String.format(java.util.Locale.US, "%.1f", rangeX)} mm   Y ${String.format(java.util.Locale.US, "%.1f", rangeY)} mm   Z ${String.format(java.util.Locale.US, "%.1f", rangeZ)} mm",
-                pad, height - pad / 2f, paint)
+            canvas.drawText(
+                "X ${String.format(java.util.Locale.US, "%.1f", maxX - minX)} mm   Y ${String.format(java.util.Locale.US, "%.1f", maxY - minY)} mm   Z ${String.format(java.util.Locale.US, "%.1f", maxZ - minZ)} mm",
+                pad, height - pad / 2f, paint
+            )
+            canvas.drawText("Glisser : rotation  ·  Pincer : zoom", pad, pad, paint)
             paint.style = Paint.Style.STROKE
         }
     }
