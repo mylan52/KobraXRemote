@@ -51,27 +51,27 @@ class CertificateImportTests(unittest.TestCase):
         urlopen.assert_not_called()
 
     def test_printer_status_fails_closed_without_contacting_printer(self):
-        with mock.patch.object(main, "TOKEN", "expected"), \
+        with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), \
              mock.patch.object(main.monitor, "connect_readonly",
                                side_effect=AssertionError("Printer must not be contacted")) as connect:
             with self.assertRaises(main.HTTPException) as err:
-                main.printer_status("Bearer expected")
+                main.printer_status("Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
         self.assertEqual(err.exception.status_code, 503)
         self.assertIn("HTTP non chiffré", str(err.exception))
         connect.assert_not_called()
 
     def test_requires_api_token(self):
         request = make_request({})
-        with mock.patch.object(main, "TOKEN", "expected"):
+        with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
             with self.assertRaises(main.HTTPException) as err:
-                asyncio.run(main.install_printer_certificate(request, "Bearer wrong"))
+                asyncio.run(main.install_printer_certificate(request, "Bearer wrong-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
         self.assertEqual(err.exception.status_code, 401)
 
     def test_rejects_oversized_request(self):
         request = make_request({"padding": "x" * (main.MAX_CERT_REQUEST_BYTES + 1)})
-        with mock.patch.object(main, "TOKEN", "expected"):
+        with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
             with self.assertRaises(main.HTTPException) as err:
-                asyncio.run(main.install_printer_certificate(request, "Bearer expected"))
+                asyncio.run(main.install_printer_certificate(request, "Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
         self.assertEqual(err.exception.status_code, 413)
 
     def test_rejects_malformed_pem_without_writing_files(self):
@@ -80,10 +80,10 @@ class CertificateImportTests(unittest.TestCase):
                 "certificates": [base64.b64encode(b"not a certificate").decode()],
                 "keys": [base64.b64encode(b"not a private key").decode()],
             })
-            with mock.patch.object(main, "TOKEN", "expected"), \
+            with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), \
                  mock.patch.object(main, "CONFIG", Path(temp)):
                 with self.assertRaises(main.HTTPException) as err:
-                    asyncio.run(main.install_printer_certificate(request, "Bearer expected"))
+                    asyncio.run(main.install_printer_certificate(request, "Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
             self.assertEqual(err.exception.status_code, 400)
             self.assertEqual(list(Path(temp).iterdir()), [])
 
@@ -103,9 +103,9 @@ class CertificateImportTests(unittest.TestCase):
                 "keys": [base64.b64encode(key.encode()).decode()],
             }
             request = make_request(payload)
-            with mock.patch.object(main, "TOKEN", "expected"), \
+            with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), \
                  mock.patch.object(main, "CONFIG", root / "config"):
-                result = asyncio.run(main.install_printer_certificate(request, "Bearer expected"))
+                result = asyncio.run(main.install_printer_certificate(request, "Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
             self.assertTrue(result["ok"])
             installed_cert = root / "config" / "anycubic_slicer.pem"
             installed_key = root / "config" / "anycubic_slicer_key.pem"
