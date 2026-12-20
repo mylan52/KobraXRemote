@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private lateinit var feedback: TextView
     private lateinit var printerLanText: TextView
     private var pendingGcodeFile: File? = null
+    private var pendingTimelapseFile: File? = null
+    @Volatile private var timelapseRunning = false
     private var darkTheme = true
     private var monitorActive = false
     private val monitorHandler = Handler(Looper.getMainLooper())
@@ -262,6 +264,10 @@ class MainActivity : Activity() {
             analyzeCameraWithLocalAi()
         })
         root.addView(label("Analyse visuelle ponctuelle par un modèle Ollama compatible vision. Le cliché est transmis uniquement au serveur local configuré ; aucune action automatique sur l'imprimante.", 11f, Color.LTGRAY))
+        root.addView(action("Créer un timelapse GIF (2 minutes)", false) {
+            createCameraTimelapse()
+        })
+        root.addView(label("Capture un cliché toutes les 10 secondes pendant 2 minutes, puis génère un GIF local à enregistrer où tu veux.", 11f, Color.LTGRAY))
         root.addView(gap(12))
         root.addView(label("IMPRESSION", 15f, Color.CYAN, true))
 
@@ -844,6 +850,27 @@ class MainActivity : Activity() {
 
         if (requestCode == 45 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { importIntoLibrary(it) }
+            return
+        }
+
+        if (requestCode == 48) {
+            val destination = data?.data
+            val source = pendingTimelapseFile
+            pendingTimelapseFile = null
+            if (resultCode == Activity.RESULT_OK && destination != null && source != null) {
+                try {
+                    contentResolver.openOutputStream(destination)?.use { output ->
+                        source.inputStream().use { input -> input.copyTo(output) }
+                    } ?: throw IOException("Impossible d'ouvrir le fichier GIF de destination.")
+                    message("Timelapse GIF enregistré.")
+                } catch (e: Exception) {
+                    message("Enregistrement du timelapse impossible : ${e.message}")
+                } finally {
+                    source.delete()
+                }
+            } else {
+                source?.delete()
+            }
             return
         }
 
@@ -2275,6 +2302,67 @@ class MainActivity : Activity() {
     }
 
     // Caméra en plein écran immersif.
+    private fun createCameraTimelapse() {
+        if (timelapseRunning) {
+            message("Un timelapse est déjà en cours.")
+            return
+        }
+        timelapseRunning = true
+        message("Timelapse démarré : 12 captures sur 2 minutes.")
+        thread {
+            val frames = mutableListOf<android.graphics.Bitmap>()
+            var output: File? = null
+            try {
+                val entity = "camera.anycubic_kobra_x_camera"
+                repeat(12) { index ->
+                    val response = http.newCall(request("/api/camera_proxy/$entity")).execute()
+                    val bytes = response.body?.bytes() ?: throw IOException("Image caméra vide.")
+                    if (!response.isSuccessful) throw IOException("Home Assistant ${response.code} : caméra indisponible.")
+                    if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) throw IOException("Image caméra vide ou trop volumineuse.")
+                    val source = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: throw IOException("Image caméra illisible.")
+                    val frame = android.graphics.Bitmap.createBitmap(320, 240, android.graphics.Bitmap.Config.ARGB_8888)
+                    val canvas = android.graphics.Canvas(frame)
+                    canvas.drawColor(Color.BLACK)
+                    val scale = minOf(320f / source.width, 240f / source.height)
+                    val width = source.width * scale
+                    val height = source.height * scale
+                    val left = (320f - width) * 0.5f
+                    val top = (240f - height) * 0.5f
+                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+                    canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + width, top + height), paint)
+                    source.recycle()
+                    frames.add(frame)
+                    runOnUiThread { message("Timelapse : capture ${index + 1}/12.") }
+                    if (index < 11) Thread.sleep(10_000L)
+                }
+                output = File(cacheDir, "kobra_timelapse_${System.currentTimeMillis()}.gif")
+                TimelapseGif.encode(frames, output, 20)
+                runOnUiThread {
+                    pendingTimelapseFile = output
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/gif"
+                        putExtra(Intent.EXTRA_TITLE, "KobraX_timelapse_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())}.gif")
+                    }
+                    try {
+                        startActivityForResult(intent, 48)
+                    } catch (e: Exception) {
+                        pendingTimelapseFile?.delete()
+                        pendingTimelapseFile = null
+                        message("Impossible d'ouvrir l'enregistrement : ${e.message}")
+                    }
+                }
+            } catch (e: Exception) {
+                output?.delete()
+                runOnUiThread { message("Timelapse interrompu : ${e.message}") }
+            } finally {
+                frames.forEach { if (!it.isRecycled) it.recycle() }
+                timelapseRunning = false
+            }
+        }
+    }
+
     private fun analyzeCameraWithLocalAi() {
         val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
         val model = (prefs.getString("local_ai_model", "") ?: "").trim()
