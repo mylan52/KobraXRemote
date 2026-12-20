@@ -19,7 +19,7 @@ Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HT
 
 Les fichiers persistants sont conservés dans `/share/kobra_slicer`.
 
-L'application Android peut enregistrer jusqu'à 12 profils de connexion chiffrés. Pour plusieurs imprimantes, chaque profil doit pointer vers un service slicer distinct, configuré avec le bon hôte d'imprimante et son propre jeton API. Le module actuel ne gère qu'une imprimante configurée par instance d'add-on.
+L'application Android peut enregistrer jusqu'à 12 profils de connexion chiffrés. Pour plusieurs imprimantes, chaque profil doit pointer vers un service slicer distinct et son propre jeton API. Le champ `printer_host` est réservé à une future télémétrie sécurisée ; il reste facultatif et n'est pas utilisé tant que les endpoints LAN Anycubic sont désactivés. Le module actuel ne gère qu'une instance d'add-on par imprimante.
 
 ## Certificat client Anycubic — préparation facultative
 
