@@ -116,7 +116,7 @@ internal object TimelapseGif {
                     emit(prefix)
                     if (nextCode < 4096) {
                         dictionary[key] = nextCode++
-                        if (nextCode == (1 shl codeSize) && codeSize < 12) codeSize++
+                        if (nextCode > (1 shl codeSize) && codeSize < 12) codeSize++
                     } else {
                         emit(clearCode)
                         resetDictionary()
