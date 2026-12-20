@@ -2603,6 +2603,64 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         paintBlockerVertexCount = blocker.second
     }
 
+    private fun uploadPaintedSupportBuffers() {
+        if (program == 0) return
+        if (paintEnforcerBufferId != 0) GLES20.glDeleteBuffers(1, intArrayOf(paintEnforcerBufferId), 0)
+        if (paintBlockerBufferId != 0) GLES20.glDeleteBuffers(1, intArrayOf(paintBlockerBufferId), 0)
+        paintEnforcerBufferId = 0
+        paintBlockerBufferId = 0
+        paintEnforcerVertexCount = 0
+        paintBlockerVertexCount = 0
+        val current = mesh ?: return
+        val points = current.triangles
+        val bounds = current.bounds
+        val centerX = (bounds[0] + bounds[3]) * 0.5f
+        val centerY = (bounds[1] + bounds[4]) * 0.5f
+        val centerZ = (bounds[2] + bounds[5]) * 0.5f
+        val extent = max(bounds[3] - bounds[0], max(bounds[4] - bounds[1], bounds[5] - bounds[2])).coerceAtLeast(0.001f)
+        val normalize = 1.65f / extent
+        fun upload(state: Int): Pair<Int, Int> {
+            val selected = paintedSupportStates.keys.filter {
+                it in 0 until current.triangleCount && paintedSupportStates[it] == state
+            }
+            if (selected.isEmpty()) return 0 to 0
+            val data = ByteBuffer.allocateDirect(selected.size * 3 * 6 * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+            for (triangle in selected) {
+                val i = triangle * 9
+                val ax = points[i]; val ay = points[i + 1]; val az = points[i + 2]
+                val bx = points[i + 3]; val by = points[i + 4]; val bz = points[i + 5]
+                val cx = points[i + 6]; val cy = points[i + 7]; val cz = points[i + 8]
+                val ux = bx - ax; val uy = by - ay; val uz = bz - az
+                val vx = cx - ax; val vy = cy - ay; val vz = cz - az
+                var nx = uy * vz - uz * vy
+                var ny = uz * vx - ux * vz
+                var nz = ux * vy - uy * vx
+                val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.000001f)
+                nx /= length; ny /= length; nz /= length
+                for (v in 0..2) {
+                    data.put((points[i + v * 3] - centerX) * normalize)
+                    data.put((points[i + v * 3 + 1] - centerY) * normalize)
+                    data.put((points[i + v * 3 + 2] - centerZ) * normalize)
+                    data.put(nx); data.put(ny); data.put(nz)
+                }
+            }
+            data.position(0)
+            val ids = IntArray(1)
+            GLES20.glGenBuffers(1, ids, 0)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.capacity() * 4, data, GLES20.GL_STATIC_DRAW)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            return ids[0] to selected.size * 3
+        }
+        val enforcer = upload(1)
+        paintEnforcerBufferId = enforcer.first
+        paintEnforcerVertexCount = enforcer.second
+        val blocker = upload(2)
+        paintBlockerBufferId = blocker.first
+        paintBlockerVertexCount = blocker.second
+    }
+
     override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
         pickWidth = width
