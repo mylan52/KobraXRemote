@@ -941,8 +941,8 @@ class MainActivity : Activity() {
                     val currentSlicerUrl = (prefs.getString("slicer_url", "") ?: "").trim()
                     val currentSlicerToken = prefs.getString("slicer_token", "") ?: ""
                     if (name.isBlank() || !isAllowedHomeAssistantUrl(currentHost) ||
-                        !isAllowedSlicerUrl(currentSlicerUrl) || currentHaToken.isBlank() || currentSlicerToken.isBlank()) {
-                        message("Enregistre d'abord une configuration HA et un slicer valides avec leurs jetons.")
+                        !isAllowedSlicerUrl(currentSlicerUrl) || currentHaToken.isBlank() || currentSlicerToken.length < 32) {
+                        message("Enregistre d'abord une configuration HA et un slicer valides. Le jeton du slicer doit contenir au moins 32 caractères.")
                         return@setPositiveButton
                     }
                     val updated = org.json.JSONArray()
@@ -962,6 +962,7 @@ class MainActivity : Activity() {
                         .put("slicer_token", currentSlicerToken))
                     host = currentHost
                     prefs.edit().putString("host", currentHost).putString("token", currentHaToken)
+                        .putString("slicer_url", currentSlicerUrl).putString("slicer_token", currentSlicerToken)
                         .putString("printer_profiles", updated.toString())
                         .putString("active_printer_profile", name).apply()
                     message("Profil « $name » enregistré dans le stockage chiffré.")
