@@ -1267,8 +1267,8 @@ class MainActivity : Activity() {
             .setPositiveButton("Choisir le modèle") { _, _ ->
                 val base = url.text.toString().trim().trimEnd('/')
                 val apiToken = token.text.toString().trim()
-                if (!isAllowedSlicerUrl(base) || apiToken.isBlank()) {
-                    message("URL refusée : utilise une IPv4 privée ou Tailscale, sur le port 8098, sans chemin supplémentaire.");
+                if (!isAllowedSlicerUrl(base) || apiToken.length < 32) {
+                    message("URL refusée : utilise une IPv4 privée ou Tailscale sur le port 8098. Le jeton API doit contenir au moins 32 caractères aléatoires.");
                     return@setPositiveButton
                 }
                 val pricePerKg = filamentPrice.text.toString().trim().replace(',', '.').toFloatOrNull()
