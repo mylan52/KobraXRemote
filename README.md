@@ -19,7 +19,7 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Tranchage avec OrcaSlicer sur le Raspberry Pi.
 - Consultation de l'état d'une tâche et de ses statistiques.
 - Téléchargement du G-code généré vers le téléphone, puis enregistrement local.
-- Surveillance Home Assistant en arrière-plan via un service Android au premier plan : perte de connexion, fin d'impression, état d'erreur et capteur de fin de filament facultatif.
+- Surveillance Home Assistant en arrière-plan via un service Android au premier plan : perte de connexion, fin d'impression, état d'erreur et capteur de fin de filament facultatif. Android 15 peut limiter la durée quotidienne d'un service de type synchronisation ; réactive la surveillance si le système l'interrompt.
 - Authentification de l'API du slicer par jeton Bearer.
 
 Le G-code téléchargé doit être vérifié avant toute utilisation. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
