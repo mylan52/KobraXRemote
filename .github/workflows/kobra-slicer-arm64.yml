@@ -75,6 +75,39 @@ jobs:
           endfacet
           endsolid tetra
           STL
+          python3 - <<'PY'
+          import zipfile
+          model = '''<?xml version="1.0" encoding="UTF-8"?>
+          <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+            <metadata name="Application">KobraXRemote</metadata>
+            <resources><object id="1" type="model"><mesh>
+              <vertices>
+                <vertex x="0" y="0" z="0"/><vertex x="20" y="0" z="0"/>
+                <vertex x="0" y="20" z="0"/><vertex x="0" y="0" z="20"/>
+              </vertices>
+              <triangles>
+                <triangle v1="0" v2="1" v3="2" paint_supports="4"/>
+                <triangle v1="0" v2="2" v3="3" paint_supports="8"/>
+                <triangle v1="0" v2="3" v3="1"/>
+                <triangle v1="1" v2="3" v3="2"/>
+              </triangles>
+            </mesh></object></resources>
+            <build><item objectid="1"/></build>
+          </model>'''
+          content_types = '''<?xml version="1.0" encoding="UTF-8"?>
+          <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+            <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+            <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+          </Types>'''
+          relationships = '''<?xml version="1.0" encoding="UTF-8"?>
+          <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+            <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+          </Relationships>'''
+          with zipfile.ZipFile("orca-test-painted.3mf", "w", zipfile.ZIP_DEFLATED) as z:
+              z.writestr("[Content_Types].xml", content_types)
+              z.writestr("_rels/.rels", relationships)
+              z.writestr("3D/3dmodel.model", model)
+          PY
           cat > "${GITHUB_WORKSPACE}/orca-api-smoke.sh" <<'SH'
           #!/usr/bin/env bash
           set -euo pipefail
@@ -125,13 +158,21 @@ jobs:
           cp /tmp/health.json /tmp/orca-test-output/
           cp /tmp/profiles.json /tmp/orca-test-output/
           cp /tmp/slice-result.json /tmp/orca-test-output/
-          echo "End-to-end API + OrcaSlicer test passed."
+          PAINT_UPLOAD="$(curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' -F 'file=@/tmp/orca-test-painted.3mf;filename=painted-supports.3mf' http://127.0.0.1:8098/api/models)"
+          PAINT_JOB_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["job_id"])' <<< "$PAINT_UPLOAD")"
+          PAINT_SLICE_HTTP="$(curl -sS -o /tmp/paint-slice-result.json -w '%{http_code}' -X POST -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' -H 'Content-Type: application/json' -d '{"process":"0.20mm Standard","filament":"Anycubic PLA","infill":15,"plate":0,"supports":true,"support_type":"normal(auto)"}' "http://127.0.0.1:8098/api/jobs/$PAINT_JOB_ID/slice")"
+          test "$PAINT_SLICE_HTTP" = "200" || { echo "Painted 3MF slice API returned HTTP $PAINT_SLICE_HTTP"; cat /tmp/paint-slice-result.json; exit 1; }
+          curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' "http://127.0.0.1:8098/api/jobs/$PAINT_JOB_ID/gcode" -o /tmp/orca-test-output/painted-supports.gcode
+          test -s /tmp/orca-test-output/painted-supports.gcode
+          cp /tmp/paint-slice-result.json /tmp/orca-test-output/
+          echo "STL and painted 3MF support-enforcer/blocker integration tests passed."
           SH
           chmod +x "${GITHUB_WORKSPACE}/orca-api-smoke.sh"
       - name: Run API, authentication, upload, real ARM64 slice and G-code download
         run: |
           docker run --rm --platform linux/arm64 \
             -v "${GITHUB_WORKSPACE}/orca-test.stl:/tmp/orca-test.stl:ro" \
+            -v "${GITHUB_WORKSPACE}/orca-test-painted.3mf:/tmp/orca-test-painted.3mf:ro" \
             -v "${GITHUB_WORKSPACE}/orca-test-output:/tmp/orca-test-output" \
             -v "${GITHUB_WORKSPACE}/orca-test-share:/share" \
             -v "${GITHUB_WORKSPACE}/orca-api-smoke.sh:/tmp/orca-api-smoke.sh:ro" \
@@ -144,5 +185,6 @@ jobs:
           path: |
             orca-test-output/
             orca-test.stl
+            orca-test-painted.3mf
             orca-test-share/
           if-no-files-found: ignore
