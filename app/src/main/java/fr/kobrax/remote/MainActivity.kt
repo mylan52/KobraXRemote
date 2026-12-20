@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
+    private lateinit var filamentSensorEntityInput: EditText
     private lateinit var progress: ProgressBar
     private lateinit var hostInput: EditText
     private lateinit var tokenInput: EditText
@@ -162,6 +163,23 @@ class MainActivity : Activity() {
 
         statusText = label("Connexion en attente…", 15f, Color.WHITE)
         root.addView(statusText)
+        root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
+        filamentSensorEntityInput = EditText(this).apply {
+            hint = "binary_sensor.capteur_filament"
+            setSingleLine(true)
+            setText(prefs.getString("filament_sensor_entity", ""))
+        }
+        root.addView(filamentSensorEntityInput)
+        root.addView(action("Enregistrer le capteur filament", false) {
+            val entity = filamentSensorEntityInput.text.toString().trim()
+            if (entity.isNotEmpty() && !entity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                message("Identifiant invalide. Exemple : binary_sensor.capteur_filament")
+            } else {
+                prefs.edit().putString("filament_sensor_entity", entity).remove("monitor_filament_state").apply()
+                message(if (entity.isBlank()) "Détection de fin de filament désactivée." else "Capteur enregistré : état ON = filament épuisé.")
+                refresh()
+            }
+        })
         root.addView(action(
             if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
             false
@@ -421,6 +439,16 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun handleFilamentState(state: String) {
+        if (!monitorActive || state == "—" || state == "Indisponible") return
+        val previous = prefs.getString("monitor_filament_state", null)?.lowercase()
+        val current = state.trim().lowercase()
+        val detected = current in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
+        val wasDetected = previous in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
+        if (detected && !wasDetected) sendStatusNotification("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
+        prefs.edit().putString("monitor_filament_state", current.take(80)).apply()
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel("kobra_status", "Kobra X – alertes", NotificationManager.IMPORTANCE_DEFAULT)
@@ -525,6 +553,16 @@ class MainActivity : Activity() {
 
                     result[name] = JSONObject(raw).optString("state", "—")
                 }
+                val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
+                if (filamentEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                    try {
+                        val sensorResponse = http.newCall(request("/api/states/$filamentEntity")).execute()
+                        val sensorRaw = sensorResponse.body?.string().orEmpty()
+                        result["Filament"] = if (sensorResponse.isSuccessful) JSONObject(sensorRaw).optString("state", "—") else "Indisponible"
+                    } catch (_: Exception) {
+                        result["Filament"] = "Indisponible"
+                    }
+                }
 
                 runOnUiThread {
                     val percentage =
@@ -536,6 +574,7 @@ class MainActivity : Activity() {
                         "${it.key} : ${it.value}"
                     }
                     handlePrinterState(result["État"] ?: "—")
+                    handleFilamentState(result["Filament"] ?: "—")
                     prefs.edit().putBoolean("monitor_last_connected", true).apply()
                     KobraStatusWidget.updateWidgets(
                         this@MainActivity,
