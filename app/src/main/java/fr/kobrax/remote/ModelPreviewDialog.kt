@@ -519,8 +519,13 @@ class ModelPreviewDialog(
                             cutPlaneOffset = normalizedOffset
                             keepAboveCut = cutKeepAbove.isChecked
                             cutEnabled = true
-                            updateTransformedPreview()
-                            info.text = info.text.toString() + " · plan personnalisé activé (section ouverte)."
+                            try {
+                                updateTransformedPreview()
+                                info.text = info.text.toString() + " · plan personnalisé activé (section ouverte)."
+                            } catch (e: Exception) {
+                                cutEnabled = false
+                                info.text = "Découpe impossible : " + (e.message ?: "le plan ne traverse pas le maillage.")
+                            }
                         }
                     }
                 } else {
@@ -535,8 +540,13 @@ class ModelPreviewDialog(
                         cutHeight = value
                         keepAboveCut = cutKeepAbove.isChecked
                         cutEnabled = true
-                        updateTransformedPreview()
-                        info.text = info.text.toString() + " · découpe " + listOf("X", "Y", "Z")[axis] + " activée (section ouverte)."
+                        try {
+                            updateTransformedPreview()
+                            info.text = info.text.toString() + " · découpe " + listOf("X", "Y", "Z")[axis] + " activée (section ouverte)."
+                        } catch (e: Exception) {
+                            cutEnabled = false
+                            info.text = "Découpe impossible : " + (e.message ?: "le plan ne traverse pas le maillage.")
+                        }
                     }
                 }
             }
