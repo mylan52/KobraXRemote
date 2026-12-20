@@ -422,12 +422,18 @@ class MainActivity : Activity() {
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
                     }
+                    KobraStatusWidget.updateWidgets(
+                        this@MainActivity,
+                        "État : " + (result["État"] ?: "—") + " · " + percentage + " %",
+                        percentage
+                    )
 
                     message("Données mises à jour.")
                 }
 
             } catch (e: Exception) {
                 runOnUiThread {
+                    KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
                     message("Connexion impossible : ${e.message}")
                 }
             }
