@@ -1420,6 +1420,63 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         } else null
     }
 
+    private fun pickNearestFaceNormal(screenX: Float, screenY: Float): FloatArray? {
+        val current = mesh ?: return null
+        val matrix = FloatArray(16)
+        val width: Int
+        val height: Int
+        synchronized(pickLock) {
+            System.arraycopy(pickMvp, 0, matrix, 0, 16)
+            width = pickWidth
+            height = pickHeight
+        }
+        if (width <= 1 || height <= 1) return null
+        val b = current.bounds
+        val centerX = (b[0] + b[3]) * 0.5f
+        val centerY = (b[1] + b[4]) * 0.5f
+        val centerZ = (b[2] + b[5]) * 0.5f
+        val extent = max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])).coerceAtLeast(0.001f)
+        val normalize = 1.65f / extent
+        val input = FloatArray(4)
+        val clip = FloatArray(4)
+        val coords = current.triangles
+        var bestDistance = Float.MAX_VALUE
+        var bestDepth = Float.MAX_VALUE
+        var bestNormal: FloatArray? = null
+        for (i in coords.indices step 9) {
+            val ax = coords[i]; val ay = coords[i + 1]; val az = coords[i + 2]
+            val bx = coords[i + 3]; val by = coords[i + 4]; val bz = coords[i + 5]
+            val cx = coords[i + 6]; val cy = coords[i + 7]; val cz = coords[i + 8]
+            input[0] = ((ax + bx + cx) / 3f - centerX) * normalize
+            input[1] = ((ay + by + cy) / 3f - centerY) * normalize
+            input[2] = ((az + bz + cz) / 3f - centerZ) * normalize
+            input[3] = 1f
+            Matrix.multiplyMV(clip, 0, matrix, 0, input, 0)
+            val w = clip[3]
+            if (w <= 0.0001f) continue
+            val ndcX = clip[0] / w; val ndcY = clip[1] / w; val ndcZ = clip[2] / w
+            if (ndcZ !in -1f..1f) continue
+            val px = (ndcX + 1f) * 0.5f * width
+            val py = (1f - ndcY) * 0.5f * height
+            val dx = px - screenX; val dy = py - screenY
+            val distance = dx * dx + dy * dy
+            if (distance < bestDistance - 0.01f || (kotlin.math.abs(distance - bestDistance) <= 0.01f && ndcZ < bestDepth)) {
+                val ux = bx - ax; val uy = by - ay; val uz = bz - az
+                val vx = cx - ax; val vy = cy - ay; val vz = cz - az
+                var nx = uy * vz - uz * vy
+                var ny = uz * vx - ux * vz
+                var nz = ux * vy - uy * vx
+                val length = sqrt(nx * nx + ny * ny + nz * nz)
+                if (length <= 1e-8f) continue
+                nx /= length; ny /= length; nz /= length
+                bestDistance = distance; bestDepth = ndcZ
+                bestNormal = floatArrayOf(nx, ny, nz)
+            }
+        }
+        val threshold = 64f * resources.displayMetrics.density
+        return bestNormal.takeIf { bestDistance <= threshold * threshold }
+    }
+
     fun setModel(value: PreviewMesh) {
         mesh = value
         queueEvent {
