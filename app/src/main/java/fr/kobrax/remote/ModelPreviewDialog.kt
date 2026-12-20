@@ -846,7 +846,7 @@ class ModelPreviewDialog(
             if (selectedFaceNormal != null) part = part.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
             else if (alignLargestFace) part = part.alignedToLargestFace(offsetX, offsetY, offsetZ)
             part = part.duplicated(duplicateCount)
-            val output = File(directory, fileName.substringBeforeLast('.', fileName) + "_partie_" + label + ".stl")
+            val output = File(directory, fileName.substringBeforeLast('.', fileName) + "_partie_" + label + "_" + System.currentTimeMillis() + ".stl")
             writeMeshStl(part, output)
             outputs.add(output)
         }
