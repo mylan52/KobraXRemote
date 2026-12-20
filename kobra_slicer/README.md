@@ -1,0 +1,51 @@
+# Kobra X Slicer — add-on local Home Assistant OS (Raspberry Pi 5)
+
+Le service embarque OrcaSlicer 2.5.4 et les profils officiels Anycubic, dont **Anycubic Kobra X 0.4 nozzle**. Il expose une API privée sur le port TCP 8098.
+
+## Installation sur Home Assistant OS
+
+**Important : le dépôt GitHub KobraXRemote est privé.** Home Assistant Supervisor ne peut pas cloner ce dépôt privé depuis la boutique d'add-ons sans authentification. Ne pas essayer d'ajouter directement cette URL comme dépôt personnalisé.
+
+Installer le dossier comme add-on local :
+
+1. Copier le dossier complet `kobra_slicer` dans le dossier `/addons/` de Home Assistant, de façon à obtenir `/addons/kobra_slicer/config.yaml`, `Dockerfile`, `build.yaml`, `run.sh` et `server/main.py`.
+2. Dans Home Assistant, ouvrir **Paramètres → Add-ons → Boutique des add-ons**, puis utiliser le menu en haut à droite et **Recharger**.
+3. Ouvrir la section des add-ons locaux, sélectionner **Kobra X Slicer**, puis installer.
+4. Dans la configuration, définir un jeton API aléatoire d'au moins 32 caractères et conserver exactement le même jeton dans l'application Android.
+5. Démarrer l'add-on. La première construction de l'image peut prendre un certain temps sur le Raspberry Pi 5.
+6. Depuis le téléphone connecté à Tailscale, l'URL de l'API est `http://100.119.86.121:8098` si l'adresse Tailscale du Home Assistant n'a pas changé.
+
+Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HTTP et doit rester accessible uniquement depuis le réseau privé/Tailscale de confiance. Le point de santé `GET /health` est sans authentification ; toutes les routes `/api/*` exigent `Authorization: Bearer <api_token>` et le serveur refuse tout jeton de moins de 32 caractères.
+
+Les fichiers persistants sont conservés dans `/share/kobra_slicer`.
+
+L'application Android peut enregistrer jusqu'à 12 profils de connexion chiffrés. Pour plusieurs imprimantes, chaque profil doit pointer vers un service slicer distinct, configuré avec le bon hôte d'imprimante et son propre jeton API. Le module actuel ne gère qu'une imprimante configurée par instance d'add-on.
+
+## Certificat client Anycubic — préparation facultative
+
+Le dépôt conserve un script PowerShell 5.1 `tools/windows/import_anycubic_certificate.ps1` pour préparer localement l'identité client d'Anycubic Slicer Next. **Cette identité n'active pas la télémétrie dans la version actuelle** : le bootstrap préalable des identifiants MQTT utilise un endpoint HTTP non chiffré, donc la connexion reste désactivée par sécurité. L'import du certificat est facultatif et ne doit pas être interprété comme une activation du statut LAN.
+
+1. Installer et ouvrir Anycubic Slicer Next au moins une fois sur le PC Windows où il est déjà configuré.
+2. Vérifier que le PC et le Raspberry Pi sont connectés à Tailscale.
+3. Télécharger le script depuis le dépôt privé et l'exécuter dans Windows PowerShell (pas besoin de copier/coller le certificat ou la clé dans une conversation).
+4. Saisir l'adresse IPv4 Tailscale du module (100.64.0.0/10), puis le jeton API configuré dans l'add-on. Le script refuse les noms DNS, les adresses publiques et les IP LAN ordinaires avant de demander le jeton. Le jeton est demandé en saisie sécurisée.
+5. Le script extrait localement les blocs PEM de `cloud_mqtt.dll`, les transmet uniquement à l'API authentifiée sur le réseau privé et le serveur vérifie la paire certificat/clé avant de l'installer avec des permissions restrictives.
+
+Le script ne déclenche aucune action sur l'imprimante. Ne jamais publier ni partager le fichier de clé privée. Il n'est pas nécessaire de lancer ce script pour utiliser le tranchage et le téléchargement du G-code. Même après import, les endpoints de statut restent désactivés tant qu'un bootstrap chiffré et authentifié n'a pas été démontré.
+
+## API
+
+- `GET /health` : disponibilité du moteur et état des profils (sans authentification).
+- `GET /api/profiles` : profils de couche et filaments disponibles (Bearer requis).
+- `GET /api/printer/status` : volontairement désactivé (HTTP 503). Le bootstrap des identifiants MQTT utilise actuellement HTTP non chiffré ; la présence d'un certificat MQTT ne protège pas cet échange initial. Aucun identifiant n'est demandé à l'imprimante.
+- `GET /api/printer/identify` : volontairement désactivé (HTTP 503). L'endpoint Anycubic `/info` transmet un jeton LAN tournant en HTTP non chiffré ; aucune requête n'est donc envoyée tant qu'un mécanisme de bootstrap authentifié/chiffré n'a pas été vérifié.
+- `POST /api/models` : import multipart STL/3MF (Bearer requis).
+- `POST /api/jobs/{id}/slice` : tranchage (Bearer requis).
+- `GET /api/jobs/{id}` : état et statistiques (Bearer requis).
+- `GET /api/jobs/{id}/gcode` : téléchargement du G-code (Bearer requis).
+
+## Tests et limites
+
+Le workflow GitHub construit l'image **linux/arm64**, lance l'API, vérifie l'authentification, importe un STL, exécute OrcaSlicer avec le profil Kobra X, puis vérifie et télécharge un G-code non vide. Ce test sous émulation ARM64 valide le logiciel et son API, mais ne remplace pas le test sur le Raspberry Pi 5 réel.
+
+Avant toute impression réelle, vérifier dans OrcaSlicer les dimensions, le plateau, le filament, les températures, le start/end G-code et les macros propres au firmware de l'imprimante. Le premier lancement doit être surveillé. Aucun test CI ne peut valider la mécanique, le firmware ou la connexion physique à la Kobra X.
