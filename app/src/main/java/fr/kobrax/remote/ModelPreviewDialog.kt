@@ -1566,7 +1566,7 @@ class ModelPreviewDialog(
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
  <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
 </Relationships>"""
-        val file = File(activity.cacheDir, "modele_prepare_\${System.currentTimeMillis()}.3mf")
+        val file = File(activity.cacheDir, "modele_prepare_${System.currentTimeMillis()}.3mf")
         java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
             fun entry(name: String, value: String) {
                 zip.putNextEntry(java.util.zip.ZipEntry(name))
