@@ -1464,51 +1464,101 @@ class ModelPreviewDialog(
         }
     }
 
-    private fun createPaintedSupport3mf(mesh: PreviewMesh, supportPaints: Map<Int, Int>): File {
-        if (mesh.triangleCount > 200_000) {
-            throw IOException("La peinture 3MF est limitée à 200 000 triangles pour préserver la mémoire du téléphone.")
+    private fun createPaintedSupport3mf(mesh: PreviewMesh, supportPaints: Map<Int, Int>): File =
+        createPrepared3mf(mesh, supportPaints, emptyList())
+
+    private fun createPrepared3mf(mesh: PreviewMesh, supportPaints: Map<Int, Int>, holes: List<InsertHole>): File {
+        if (mesh.triangleCount > 150_000) {
+            throw IOException("L'export 3MF préparé est limité à 150 000 triangles pour préserver la mémoire.")
         }
         val paints = supportPaints.filterKeys { it in 0 until mesh.triangleCount }
-        if (paints.isEmpty()) throw IOException("Aucune zone de support peinte.")
-        val points = mesh.triangles
-        val xml = StringBuilder(512 + mesh.triangleCount * 190)
+        if (paints.isEmpty() && holes.isEmpty()) throw IOException("Aucune modification 3D à exporter.")
+        if (holes.size > 12) throw IOException("Le nombre de trous dépasse la limite de 12.")
+        val cutterMeshes = holes.map { hole ->
+            createCylinderTriangles(hole.x, hole.y, hole.diameter * 0.5f,
+                mesh.bounds[5] - hole.depth, mesh.bounds[5] + max(0.5f, hole.diameter * 0.1f))
+        }
+        val xml = StringBuilder(1024 + mesh.triangleCount * 190)
         xml.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
         xml.append("<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">")
-        xml.append("<metadata name=\"Application\">KobraXRemote-1.1.0</metadata>")
-        xml.append("<resources><object id=\"1\" type=\"model\"><mesh><vertices>")
-        for (i in 0 until mesh.triangleCount) {
-            val p = i * 9
-            for (v in 0..2) {
-                xml.append("<vertex x=\"").append(points[p + v * 3])
-                    .append("\" y=\"").append(points[p + v * 3 + 1])
-                    .append("\" z=\"").append(points[p + v * 3 + 2]).append("\"/>")
-            }
+        xml.append("<metadata name=\"Application\">KobraXRemote-1.1.0</metadata><resources>")
+        xml.append("<object id=\"1\" type=\"model\"><components>")
+        val partCount = 1 + cutterMeshes.size
+        for (index in 0 until partCount) {
+            xml.append("<component objectid=\"").append(index + 2).append("\"/>")
         }
-        xml.append("</vertices><triangles>")
-        for (i in 0 until mesh.triangleCount) {
-            val base = i * 3
-            xml.append("<triangle v1=\"").append(base)
-                .append("\" v2=\"").append(base + 1)
-                .append("\" v3=\"").append(base + 2).append("\"")
-            when (paints[i]) {
-                1 -> xml.append(" paint_supports=\"4\"")
-                2 -> xml.append(" paint_supports=\"8\"")
+        xml.append("</components></object>")
+
+        data class VertexKey(val x: Long, val y: Long, val z: Long)
+        fun appendMeshObject(objectId: Int, points: FloatArray, paint: Map<Int, Int>?) {
+            if (points.isEmpty() || points.size % 9 != 0) throw IOException("Maillage 3MF invalide.")
+            val triangleCount = points.size / 9
+            val uniqueVertices = FloatArray(points.size)
+            val faces = IntArray(triangleCount * 3)
+            val indices = HashMap<VertexKey, Int>(triangleCount * 2)
+            var vertexCount = 0
+            for (triangle in 0 until triangleCount) {
+                for (vertex in 0..2) {
+                    val offset = triangle * 9 + vertex * 3
+                    val x = points[offset]
+                    val y = points[offset + 1]
+                    val z = points[offset + 2]
+                    val key = VertexKey((x * 100000.0).roundToLong(), (y * 100000.0).roundToLong(), (z * 100000.0).roundToLong())
+                    val vertexIndex = indices[key] ?: run {
+                        val created = vertexCount++
+                        uniqueVertices[created * 3] = x
+                        uniqueVertices[created * 3 + 1] = y
+                        uniqueVertices[created * 3 + 2] = z
+                        indices[key] = created
+                        created
+                    }
+                    faces[triangle * 3 + vertex] = vertexIndex
+                }
             }
-            xml.append("/>")
+            xml.append("<object id=\"").append(objectId).append("\" type=\"model\"><mesh><vertices>")
+            for (vertex in 0 until vertexCount) {
+                val p = vertex * 3
+                xml.append("<vertex x=\"").append(uniqueVertices[p])
+                    .append("\" y=\"").append(uniqueVertices[p + 1])
+                    .append("\" z=\"").append(uniqueVertices[p + 2]).append("\"/>")
+            }
+            xml.append("</vertices><triangles>")
+            for (triangle in 0 until triangleCount) {
+                val p = triangle * 3
+                xml.append("<triangle v1=\"").append(faces[p])
+                    .append("\" v2=\"").append(faces[p + 1])
+                    .append("\" v3=\"").append(faces[p + 2]).append("\"")
+                when (paint?.get(triangle)) {
+                    1 -> xml.append(" paint_supports=\"4\"")
+                    2 -> xml.append(" paint_supports=\"8\"")
+                }
+                xml.append("/>")
+            }
+            xml.append("</triangles></mesh></object>")
         }
-        xml.append("</triangles></mesh></object></resources>")
-        xml.append("<build><item objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 1 0 0 0\"/></build></model>")
+        appendMeshObject(2, mesh.triangles, paints)
+        for (index in cutterMeshes.indices) appendMeshObject(index + 3, cutterMeshes[index], null)
+        xml.append("</resources><build><item objectid=\"1\"/></build></model>")
+
+        val modelSettings = StringBuilder()
+        modelSettings.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><config><object id=\"1\">")
+        modelSettings.append("<part id=\"2\" subtype=\"normal_part\"/>")
+        for (index in cutterMeshes.indices) {
+            modelSettings.append("<part id=\"").append(index + 3).append("\" subtype=\"negative_part\"/>")
+        }
+        modelSettings.append("</object></config>")
 
         val contentTypes = """<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+ <Default Extension="config" ContentType="application/xml"/>
 </Types>"""
         val relationships = """<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
  <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
 </Relationships>"""
-        val file = File(activity.cacheDir, "modele_supports_${System.currentTimeMillis()}.3mf")
+        val file = File(activity.cacheDir, "modele_prepare_\${System.currentTimeMillis()}.3mf")
         java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
             fun entry(name: String, value: String) {
                 zip.putNextEntry(java.util.zip.ZipEntry(name))
@@ -1518,18 +1568,46 @@ class ModelPreviewDialog(
             entry("[Content_Types].xml", contentTypes)
             entry("_rels/.rels", relationships)
             entry("3D/3dmodel.model", xml.toString())
+            entry("Metadata/model_settings.config", modelSettings.toString())
         }
         if (file.length() == 0L || file.length() > 200L * 1024 * 1024) {
             file.delete()
-            throw IOException("Projet 3MF peint vide ou supérieur à 200 Mo.")
+            throw IOException("Projet 3MF préparé vide ou supérieur à 200 Mo.")
         }
         return file
+    }
+
+    private fun createCylinderTriangles(cx: Float, cy: Float, radius: Float, bottomZ: Float, topZ: Float): FloatArray {
+        if (radius <= 0f || topZ <= bottomZ) throw IOException("Dimensions du trou invalides.")
+        val segments = 48
+        val points = FloatArray(segments * 36)
+        var cursor = 0
+        fun add(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float) {
+            points[cursor++] = ax; points[cursor++] = ay; points[cursor++] = az
+            points[cursor++] = bx; points[cursor++] = by; points[cursor++] = bz
+            points[cursor++] = cx; points[cursor++] = cy; points[cursor++] = cz
+        }
+        val bottom = Array(segments) { index ->
+            val angle = 2.0 * PI * index / segments
+            floatArrayOf(cx + radius * cos(angle).toFloat(), cy + radius * sin(angle).toFloat(), bottomZ)
+        }
+        val top = Array(segments) { index -> floatArrayOf(bottom[index][0], bottom[index][1], topZ) }
+        for (index in 0 until segments) {
+            val next = (index + 1) % segments
+            val b0 = bottom[index]; val b1 = bottom[next]
+            val t0 = top[index]; val t1 = top[next]
+            add(b0[0], b0[1], b0[2], b1[0], b1[1], b1[2], t1[0], t1[1], t1[2])
+            add(b0[0], b0[1], b0[2], t1[0], t1[1], t1[2], t0[0], t0[1], t0[2])
+            add(cx, cy, bottomZ, b1[0], b1[1], b1[2], b0[0], b0[1], b0[2])
+            add(cx, cy, topZ, t0[0], t0[1], t0[2], t1[0], t1[1], t1[2])
+        }
+        return points
     }
 
     private fun createTransformedStl(): File {
         val transformed = lastPreparedMesh ?: throw IOException("Aperçu préparé indisponible.")
         val paints = HashMap(supportPaintStates)
-        if (paints.isNotEmpty()) return createPaintedSupport3mf(transformed, paints)
+        if (paints.isNotEmpty() || insertHoles.isNotEmpty()) return createPrepared3mf(transformed, paints, insertHoles.toList())
         val points = transformed.triangles
         val file = File(activity.cacheDir, "modele_prepare_${System.currentTimeMillis()}.stl")
         DataOutputStream(file.outputStream().buffered()).use { out ->
