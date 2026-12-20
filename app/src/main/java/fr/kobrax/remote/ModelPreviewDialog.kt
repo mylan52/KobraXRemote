@@ -426,6 +426,21 @@ class ModelPreviewDialog(
             setOnClickListener { cutEnabled = false; updateTransformedPreview() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         panel.addView(cutRow)
+        panel.addView(Button(activity).apply {
+            text = "Exporter les deux parties dans la bibliothèque"; isAllCaps = false
+            setOnClickListener {
+                if (!cutEnabled) {
+                    info.text = "Applique d'abord une découpe pour séparer le modèle."
+                } else {
+                    try {
+                        val files = exportSplitParts()
+                        info.text = "Deux fichiers créés : ${files.first().name} et ${files.last().name}. Sections ouvertes : vérifie-les dans le slicer."
+                    } catch (e: Exception) {
+                        info.text = "Export des parties impossible : ${e.message}"
+                    }
+                }
+            }
+        })
 
         panel.addView(TextView(activity).apply {
             text = "ORIENTATION DU MODÈLE"
@@ -818,6 +833,44 @@ class ModelPreviewDialog(
         info.text = String.format(java.util.Locale.FRANCE,
             "%d exemplaire(s) · encombrement %.1f × %.1f × %.1f mm · X %.0f° / Y %.0f° / Z %.0f°",
             duplicateCount, b[3] - b[0], b[4] - b[1], b[5] - b[2], rotationX, rotationY, rotationZ)
+    }
+
+    private fun exportSplitParts(): List<File> {
+        val model = originalModel ?: throw IOException("Modèle non chargé.")
+        val directory = File(activity.getExternalFilesDir(null) ?: activity.filesDir, "KobraLibrary")
+        if (!directory.exists() && !directory.mkdirs()) throw IOException("Bibliothèque locale inaccessible.")
+        val outputs = ArrayList<File>(2)
+        for ((label, above) in listOf("bas" to false, "haut" to true)) {
+            var part = model.clippedAtZ(cutHeight, above)
+            part = part.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+            if (selectedFaceNormal != null) part = part.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
+            else if (alignLargestFace) part = part.alignedToLargestFace(offsetX, offsetY, offsetZ)
+            part = part.duplicated(duplicateCount)
+            val output = File(directory, fileName.substringBeforeLast('.', fileName) + "_partie_" + label + ".stl")
+            writeMeshStl(part, output)
+            outputs.add(output)
+        }
+        return outputs
+    }
+
+    private fun writeMeshStl(mesh: PreviewMesh, file: File) {
+        val points = mesh.triangles
+        DataOutputStream(file.outputStream().buffered()).use { out ->
+            out.write(ByteArray(80))
+            writeLittleInt(out, mesh.triangleCount)
+            for (i in points.indices step 9) {
+                val ax = points[i + 3] - points[i]; val ay = points[i + 4] - points[i + 1]; val az = points[i + 5] - points[i + 2]
+                val bx = points[i + 6] - points[i]; val by = points[i + 7] - points[i + 1]; val bz = points[i + 8] - points[i + 2]
+                var nx = ay * bz - az * by
+                var ny = az * bx - ax * bz
+                var nz = ax * by - ay * bx
+                val length = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.000001f)
+                nx /= length; ny /= length; nz /= length
+                writeLittleFloat(out, nx); writeLittleFloat(out, ny); writeLittleFloat(out, nz)
+                for (v in 0..8) writeLittleFloat(out, points[i + v])
+                out.writeShort(0)
+            }
+        }
     }
 
     private fun createTransformedStl(): File {
