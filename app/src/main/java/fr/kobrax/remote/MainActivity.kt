@@ -1241,6 +1241,8 @@ class MainActivity : Activity() {
                 val processName = prefs.getString("slicer_process", "0.20mm Standard") ?: "0.20mm Standard"
                 val filamentName = prefs.getString("slicer_filament", "Anycubic PLA") ?: "Anycubic PLA"
                 val infillValue = prefs.getInt("slicer_infill", 15)
+                val nozzleTemperatureValue = prefs.getString("slicer_nozzle_temperature", "Profil par défaut") ?: "Profil par défaut"
+                val bedTemperatureValue = prefs.getString("slicer_bed_temperature", "Profil par défaut") ?: "Profil par défaut"
                 val layerHeightValue = prefs.getString("slicer_layer_height", "Profil par défaut") ?: "Profil par défaut"
                 val infillPatternValue = prefs.getString("slicer_infill_pattern", "gyroid") ?: "gyroid"
                 val wallLoopsValue = prefs.getInt("slicer_wall_loops", 2)
@@ -1254,8 +1256,8 @@ class MainActivity : Activity() {
                 val supportSpacingValue = prefs.getInt("slicer_support_spacing_tenths", 25) / 10.0
                 val options = JSONObject().put("process", processName).put("filament", filamentName)
                     .put("infill", infillValue).put("plate", 0)
-                    .put("nozzle_temperature", if (nozzleTemperature.selectedItem.toString() == "Profil par défaut") JSONObject.NULL else nozzleTemperature.selectedItem.toString().toInt())
-                    .put("bed_temperature", if (bedTemperature.selectedItem.toString() == "Profil par défaut") JSONObject.NULL else bedTemperature.selectedItem.toString().toInt())
+                    .put("nozzle_temperature", if (nozzleTemperatureValue == "Profil par défaut") JSONObject.NULL else nozzleTemperatureValue.toInt())
+                    .put("bed_temperature", if (bedTemperatureValue == "Profil par défaut") JSONObject.NULL else bedTemperatureValue.toInt())
                     .put("layer_height", if (layerHeightValue == "Profil par défaut") JSONObject.NULL else layerHeightValue.toDouble())
                     .put("infill_pattern", infillPatternValue)
                     .put("wall_loops", wallLoopsValue)
