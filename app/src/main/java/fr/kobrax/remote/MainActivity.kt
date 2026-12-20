@@ -258,6 +258,10 @@ class MainActivity : Activity() {
             }, weight())
         }
 
+        root.addView(action("Analyser la caméra avec l'IA locale", false) {
+            analyzeCameraWithLocalAi()
+        })
+        root.addView(label("Analyse visuelle ponctuelle par un modèle Ollama compatible vision. Le cliché est transmis uniquement au serveur local configuré ; aucune action automatique sur l'imprimante.", 11f, Color.LTGRAY))
         root.addView(gap(12))
         root.addView(label("IMPRESSION", 15f, Color.CYAN, true))
 
@@ -2271,6 +2275,64 @@ class MainActivity : Activity() {
     }
 
     // Caméra en plein écran immersif.
+    private fun analyzeCameraWithLocalAi() {
+        val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
+        val model = (prefs.getString("local_ai_model", "") ?: "").trim()
+        if (model.isBlank()) {
+            message("Configure d'abord un modèle Ollama compatible vision.")
+            showLocalAiSettings()
+            return
+        }
+        message("Capture et analyse visuelle par l'IA locale…")
+        thread {
+            try {
+                val entity = "camera.anycubic_kobra_x_camera"
+                val response = http.newCall(request("/api/camera_proxy/$entity")).execute()
+                val bytes = response.body?.bytes() ?: throw IOException("Image caméra vide.")
+                if (!response.isSuccessful) throw IOException("Home Assistant ${response.code} : image indisponible.")
+                if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) throw IOException("Image vide ou trop volumineuse.")
+                val source = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: throw IOException("Image caméra illisible.")
+                val ratio = minOf(1f, 768f / maxOf(source.width, source.height).toFloat())
+                val resized = if (ratio < 1f) android.graphics.Bitmap.createScaledBitmap(
+                    source, (source.width * ratio).toInt().coerceAtLeast(1),
+                    (source.height * ratio).toInt().coerceAtLeast(1), true
+                ) else source
+                val jpeg = java.io.ByteArrayOutputStream().use { output ->
+                    resized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, output)
+                    output.toByteArray()
+                }
+                if (resized !== source) resized.recycle()
+                source.recycle()
+                val encoded = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
+                val prompt = "Analyse cette image d'une impression 3D FDM en cours. Recherche uniquement les signes visibles de spaghetti, décollement du plateau, décalage de couches, amas de matière, défaut d'extrusion ou autre échec manifeste. Réponds en français avec : état visuel (normal / anomalie probable / image insuffisante), indices visibles, niveau de confiance et action de vérification prudente. Ne déduis pas les températures ni les paramètres invisibles. Si l'image est ambiguë, dis-le. N'ordonne jamais d'arrêter ou de modifier automatiquement l'imprimante."
+                val payload = JSONObject()
+                    .put("model", model)
+                    .put("prompt", prompt)
+                    .put("images", org.json.JSONArray().put(encoded))
+                    .put("stream", false)
+                val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val aiRequest = Request.Builder().url("$base/api/generate").post(body)
+                    .header("Accept", "application/json").build()
+                val aiResponse = localAiHttp.newCall(aiRequest).execute()
+                val raw = aiResponse.body?.string().orEmpty()
+                if (!aiResponse.isSuccessful) throw IOException("Ollama HTTP ${aiResponse.code} : ${raw.take(500)}")
+                val advice = JSONObject(raw).optString("response").trim()
+                if (advice.isBlank()) throw IOException("Ollama n'a renvoyé aucun diagnostic. Vérifie que le modèle accepte les images.")
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Diagnostic visuel · IA locale")
+                        .setMessage(advice + "\\n\\nAnalyse expérimentale d'un seul cliché. Elle peut manquer un défaut ou produire un faux positif ; surveille physiquement l'impression. Aucune commande n'a été envoyée.")
+                        .setPositiveButton("Fermer", null)
+                        .show()
+                    message("Analyse visuelle terminée.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Analyse visuelle indisponible : ${e.message}") }
+            }
+        }
+    }
+
     private fun cameraSnapshotImage() {
         message("Capture de la caméra…")
         thread {
