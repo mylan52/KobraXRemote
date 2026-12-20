@@ -51,6 +51,12 @@ class MainActivity : Activity() {
         .callTimeout(40, TimeUnit.MINUTES)
         .build()
 
+    private val localAiHttp = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .callTimeout(150, TimeUnit.SECONDS)
+        .build()
+
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
@@ -291,6 +297,9 @@ class MainActivity : Activity() {
         })
         root.addView(action("Historique des modèles consultés", false) {
             showModelHistory()
+        })
+        root.addView(action("Configurer l'assistant IA local", false) {
+            showLocalAiSettings()
         })
         root.addView(label("Analyse locale : durée estimée, couches, mouvements, filament, changements et contrôles syntaxiques simples. Aucun transfert vers l’imprimante.", 12f, Color.LTGRAY))
 
@@ -1712,6 +1721,72 @@ class MainActivity : Activity() {
             }
         }
         return output
+    }
+
+    private fun showLocalAiSettings() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 12, 28, 8) }
+        val url = EditText(this).apply {
+            hint = "http://192.168.1.30:11434"
+            setSingleLine(true)
+            setText(prefs.getString("local_ai_url", "http://192.168.1.30:11434"))
+        }
+        val model = EditText(this).apply {
+            hint = "Nom exact du modèle Ollama installé"
+            setSingleLine(true)
+            setText(prefs.getString("local_ai_model", ""))
+        }
+        panel.addView(label("Adresse du serveur Ollama local", 13f, Color.DKGRAY, true))
+        panel.addView(url)
+        panel.addView(label("Modèle déjà installé dans Ollama", 13f, Color.DKGRAY, true))
+        panel.addView(model)
+        panel.addView(label("L'assistant envoie uniquement les mesures et diagnostics du maillage, jamais le fichier 3D. Utilise une adresse locale de confiance ; aucune clé API ni aucun service payant n'est nécessaire.", 11f, Color.DKGRAY))
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Assistant IA local")
+            .setView(panel)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val base = url.text.toString().trim().trimEnd('/')
+                val parsed = android.net.Uri.parse(base)
+                val modelName = model.text.toString().trim()
+                if (parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank() ||
+                    parsed.userInfo != null || parsed.query != null || parsed.fragment != null || modelName.isBlank()
+                ) {
+                    message("Adresse Ollama ou nom de modèle invalide.")
+                } else {
+                    prefs.edit().putString("local_ai_url", base).putString("local_ai_model", modelName).apply()
+                    message("Assistant IA local configuré.")
+                }
+            }.show()
+    }
+
+    fun requestLocalAiAdvice(metrics: JSONObject, onResult: (String) -> Unit) {
+        val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
+        val model = (prefs.getString("local_ai_model", "") ?: "").trim()
+        if (model.isBlank()) {
+            onResult("Configure d'abord l'adresse Ollama et le nom exact d'un modèle déjà installé.")
+            return
+        }
+        val prompt = "Tu es un assistant de préparation à l'impression 3D FDM. Analyse uniquement ces mesures de maillage : " +
+            metrics.toString() +
+            ". Réponds en français, avec des recommandations concrètes et hiérarchisées concernant orientation, supports, parois, remplissage et vérifications du G-code. " +
+            "Distingue les faits mesurés des hypothèses. Ne prétends jamais avoir vu le modèle, vérifié l'imprimante ou garanti la réussite. " +
+            "N'invente pas de dimensions ni de propriétés absentes des données."
+        thread {
+            try {
+                val body = JSONObject().put("model", model).put("prompt", prompt).put("stream", false)
+                    .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder().url("$base/api/generate")
+                    .post(body).header("Accept", "application/json").build()
+                val response = localAiHttp.newCall(request).execute()
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IOException("Ollama HTTP ${response.code} : ${raw.take(500)}")
+                val advice = JSONObject(raw).optString("response").trim()
+                if (advice.isBlank()) throw IOException("Ollama n'a renvoyé aucun conseil.")
+                runOnUiThread { onResult(advice) }
+            } catch (e: Exception) {
+                runOnUiThread { onResult("Assistant indisponible : ${e.message}") }
+            }
+        }
     }
 
     private fun libraryDirectory(): File {
