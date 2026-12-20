@@ -82,6 +82,9 @@ class PrinterMonitorService : Service() {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Kobra X · surveillance en arrière-plan", NotificationManager.IMPORTANCE_LOW)
             )
+            manager.createNotificationChannel(
+                NotificationChannel(ALERT_CHANNEL, "Kobra X · alertes", NotificationManager.IMPORTANCE_DEFAULT)
+            )
         }
     }
 
@@ -160,7 +163,7 @@ class PrinterMonitorService : Service() {
 
     private fun showAlert(title: String, text: String) {
         val manager = getSystemService(NotificationManager::class.java)
-        val notification = Notification.Builder(this, CHANNEL)
+        val notification = Notification.Builder(this, ALERT_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle(title)
             .setContentText(text)
@@ -180,6 +183,7 @@ class PrinterMonitorService : Service() {
 
     companion object {
         private const val CHANNEL = "kobra_monitor_background"
+        private const val ALERT_CHANNEL = "kobra_monitor_alerts"
         private const val NOTIFICATION_ID = 7100
         private const val ALERT_ID = 7101
         private const val POLL_INTERVAL = 60_000L
