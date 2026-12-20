@@ -1524,6 +1524,61 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
             height = pickHeight
         }
         if (width <= 1 || height <= 1) return null
+        // Ray casting on the actual triangles gives a true surface point instead of
+        // snapping the measurement to a nearby mesh vertex.
+        val inverse = FloatArray(16)
+        if (Matrix.invertM(inverse, 0, matrix, 0)) {
+            val ndcX = 2f * screenX / width - 1f
+            val ndcY = 1f - 2f * screenY / height
+            fun unproject(z: Float): FloatArray? {
+                val input = floatArrayOf(ndcX, ndcY, z, 1f)
+                val output = FloatArray(4)
+                Matrix.multiplyMV(output, 0, inverse, 0, input, 0)
+                if (kotlin.math.abs(output[3]) < 1e-7f) return null
+                val w = output[3]
+                return floatArrayOf(output[0] / w, output[1] / w, output[2] / w)
+            }
+            val near = unproject(-1f)
+            val far = unproject(1f)
+            if (near != null && far != null) {
+                val direction = floatArrayOf(far[0] - near[0], far[1] - near[1], far[2] - near[2])
+                val b = current.bounds
+                val centerX = (b[0] + b[3]) * 0.5f
+                val centerY = (b[1] + b[4]) * 0.5f
+                val centerZ = (b[2] + b[5]) * 0.5f
+                val extent = max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])).coerceAtLeast(0.001f)
+                val normalize = 1.65f / extent
+                val coords = current.triangles
+                var bestT = Float.POSITIVE_INFINITY
+                var hitX = 0f; var hitY = 0f; var hitZ = 0f
+                for (i in coords.indices step 9) {
+                    val ax=(coords[i]-centerX)*normalize; val ay=(coords[i+1]-centerY)*normalize; val az=(coords[i+2]-centerZ)*normalize
+                    val e1x=(coords[i+3]-centerX)*normalize-ax; val e1y=(coords[i+4]-centerY)*normalize-ay; val e1z=(coords[i+5]-centerZ)*normalize-az
+                    val e2x=(coords[i+6]-centerX)*normalize-ax; val e2y=(coords[i+7]-centerY)*normalize-ay; val e2z=(coords[i+8]-centerZ)*normalize-az
+                    val hx=direction[1]*e2z-direction[2]*e2y
+                    val hy=direction[2]*e2x-direction[0]*e2z
+                    val hz=direction[0]*e2y-direction[1]*e2x
+                    val determinant=e1x*hx+e1y*hy+e1z*hz
+                    if (kotlin.math.abs(determinant)<1e-8f) continue
+                    val invDet=1f/determinant
+                    val sx=near[0]-ax; val sy=near[1]-ay; val sz=near[2]-az
+                    val u=(sx*hx+sy*hy+sz*hz)*invDet
+                    if (u<0f || u>1f) continue
+                    val qx=sy*e1z-sz*e1y
+                    val qy=sz*e1x-sx*e1z
+                    val qz=sx*e1y-sy*e1x
+                    val v=(direction[0]*qx+direction[1]*qy+direction[2]*qz)*invDet
+                    if (v<0f || u+v>1f) continue
+                    val t=(e2x*qx+e2y*qy+e2z*qz)*invDet
+                    if (t<=0f || t>=bestT) continue
+                    bestT=t
+                    hitX=(ax+u*e1x+v*e2x)/normalize+centerX
+                    hitY=(ay+u*e1y+v*e2y)/normalize+centerY
+                    hitZ=(az+u*e1z+v*e2z)/normalize+centerZ
+                }
+                if (bestT.isFinite()) return floatArrayOf(hitX, hitY, hitZ)
+            }
+        }
         val b = current.bounds
         val cx = (b[0] + b[3]) * 0.5f
         val cy = (b[1] + b[4]) * 0.5f
