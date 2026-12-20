@@ -84,6 +84,8 @@ class ModelPreviewDialog(
     private var textContent = ""
     private var textDepth = 0.6f
     private val supportPaintStates = LinkedHashMap<Int, Int>()
+    private lateinit var supportBrushRadiusInput: EditText
+    @Volatile private var supportPaintBusy = false
     private data class InsertHole(val x: Float, val y: Float, val diameter: Float, val depth: Float)
     private val insertHoles = ArrayList<InsertHole>()
     private lateinit var holeStatus: TextView
@@ -523,6 +525,9 @@ class ModelPreviewDialog(
             textSize = 11f
             setTextColor(Color.LTGRAY)
         })
+        supportBrushRadiusInput = positionInput("Rayon du pinceau de supports (0,5 à 30 mm)")
+        supportBrushRadiusInput.setText("3.0")
+        panel.addView(supportBrushRadiusInput)
         val supportPaintRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         supportPaintRow.addView(Button(activity).apply {
             text = "Forcer"
@@ -1360,17 +1365,73 @@ class ModelPreviewDialog(
         }
         preview.setSupportPaintMode(true) { triangleIndex ->
             val current = lastPreparedMesh
-            if (current != null && triangleIndex in 0 until current.triangleCount) {
-                supportPaintStates[triangleIndex] = state
-                preview.setPaintedSupportTriangles(supportPaintStates)
-                val label = if (state == 1) "support forcé" else "support bloqué"
-                info.text = "$label sur le triangle ${triangleIndex + 1} · ${supportPaintStates.size} triangles marqués."
+            if (supportPaintBusy) {
+                info.text = "Peinture en cours, attends la fin du coup de pinceau."
+                return@setSupportPaintMode
+            }
+            if (current == null || triangleIndex !in 0 until current.triangleCount) return@setSupportPaintMode
+            val radius = supportBrushRadiusInput.text.toString().trim().replace(',', '.').toFloatOrNull()
+            if (radius == null || !radius.isFinite() || radius < 0.5f || radius > 30f) {
+                info.text = "Le rayon du pinceau doit être compris entre 0,5 et 30 mm."
+                return@setSupportPaintMode
+            }
+            supportPaintBusy = true
+            val fingerprint = lastTransformFingerprint
+            thread {
+                val points = current.triangles
+                val selected = triangleIndex * 9
+                val centerX = (points[selected] + points[selected + 3] + points[selected + 6]) / 3f
+                val centerY = (points[selected + 1] + points[selected + 4] + points[selected + 7]) / 3f
+                val centerZ = (points[selected + 2] + points[selected + 5] + points[selected + 8]) / 3f
+                val ax = points[selected + 3] - points[selected]
+                val ay = points[selected + 4] - points[selected + 1]
+                val az = points[selected + 5] - points[selected + 2]
+                val bx = points[selected + 6] - points[selected]
+                val by = points[selected + 7] - points[selected + 1]
+                val bz = points[selected + 8] - points[selected + 2]
+                var nx = ay * bz - az * by
+                var ny = az * bx - ax * bz
+                var nz = ax * by - ay * bx
+                val normalLength = sqrt(nx * nx + ny * ny + nz * nz)
+                if (normalLength > 1e-6f) {
+                    nx /= normalLength; ny /= normalLength; nz /= normalLength
+                }
+                val radiusSquared = radius * radius
+                val matches = ArrayList<Int>()
+                for (index in 0 until current.triangleCount) {
+                    val p = index * 9
+                    val cx = (points[p] + points[p + 3] + points[p + 6]) / 3f
+                    val cy = (points[p + 1] + points[p + 4] + points[p + 7]) / 3f
+                    val cz = (points[p + 2] + points[p + 5] + points[p + 8]) / 3f
+                    val dx = cx - centerX; val dy = cy - centerY; val dz = cz - centerZ
+                    if (dx * dx + dy * dy + dz * dz > radiusSquared) continue
+                    if (normalLength > 1e-6f) {
+                        val ux = points[p + 3] - points[p]; val uy = points[p + 4] - points[p + 1]; val uz = points[p + 5] - points[p + 2]
+                        val vx = points[p + 6] - points[p]; val vy = points[p + 7] - points[p + 1]; val vz = points[p + 8] - points[p + 2]
+                        val tx = uy * vz - uz * vy; val ty = uz * vx - ux * vz; val tz = ux * vy - uy * vx
+                        val length = sqrt(tx * tx + ty * ty + tz * tz)
+                        if (length <= 1e-6f || (nx * tx + ny * ty + nz * tz) / length < 0.35f) continue
+                    }
+                    matches.add(index)
+                    if (matches.size >= 12_000) break
+                }
+                activity.runOnUiThread {
+                    supportPaintBusy = false
+                    if (fingerprint != lastTransformFingerprint) {
+                        info.text = "Le modèle a changé pendant le pinceau ; recommence sur l'aperçu actualisé."
+                        return@runOnUiThread
+                    }
+                    matches.forEach { supportPaintStates[it] = state }
+                    preview.setPaintedSupportTriangles(supportPaintStates)
+                    val label = if (state == 1) "support forcé" else "support bloqué"
+                    info.text = "$label · rayon ${String.format(java.util.Locale.FRANCE, "%.1f", radius)} mm · ${matches.size} triangles modifiés · ${supportPaintStates.size} au total."
+                }
             }
         }
         info.text = if (state == 1) {
-            "Peinture active : touche les triangles où tu veux forcer des supports."
+            "Pinceau actif : touche les zones où tu veux forcer des supports."
         } else {
-            "Peinture active : touche les triangles où tu veux empêcher les supports."
+            "Pinceau actif : touche les zones où tu veux empêcher les supports."
         }
     }
 
