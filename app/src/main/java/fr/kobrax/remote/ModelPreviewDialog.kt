@@ -82,6 +82,8 @@ class ModelPreviewDialog(
     private lateinit var lockProportions: CheckBox
     private var modelReady = false
     private var lastEditedField = "percent"
+    private lateinit var measureStatus: TextView
+    private val measuredPoints = ArrayList<FloatArray>()
     // Les dimensions affichées sont celles de la géométrie effectivement exportée vers le slicer.
 
     fun show() {
@@ -157,6 +159,62 @@ class ModelPreviewDialog(
             buttonTintList = android.content.res.ColorStateList.valueOf(Color.CYAN)
             setOnCheckedChangeListener { _, checked -> preview.setAxesVisible(checked) }
         })
+        panel.addView(TextView(activity).apply {
+            text = "MESURE ENTRE DEUX POINTS"
+            textSize = 13f
+            setTextColor(Color.CYAN)
+            setPadding(0, 8, 0, 2)
+        })
+        val measureRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val measureButton = Button(activity).apply {
+            text = "Activer la mesure"
+            isAllCaps = false
+            setOnClickListener {
+                val enabled = !preview.isMeasureMode()
+                measuredPoints.clear()
+                preview.setMeasureMode(enabled) { point ->
+                    activity.runOnUiThread {
+                        if (measuredPoints.size >= 2) measuredPoints.clear()
+                        measuredPoints.add(point)
+                        if (measuredPoints.size == 1) {
+                            measureStatus.text = String.format(java.util.Locale.FRANCE,
+                                "Point 1 : X %.2f · Y %.2f · Z %.2f mm. Sélectionne le second point.",
+                                point[0], point[1], point[2])
+                        } else {
+                            val a = measuredPoints[0]
+                            val b = measuredPoints[1]
+                            val dx = b[0] - a[0]
+                            val dy = b[1] - a[1]
+                            val dz = b[2] - a[2]
+                            val distance = sqrt(dx * dx + dy * dy + dz * dz)
+                            measureStatus.text = String.format(java.util.Locale.FRANCE,
+                                "Distance : %.2f mm  (ΔX %.2f · ΔY %.2f · ΔZ %.2f mm)",
+                                distance, dx, dy, dz)
+                        }
+                    }
+                }
+                text = if (enabled) "Désactiver la mesure" else "Activer la mesure"
+                measureStatus.text = if (enabled)
+                    "Touchez deux points du modèle. Accrochage au sommet de maillage le plus proche."
+                else "Mesure désactivée."
+            }
+        }
+        measureRow.addView(measureButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        measureRow.addView(Button(activity).apply {
+            text = "Effacer"
+            isAllCaps = false
+            setOnClickListener { measuredPoints.clear(); measureStatus.text = "Mesure effacée." }
+        })
+        panel.addView(measureRow)
+        measureStatus = TextView(activity).apply {
+            text = "Active la mesure puis touche deux points du modèle."
+            textSize = 12f
+            setTextColor(Color.WHITE)
+        }
+        panel.addView(measureStatus)
 
         panel.addView(TextView(activity).apply {
             text = "REDIMENSIONNEMENT"
@@ -1040,6 +1098,15 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
     @Volatile private var zoom = 1f
     @Volatile private var transparent = false
     @Volatile private var axesVisible = true
+    @Volatile private var measurementMode = false
+    @Volatile private var measurementCallback: ((FloatArray) -> Unit)? = null
+    private val pickLock = Any()
+    private val pickMvp = FloatArray(16)
+    @Volatile private var pickWidth = 1
+    @Volatile private var pickHeight = 1
+    private var downX = 0f
+    private var downY = 0f
+    private var touchMoved = false
     private var axesBufferId = 0
     private var lastX = 0f
     private var lastY = 0f
@@ -1087,6 +1154,62 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         requestRender()
     }
 
+    fun isMeasureMode(): Boolean = measurementMode
+
+    fun setMeasureMode(enabled: Boolean, callback: (FloatArray) -> Unit) {
+        measurementMode = enabled
+        measurementCallback = if (enabled) callback else null
+    }
+
+    private fun pickNearestVertex(screenX: Float, screenY: Float): FloatArray? {
+        val current = mesh ?: return null
+        val matrix = FloatArray(16)
+        val width: Int
+        val height: Int
+        synchronized(pickLock) {
+            System.arraycopy(pickMvp, 0, matrix, 0, 16)
+            width = pickWidth
+            height = pickHeight
+        }
+        if (width <= 1 || height <= 1) return null
+        val b = current.bounds
+        val cx = (b[0] + b[3]) * 0.5f
+        val cy = (b[1] + b[4]) * 0.5f
+        val cz = (b[2] + b[5]) * 0.5f
+        val extent = max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])).coerceAtLeast(0.001f)
+        val normalize = 1.65f / extent
+        val point = FloatArray(4)
+        var bestDistance = Float.MAX_VALUE
+        var bestDepth = Float.MAX_VALUE
+        var best: FloatArray? = null
+        val coords = current.triangles
+        for (i in coords.indices step 3) {
+            point[0] = (coords[i] - cx) * normalize
+            point[1] = (coords[i + 1] - cy) * normalize
+            point[2] = (coords[i + 2] - cz) * normalize
+            point[3] = 1f
+            Matrix.multiplyMV(point, 0, matrix, 0, point, 0)
+            val w = point[3]
+            if (w <= 0.0001f) continue
+            val ndcX = point[0] / w
+            val ndcY = point[1] / w
+            val ndcZ = point[2] / w
+            if (ndcZ !in -1f..1f) continue
+            val px = (ndcX + 1f) * 0.5f * width
+            val py = (1f - ndcY) * 0.5f * height
+            val dx = px - screenX
+            val dy = py - screenY
+            val distance = dx * dx + dy * dy
+            if (distance < bestDistance || (distance <= bestDistance + 9f && ndcZ < bestDepth)) {
+                bestDistance = distance
+                bestDepth = ndcZ
+                best = floatArrayOf(coords[i], coords[i + 1], coords[i + 2])
+            }
+        }
+        val threshold = 36f * resources.displayMetrics.density
+        return best?.takeIf { bestDistance <= threshold * threshold }
+    }
+
     fun setModel(value: PreviewMesh) {
         mesh = value
         queueEvent {
@@ -1109,6 +1232,9 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
                 // Dès le début du geste sur l'aperçu, empêcher le ScrollView
                 // parent de récupérer les glissements verticaux destinés à la rotation.
                 parent?.requestDisallowInterceptTouchEvent(true)
+                downX = event.x
+                downY = event.y
+                touchMoved = false
                 lastX = event.x
                 lastY = event.y
                 return true
@@ -1119,13 +1245,21 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
                 lastY = event.y
             }
             MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1 && !scaleDetector.isInProgress) {
+                if (kotlin.math.abs(event.x - downX) > 8f || kotlin.math.abs(event.y - downY) > 8f) touchMoved = true
                 yaw += (event.x - lastX) * 0.009f
                 pitch = (pitch + (event.y - lastY) * 0.009f).coerceIn(-1.45f, 1.45f)
                 lastX = event.x
                 lastY = event.y
                 requestRender()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (measurementMode && !touchMoved) {
+                    pickNearestVertex(event.x, event.y)?.let { measurementCallback?.invoke(it) }
+                }
+                performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
                 performClick()
             }
@@ -1275,6 +1409,8 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
 
     override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
+        pickWidth = width
+        pickHeight = height
         aspect = width.toFloat() / height.coerceAtLeast(1)
         Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 100f)
     }
@@ -1291,6 +1427,9 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, 3.8f, 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(modelView, 0, viewMatrix, 0, modelMatrix, 0)
         Matrix.multiplyMM(mvp, 0, projection, 0, modelView, 0)
+        synchronized(pickLock) {
+            System.arraycopy(mvp, 0, pickMvp, 0, 16)
+        }
 
         GLES20.glUseProgram(program)
         GLES20.glUniform3f(colorHandle, 0.20f, 0.49f, 0.78f)
