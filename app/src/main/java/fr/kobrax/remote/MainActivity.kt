@@ -2612,7 +2612,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Annuler", null)
             .setPositiveButton("Enregistrer") { _, _ ->
                 val entity = input.text.toString().trim()
-                if (!entity.matches(Regex("^camera\\\\.[a-zA-Z0-9_]+$"))) {
+                if (!entity.matches(Regex("^camera\\.[a-zA-Z0-9_]+$"))) {
                     message("Entité invalide. Format attendu : camera.nom_entite")
                 } else {
                     prefs.edit().putString("camera_entity", entity).apply()
