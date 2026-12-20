@@ -61,8 +61,8 @@ app = FastAPI(title="Kobra X Slicer API", version="0.2.0")
 
 
 def authorize(value: Optional[str]):
-    if not TOKEN:
-        raise HTTPException(503, "Jeton API non configuré dans les options de l'add-on.")
+    if len(TOKEN) < 32:
+        raise HTTPException(503, "Jeton API absent ou trop court : configure au moins 32 caractères aléatoires dans les options de l'add-on.")
     if not isinstance(value, str) or not hmac.compare_digest(value, "Bearer " + TOKEN):
         raise HTTPException(401, "Jeton API invalide.")
 
