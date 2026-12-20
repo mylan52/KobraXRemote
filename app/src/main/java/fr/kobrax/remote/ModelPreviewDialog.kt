@@ -1078,12 +1078,17 @@ class ModelPreviewDialog(
         val parser = factory.newPullParser()
         parser.setInput(ByteArrayInputStream(xml), "UTF-8")
 
-        val vertices = ArrayList<Float>()
-        val triangles = ArrayList<Int>()
+        data class MeshObject(val id: String, val vertices: FloatArray, val indices: IntArray)
+        data class BuildItem(val id: String, val transform: FloatArray?)
+        val objects = ArrayList<MeshObject>()
+        val buildItems = ArrayList<BuildItem>()
         var inObject = false
-        var foundMesh = false
+        var inMesh = false
+        var inBuild = false
         var objectDepth = -1
-        var vertexCount = 0
+        var objectId = ""
+        var vertices = ArrayList<Float>()
+        var indices = ArrayList<Int>()
 
         fun attribute(name: String): String? {
             parser.getAttributeValue(null, name)?.let { return it }
@@ -1095,57 +1100,105 @@ class ModelPreviewDialog(
             return null
         }
 
+        fun parseTransform(value: String?): FloatArray? {
+            if (value.isNullOrBlank()) return null
+            val parts = value.trim().split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
+            if (parts.size != 12 || parts.any { !it.isFinite() }) return null
+            return parts.toFloatArray()
+        }
+
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> when (parser.name.substringAfter(':')) {
-                    "object" -> if (!foundMesh) {
+                    "object" -> if (!inObject) {
                         inObject = true
+                        inMesh = false
                         objectDepth = parser.depth
+                        objectId = attribute("id") ?: "object_${objects.size}"
+                        vertices = ArrayList()
+                        indices = ArrayList()
                     }
-                    "mesh" -> if (inObject) foundMesh = true
-                    "vertex" -> if (inObject && foundMesh && vertices.size / 3 < MAX_VERTICES) {
+                    "mesh" -> if (inObject) inMesh = true
+                    "vertex" -> if (inObject && inMesh) {
+                        if (vertices.size / 3 >= MAX_VERTICES) {
+                            throw IOException("Maillage 3MF supérieur à la limite de $MAX_VERTICES sommets.")
+                        }
                         val x = attribute("x")?.toFloatOrNull()
                         val y = attribute("y")?.toFloatOrNull()
                         val z = attribute("z")?.toFloatOrNull()
                         if (x != null && y != null && z != null &&
                             x.isFinite() && y.isFinite() && z.isFinite()) {
                             vertices.add(x); vertices.add(y); vertices.add(z)
-                            vertexCount++
                         }
                     }
-                    "triangle" -> if (inObject && foundMesh &&
-                        triangles.size / 3 < MAX_TRIANGLES) {
+                    "triangle" -> if (inObject && inMesh) {
+                        if (indices.size / 3 >= MAX_TRIANGLES) {
+                            throw IOException("Maillage 3MF supérieur à la limite de $MAX_TRIANGLES triangles.")
+                        }
                         val a = attribute("v1")?.toIntOrNull()
                         val b = attribute("v2")?.toIntOrNull()
                         val c = attribute("v3")?.toIntOrNull()
+                        val count = vertices.size / 3
                         if (a != null && b != null && c != null &&
-                            a in 0 until vertexCount && b in 0 until vertexCount &&
-                            c in 0 until vertexCount) {
-                            triangles.add(a); triangles.add(b); triangles.add(c)
+                            a in 0 until count && b in 0 until count && c in 0 until count) {
+                            indices.add(a); indices.add(b); indices.add(c)
                         }
                     }
+                    "build" -> inBuild = true
+                    "item" -> if (inBuild) {
+                        val id = attribute("objectid")
+                        if (!id.isNullOrBlank()) buildItems.add(BuildItem(id, parseTransform(attribute("transform"))))
+                    }
                 }
-                XmlPullParser.END_TAG -> if (parser.name.substringAfter(':') == "object" &&
-                    inObject && parser.depth == objectDepth) {
-                    inObject = false
-                    if (triangles.isNotEmpty()) break
+                XmlPullParser.END_TAG -> when (parser.name.substringAfter(':')) {
+                    "object" -> if (inObject && parser.depth == objectDepth) {
+                        if (vertices.isNotEmpty() && indices.isNotEmpty()) {
+                            objects.add(MeshObject(objectId, vertices.toFloatArray(), indices.toIntArray()))
+                        }
+                        inObject = false
+                        inMesh = false
+                    }
+                    "mesh" -> if (inObject) inMesh = false
+                    "build" -> inBuild = false
                 }
             }
             event = parser.next()
         }
 
-        if (vertices.isEmpty() || triangles.isEmpty()) {
-            throw IOException("Cette entrée 3MF ne contient pas de maillage direct.")
+        if (objects.isEmpty()) throw IOException("Cette entrée 3MF ne contient aucun maillage direct.")
+        val byId = objects.associateBy { it.id }
+        val selected = if (buildItems.isNotEmpty()) {
+            buildItems.mapNotNull { item -> byId[item.id]?.let { it to item.transform } }
+                .ifEmpty { objects.map { it to null } }
+        } else {
+            objects.map { it to null }
         }
-        val points = vertices.toFloatArray()
-        val coords = FloatArray(triangles.size * 3)
+        val totalTriangles = selected.sumOf { it.first.indices.size / 3 }
+        if (totalTriangles !in 1..MAX_TRIANGLES) {
+            throw IOException("Assemblage 3MF supérieur à la limite de $MAX_TRIANGLES triangles.")
+        }
+        val coords = FloatArray(totalTriangles * 9)
         var out = 0
-        for (index in triangles) {
-            val offset = index * 3
-            coords[out++] = points[offset]
-            coords[out++] = points[offset + 1]
-            coords[out++] = points[offset + 2]
+        for ((mesh, transform) in selected) {
+            for (index in mesh.indices) {
+                val offset = index * 3
+                val x = mesh.vertices[offset]
+                val y = mesh.vertices[offset + 1]
+                val z = mesh.vertices[offset + 2]
+                val tx = if (transform == null) x else
+                    transform[0] * x + transform[1] * y + transform[2] * z + transform[9]
+                val ty = if (transform == null) y else
+                    transform[3] * x + transform[4] * y + transform[5] * z + transform[10]
+                val tz = if (transform == null) z else
+                    transform[6] * x + transform[7] * y + transform[8] * z + transform[11]
+                if (!tx.isFinite() || !ty.isFinite() || !tz.isFinite()) {
+                    throw IOException("Transformation 3MF non finie ou invalide.")
+                }
+                coords[out++] = tx
+                coords[out++] = ty
+                coords[out++] = tz
+            }
         }
         return PreviewMesh.fromTriangles(coords)
     }
