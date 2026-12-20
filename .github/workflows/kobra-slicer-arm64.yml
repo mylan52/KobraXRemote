@@ -1,11 +1,6 @@
 name: Validate Kobra X Slicer ARM64 runtime and API end-to-end
 
 on:
-  push:
-    branches: [ "feature/pi-orcaslicer" ]
-    paths:
-      - "kobra_slicer/**"
-      - ".github/workflows/kobra-slicer-arm64.yml"
   pull_request:
     paths:
       - "kobra_slicer/**"
