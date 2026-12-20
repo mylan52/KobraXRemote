@@ -466,7 +466,7 @@ class ModelPreviewDialog(
             setPadding(0, 10, 0, 3)
         })
         panel.addView(TextView(activity).apply {
-            text = "Ajoute jusqu'à 12 perçages cylindriques depuis la face supérieure. Les soustractions sont exportées dans un projet 3MF OrcaSlicer ; vérifie le résultat dans le slicer. Les coordonnées X/Y sont celles du modèle préparé affiché."
+            text = "Ajoute jusqu'à 12 perçages cylindriques depuis la face supérieure. Les soustractions sont exportées dans un projet 3MF OrcaSlicer ; les trous ne sont pas encore découpés dans l'aperçu du téléphone. Vérifie le résultat dans le slicer. Les coordonnées X/Y sont celles du modèle préparé affiché."
             textSize = 11f
             setTextColor(Color.LTGRAY)
         })
@@ -1475,6 +1475,13 @@ class ModelPreviewDialog(
         val paints = supportPaints.filterKeys { it in 0 until mesh.triangleCount }
         if (paints.isEmpty() && holes.isEmpty()) throw IOException("Aucune modification 3D à exporter.")
         if (holes.size > 12) throw IOException("Le nombre de trous dépasse la limite de 12.")
+        if (holes.isNotEmpty()) {
+            val report = mesh.analyze()
+            if (report.boundaryEdges > 0 || report.nonManifoldEdges > 0 ||
+                report.degenerateTriangles > 0 || report.volume <= 1e-8) {
+                throw IOException("Les trous booléens exigent un maillage fermé et manifold. Répare d'abord le modèle puis réessaie.")
+            }
+        }
         val cutterMeshes = holes.map { hole ->
             createCylinderTriangles(hole.x, hole.y, hole.diameter * 0.5f,
                 mesh.bounds[5] - hole.depth, mesh.bounds[5] + max(0.5f, hole.diameter * 0.1f))
