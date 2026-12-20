@@ -1,0 +1,129 @@
+import asyncio
+import base64
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from starlette.requests import Request
+
+_TEST_DATA = tempfile.TemporaryDirectory(prefix="kobra-slicer-tests-")
+os.environ["KOBRA_DATA_DIR"] = _TEST_DATA.name
+
+import main
+
+
+def make_request(payload):
+    body = json.dumps(payload).encode("utf-8")
+    sent = False
+
+    async def receive():
+        nonlocal sent
+        if sent:
+            return {"type": "http.disconnect"}
+        sent = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "POST", "scheme": "http", "path": "/api/printer/certificate",
+        "raw_path": b"/api/printer/certificate", "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 1234), "server": ("127.0.0.1", 8098),
+    }
+    return Request(scope, receive)
+
+
+class CertificateImportTests(unittest.TestCase):
+    def test_printer_identity_fails_closed_without_http_request(self):
+        import urllib.request
+        with mock.patch.object(
+            urllib.request, "urlopen",
+            side_effect=AssertionError("Unencrypted printer HTTP must never be called")
+        ) as urlopen:
+            with self.assertRaises(main.HTTPException) as err:
+                main.identify_printer()
+        self.assertEqual(err.exception.status_code, 503)
+        self.assertIn("jeton LAN tournant", str(err.exception))
+        urlopen.assert_not_called()
+
+    def test_printer_status_fails_closed_without_contacting_printer(self):
+        with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), \
+             mock.patch.object(main.monitor, "connect_readonly",
+                               side_effect=AssertionError("Printer must not be contacted")) as connect:
+            with self.assertRaises(main.HTTPException) as err:
+                main.printer_status("Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        self.assertEqual(err.exception.status_code, 503)
+        self.assertIn("HTTP non chiffré", str(err.exception))
+        connect.assert_not_called()
+
+    def test_rejects_short_api_token(self):
+        with mock.patch.object(main, "TOKEN", "too-short"):
+            with self.assertRaises(main.HTTPException) as err:
+                main.authorize("Bearer too-short")
+        self.assertEqual(err.exception.status_code, 503)
+        self.assertIn("32 caractères", str(err.exception))
+
+    def test_requires_api_token(self):
+        request = make_request({})
+        with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+            with self.assertRaises(main.HTTPException) as err:
+                asyncio.run(main.install_printer_certificate(request, "Bearer wrong-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+        self.assertEqual(err.exception.status_code, 401)
+
+    def test_rejects_oversized_request(self):
+        request = make_request({"padding": "x" * (main.MAX_CERT_REQUEST_BYTES + 1)})
+        with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+            with self.assertRaises(main.HTTPException) as err:
+                asyncio.run(main.install_printer_certificate(request, "Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+        self.assertEqual(err.exception.status_code, 413)
+
+    def test_rejects_malformed_pem_without_writing_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            request = make_request({
+                "certificates": [base64.b64encode(b"not a certificate").decode()],
+                "keys": [base64.b64encode(b"not a private key").decode()],
+            })
+            with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), \
+                 mock.patch.object(main, "CONFIG", Path(temp)):
+                with self.assertRaises(main.HTTPException) as err:
+                    asyncio.run(main.install_printer_certificate(request, "Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+            self.assertEqual(err.exception.status_code, 400)
+            self.assertEqual(list(Path(temp).iterdir()), [])
+
+    def test_installs_matching_anycubic_certificate_and_key(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cert_path, key_path = root / "client.pem", root / "client-key.pem"
+            subprocess.run([
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(key_path), "-out", str(cert_path), "-days", "1",
+                "-subj", "/CN=AnycubicSlicer",
+            ], check=True, capture_output=True)
+            cert = cert_path.read_text()
+            key = key_path.read_text()
+            payload = {
+                "certificates": [base64.b64encode(cert.encode()).decode()],
+                "keys": [base64.b64encode(key.encode()).decode()],
+            }
+            request = make_request(payload)
+            with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), \
+                 mock.patch.object(main, "CONFIG", root / "config"):
+                result = asyncio.run(main.install_printer_certificate(request, "Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+            self.assertTrue(result["ok"])
+            installed_cert = root / "config" / "anycubic_slicer.pem"
+            installed_key = root / "config" / "anycubic_slicer_key.pem"
+            self.assertTrue(installed_cert.is_file())
+            self.assertTrue(installed_key.is_file())
+            context = main.ssl.SSLContext(main.ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.verify_mode = main.ssl.CERT_NONE
+            context.load_cert_chain(str(installed_cert), str(installed_key))
+            self.assertEqual(os.stat(installed_key).st_mode & 0o777, 0o600)
+
+
+if __name__ == "__main__":
+    unittest.main()

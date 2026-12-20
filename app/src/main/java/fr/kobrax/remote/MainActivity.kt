@@ -2,8 +2,14 @@
 package fr.kobrax.remote
 
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.Manifest
+import android.content.pm.PackageManager
 import android.app.Dialog
 import android.os.Bundle
+import android.os.Build
 import android.content.Intent
 import android.graphics.Color
 import android.view.Gravity
@@ -33,15 +39,43 @@ class MainActivity : Activity() {
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    // Le tranchage peut durer plusieurs minutes sur le Raspberry Pi.
+    private val slicerHttp = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.MINUTES)
+        .readTimeout(35, TimeUnit.MINUTES)
+        .callTimeout(40, TimeUnit.MINUTES)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    private val localAiHttp = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .callTimeout(150, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
+    private lateinit var filamentSensorEntityInput: EditText
     private lateinit var progress: ProgressBar
     private lateinit var hostInput: EditText
     private lateinit var tokenInput: EditText
     private lateinit var feedback: TextView
+    private lateinit var printerLanText: TextView
+    private var pendingGcodeFile: File? = null
+    private var pendingTimelapseFile: File? = null
+    @Volatile private var timelapseRunning = false
+    private var darkTheme = true
+    private var monitorActive = false
+    private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
     private var host = "http://100.119.86.121:8123"
 
@@ -70,23 +104,31 @@ class MainActivity : Activity() {
         )
 
         host = prefs.getString("host", host) ?: host
+        if (host == "http://100.119.86.121:80") {
+            host = "http://100.119.86.121:8123"
+            prefs.edit().putString("host", host).apply()
+        }
+        darkTheme = prefs.getBoolean("dark_theme", true)
+        monitorActive = prefs.getBoolean("monitor_enabled", false)
+        createNotificationChannel()
 
         buildUi()
+        if (monitorActive) startMonitorService()
         refresh()
     }
 
     private fun buildUi() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(15, 18, 24))
-            setPadding(18, 18, 18, 24)
+            setBackgroundColor(if (darkTheme) Color.rgb(15, 18, 24) else Color.rgb(245, 247, 250))
+            setPadding(if (tabletMode) 32 else 18, if (tabletMode) 28 else 18, if (tabletMode) 32 else 18, if (tabletMode) 36 else 24)
         }
 
         val scroll = ScrollView(this)
         scroll.addView(root)
         setContentView(scroll)
 
-        root.addView(label("KOBRA X REMOTE", 25f, Color.WHITE, true))
+        root.addView(label("KOBRA X REMOTE", if (tabletMode) 30f else 25f, Color.WHITE, true))
         root.addView(
             label(
                 "Contrôle local via Home Assistant + Tailscale",
@@ -95,6 +137,11 @@ class MainActivity : Activity() {
             )
         )
         root.addView(gap(14))
+        root.addView(action(if (darkTheme) "☀ Passer au thème clair" else "🌙 Passer au thème sombre", false) {
+            darkTheme = !darkTheme
+            prefs.edit().putBoolean("dark_theme", darkTheme).apply()
+            buildUi()
+        })
 
         hostInput = edit(host, "Adresse Home Assistant")
         root.addView(hostInput)
@@ -116,6 +163,7 @@ class MainActivity : Activity() {
                 refresh()
             }, weight())
         }
+        root.addView(action("Gérer plusieurs imprimantes / profils", false) { showPrinterProfiles() })
 
         feedback = label("Prêt", 13f, Color.LTGRAY)
         root.addView(feedback)
@@ -125,6 +173,29 @@ class MainActivity : Activity() {
 
         statusText = label("Connexion en attente…", 15f, Color.WHITE)
         root.addView(statusText)
+        root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
+        filamentSensorEntityInput = EditText(this).apply {
+            hint = "binary_sensor.capteur_filament"
+            setSingleLine(true)
+            setText(prefs.getString("filament_sensor_entity", ""))
+        }
+        root.addView(filamentSensorEntityInput)
+        root.addView(action("Enregistrer le capteur filament", false) {
+            val entity = filamentSensorEntityInput.text.toString().trim()
+            if (entity.isNotEmpty() && !entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
+                message("Identifiant invalide. Exemple : binary_sensor.capteur_filament")
+            } else {
+                prefs.edit().putString("filament_sensor_entity", entity).remove("monitor_filament_state").apply()
+                message(if (entity.isBlank()) "Détection de fin de filament désactivée." else "Capteur enregistré : état ON = filament épuisé.")
+                refresh()
+            }
+        })
+        root.addView(action(
+            if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
+            false
+        ) { toggleMonitoring() })
+
+        root.addView(label("La surveillance utilise un service Android au premier plan et continue en arrière-plan. Android 15 limite ce type de service à 6 h par période de 24 h ; si le système l’arrête, rouvre l'application pour réactiver la surveillance.", 11f, Color.LTGRAY))
 
         progress = ProgressBar(
             this,
@@ -136,6 +207,23 @@ class MainActivity : Activity() {
         }
 
         root.addView(progress)
+        root.addView(gap(12))
+
+        root.addView(label("SURVEILLANCE LAN DIRECTE — LECTURE SEULE", 15f, Color.CYAN, true))
+        printerLanText = label(
+            "Statut LAN direct désactivé par sécurité : le bootstrap Anycubic transmet actuellement un jeton en HTTP non chiffré. Aucun contact avec l'imprimante.",
+            14f,
+            Color.WHITE
+        )
+        root.addView(printerLanText)
+        root.addView(action("Pourquoi le statut LAN direct est désactivé ?", false) {
+            message("Le bootstrap Anycubic /info → /ctrl utilise HTTP non chiffré. Le certificat MQTT ne protège pas cet échange. Aucun appel n'est envoyé à l'imprimante.")
+        })
+        root.addView(label(
+            "Le certificat client seul ne sécurise pas le bootstrap HTTP. Le statut restera bloqué tant qu'un échange initial chiffré et authentifié n'aura pas été vérifié.",
+            12f,
+            Color.LTGRAY
+        ))
         root.addView(gap(14))
 
         root.addView(label("COMMANDES", 15f, Color.CYAN, true))
@@ -159,6 +247,10 @@ class MainActivity : Activity() {
                 cameraSnapshot()
             }, weight())
 
+            addView(action("Instantané", false) {
+                cameraSnapshotImage()
+            }, weight())
+
             addView(action("Lumière caméra", false) {
                 toggleLight(
                     "light.salle_a_manger_anycubic_kobra_x_camera_light"
@@ -172,25 +264,59 @@ class MainActivity : Activity() {
             }, weight())
         }
 
+        root.addView(action("Configurer l'entité caméra", false) { configureCameraEntity() })
+        root.addView(action("Analyser la caméra avec l'IA locale", false) {
+            analyzeCameraWithLocalAi()
+        })
+        root.addView(label("Analyse visuelle ponctuelle par un modèle Ollama compatible vision. Le cliché est transmis uniquement au serveur local configuré ; aucune action automatique sur l'imprimante.", 11f, Color.LTGRAY))
+        root.addView(action("Créer un timelapse GIF (2 minutes)", false) {
+            createCameraTimelapse()
+        })
+        root.addView(label("Capture un cliché toutes les 10 secondes pendant 2 minutes, puis génère un GIF local à enregistrer où tu veux.", 11f, Color.LTGRAY))
         root.addView(gap(12))
         root.addView(label("IMPRESSION", 15f, Color.CYAN, true))
 
         root.addView(
             action(
-                "Choisir un fichier G-code et envoyer / démarrer",
-                true
+                "Envoi direct d’un G-code — indisponible",
+                false
             ) {
-                chooseFile()
+                message("L’envoi direct à la Kobra X n’est pas encore activé. Aucun transfert ni démarrage n’a été effectué.")
             }
         )
 
         root.addView(
             label(
-                "Envoi via l’API OctoPrint de l’intégration Anycubic. Fichier déjà tranché pour la Kobra X.",
+                "L’envoi direct à l’imprimante n’est pas disponible. Le G-code est généré sur le Raspberry Pi et enregistré sur le téléphone.",
                 12f,
                 Color.LTGRAY
             )
         )
+
+        root.addView(gap(8))
+        root.addView(action("✂ Trancher un STL / 3MF sur le Raspberry Pi", true) {
+            showSlicerSettings()
+        })
+        root.addView(label("Le modèle est tranché sur le Pi 5 avec OrcaSlicer. Le G-code peut ensuite être enregistré sur le téléphone.", 12f, Color.LTGRAY))
+        root.addView(action("Historique des tranchages", false) {
+            showSliceHistory()
+        })
+        root.addView(action("Analyser un fichier G-code", false) {
+            pickGcodeForAnalysis()
+        })
+        root.addView(action("Visualiser un G-code couche par couche", false) {
+            pickGcodeForPreview()
+        })
+        root.addView(action("Bibliothèque locale STL / 3MF / G-code", false) {
+            showLocalLibrary()
+        })
+        root.addView(action("Historique des modèles consultés", false) {
+            showModelHistory()
+        })
+        root.addView(action("Configurer l'assistant IA local", false) {
+            showLocalAiSettings()
+        })
+        root.addView(label("Analyse locale : durée estimée, couches, mouvements, filament, changements et contrôles syntaxiques simples. Aucun transfert vers l’imprimante.", 12f, Color.LTGRAY))
 
         root.addView(gap(12))
         root.addView(
@@ -284,15 +410,118 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun toggleMonitoring() {
+        if (monitorActive) {
+            monitorActive = false
+            prefs.edit().putBoolean("monitor_enabled", false).apply()
+            stopService(Intent(this, PrinterMonitorService::class.java))
+            KobraStatusWidget.updateWidgets(this, "Surveillance désactivée", 0)
+            message("Alertes automatiques désactivées.")
+            buildUi()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            return
+        }
+        enableMonitoring()
+    }
+
+    private fun enableMonitoring() {
+        monitorActive = true
+        prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).remove("monitor_last_state").apply()
+        createNotificationChannel()
+        KobraStatusWidget.updateWidgets(this, "Surveillance active · connexion en attente", 0)
+        startMonitorService()
+        buildUi()
+        refresh()
+        message("Surveillance en arrière-plan activée. Vérification Home Assistant chaque minute.")
+    }
+
+    private fun startMonitorService() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val intent = Intent(this, PrinterMonitorService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) enableMonitoring()
+            else message("Permission de notification refusée : les alertes restent désactivées.")
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val wasMonitoring = monitorActive
+        monitorActive = prefs.getBoolean("monitor_enabled", monitorActive)
+        if (wasMonitoring != monitorActive) buildUi()
+        if (monitorActive) {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            } else startMonitorService()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+    }
+
+    private fun handleFilamentState(state: String) {
+        if (!monitorActive || state == "—" || state == "Indisponible") return
+        val previous = prefs.getString("monitor_filament_state", null)?.lowercase().orEmpty()
+        val current = state.trim().lowercase()
+        val detected = current in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
+        val wasDetected = previous in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
+        if (detected && !wasDetected) sendStatusNotification("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
+        prefs.edit().putString("monitor_filament_state", current.take(80)).apply()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel("kobra_status", "Kobra X – alertes", NotificationManager.IMPORTANCE_DEFAULT)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun sendStatusNotification(title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val notification = Notification.Builder(this, "kobra_status")
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(7001, notification)
+    }
+
+    private fun handlePrinterState(state: String) {
+        if (!monitorActive) return
+        val previous = prefs.getString("monitor_last_state", null)?.lowercase().orEmpty()
+        val current = state.lowercase()
+        val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
+        val isFinished = current.contains("idle") || current.contains("finished") || current.contains("complete") || current.contains("terminé") || current.contains("ready")
+        if (wasPrinting && isFinished) sendStatusNotification("Impression terminée", "La Kobra X est revenue à l’état : $state.")
+        val isAnomaly = current.contains("error") || current.contains("failed") || current.contains("fault") || current.contains("anomal")
+        if (isAnomaly && previous != current) {
+            sendStatusNotification("Anomalie imprimante", "État signalé par Home Assistant : $state.")
+        }
+        prefs.edit().putString("monitor_last_state", state.take(120)).apply()
+    }
+
     private fun saveConfig() {
         host = hostInput.text.toString().trim().trimEnd('/')
 
         val token = tokenInput.text.toString().trim()
 
-        if (!host.startsWith("http://") &&
-            !host.startsWith("https://")
-        ) {
-            message("Adresse invalide : indique http:// ou https://")
+        if (!isAllowedHomeAssistantUrl(host)) {
+            message("Adresse Home Assistant refusée : HTTPS pour un domaine public, HTTP uniquement sur le réseau privé/Tailscale, sans chemin ni identifiants.")
             return
         }
 
@@ -318,12 +547,8 @@ class MainActivity : Activity() {
         contentType: String? = null
     ): Request {
         val token = prefs.getString("token", "") ?: ""
-
-        if (token.isBlank()) {
-            throw IOException("Jeton Home Assistant manquant. Enregistre la configuration.")
-        }
-        if (host.isBlank()) {
-            throw IOException("Adresse Home Assistant manquante.")
+        if (!isAllowedHomeAssistantUrl(host)) {
+            throw IOException("Adresse Home Assistant invalide ou non autorisée.")
         }
 
         val builder = Request.Builder()
@@ -362,6 +587,16 @@ class MainActivity : Activity() {
 
                     result[name] = JSONObject(raw).optString("state", "—")
                 }
+                val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
+                if (filamentEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
+                    try {
+                        val sensorResponse = http.newCall(request("/api/states/$filamentEntity")).execute()
+                        val sensorRaw = sensorResponse.body?.string().orEmpty()
+                        result["Filament"] = if (sensorResponse.isSuccessful) JSONObject(sensorRaw).optString("state", "—") else "Indisponible"
+                    } catch (_: Exception) {
+                        result["Filament"] = "Indisponible"
+                    }
+                }
 
                 runOnUiThread {
                     val percentage =
@@ -372,13 +607,120 @@ class MainActivity : Activity() {
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
                     }
+                    handlePrinterState(result["État"] ?: "—")
+                    handleFilamentState(result["Filament"] ?: "—")
+                    prefs.edit().putBoolean("monitor_last_connected", true).apply()
+                    KobraStatusWidget.updateWidgets(
+                        this@MainActivity,
+                        "État : " + (result["État"] ?: "—") + " · " + percentage + " %",
+                        percentage
+                    )
 
                     message("Données mises à jour.")
                 }
 
             } catch (e: Exception) {
                 runOnUiThread {
+                    val wasConnected = prefs.getBoolean("monitor_last_connected", false)
+                    if (monitorActive && wasConnected) {
+                        sendStatusNotification("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
+                    }
+                    prefs.edit().putBoolean("monitor_last_connected", false).apply()
+                    KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
                     message("Connexion impossible : ${e.message}")
+                }
+            }
+        }
+    }
+
+    /**
+     * Interroge uniquement l'API de télémétrie LAN du slicer.
+     * Aucun endpoint de commande ou d'impression n'est appelé ici.
+     */
+    private fun refreshPrinterStatus() {
+        if (!::printerLanText.isInitialized) return
+
+        val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
+        val apiToken = prefs.getString("slicer_token", "") ?: ""
+        if (base.isBlank() || apiToken.isBlank()) {
+            printerLanText.text = "Configure d'abord l'adresse et le jeton API dans « Trancher un STL / 3MF »."
+            return
+        }
+        if (!isAllowedSlicerUrl(base)) {
+            printerLanText.text = "URL refusée : réseau privé ou Tailscale requis sur le port 8098."
+            return
+        }
+
+        printerLanText.text = "Interrogation du statut LAN… (lecture seule)"
+        thread {
+            try {
+                val monitorRequest = Request.Builder()
+                    .url("$base/api/printer/status")
+                    .header("Authorization", "Bearer $apiToken")
+                    .header("Accept", "application/json")
+                    .get()
+                    .build()
+
+                val response = slicerHttp.newCall(monitorRequest).execute()
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val detail = try {
+                        JSONObject(raw).optString("detail", "Réponse API invalide.")
+                    } catch (_: Exception) {
+                        "Réponse API invalide."
+                    }
+                    throw IOException("API ${response.code} : $detail")
+                }
+
+                val data = JSONObject(raw)
+                val connected = data.optBoolean("connected", false)
+                val progressValue = data.opt("progress")?.toString()?.takeIf {
+                    it != "null" && it.isNotBlank()
+                } ?: "—"
+                val nozzle = data.opt("nozzle_temp")?.toString()?.takeIf { it != "null" } ?: "—"
+                val nozzleTarget = data.opt("nozzle_target")?.toString()?.takeIf { it != "null" } ?: "—"
+                val bed = data.opt("bed_temp")?.toString()?.takeIf { it != "null" } ?: "—"
+                val bedTarget = data.opt("bed_target")?.toString()?.takeIf { it != "null" } ?: "—"
+                val firmware = data.optString("firmware", "—").ifBlank { "—" }
+                val state = data.optString("state", "inconnu")
+                val filename = data.optString("filename", "—").ifBlank { "—" }
+
+                val summary = buildString {
+                    append(if (connected) "LAN : connecté" else "LAN : non connecté")
+                    append("\nModèle : ")
+                    append(data.optString("model", "Anycubic Kobra X"))
+                    append("\nFirmware : ")
+                    append(firmware)
+                    append("\nÉtat : ")
+                    append(state)
+                    append("\nProgression : ")
+                    append(progressValue)
+                    append("\nBuse : ")
+                    append(nozzle)
+                    append(" / ")
+                    append(nozzleTarget)
+                    append(" °C")
+                    append("\nPlateau : ")
+                    append(bed)
+                    append(" / ")
+                    append(bedTarget)
+                    append(" °C")
+                    append("\nFichier : ")
+                    append(filename)
+                    data.optString("error").takeIf { it.isNotBlank() && it != "null" }?.let {
+                        append("\nInformation : ")
+                        append(it)
+                    }
+                }
+
+                runOnUiThread {
+                    printerLanText.text = summary
+                    message(if (connected) "Statut LAN Kobra X actualisé." else "Statut reçu, connexion LAN non confirmée.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    printerLanText.text = "Statut LAN indisponible : ${e.message}\nSi l'imprimante est éteinte, ce résultat est normal. Aucun ordre n'a été envoyé."
+                    message("Lecture LAN impossible.")
                 }
             }
         }
@@ -491,24 +833,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun chooseFile() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            type = "*/*"
-            addCategory(Intent.CATEGORY_OPENABLE)
-        }
-
-        startActivityForResult(intent, 41)
-    }
-
-    private fun selectedFileName(uri: android.net.Uri): String {
-        return contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val index = cursor.getColumnIndex(
-                android.provider.OpenableColumns.DISPLAY_NAME
-            )
-            if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
-        } ?: "print.gcode"
-    }
-
     @Deprecated("Deprecated in Android SDK but supported for this simple document picker")
     override fun onActivityResult(
         requestCode: Int,
@@ -517,115 +841,1830 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (requestCode == 41 &&
-            resultCode == Activity.RESULT_OK
-        ) {
+        if (requestCode == 42 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { uri ->
-                val name = selectedFileName(uri)
-                if (!name.lowercase().endsWith(".gcode") &&
-                    !name.lowercase().endsWith(".gco")
-                ) {
-                    message("Format non pris en charge : sélectionne un fichier G-code (.gcode ou .gco), pas un projet 3MF.")
-                    return
-                }
+                ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+            }
+            return
+        }
 
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Envoyer et démarrer ?")
-                    .setMessage(
-                        "Fichier : $name\nVérifie qu'il est tranché pour la Kobra X, que le plateau est libre et que l'imprimante est prête."
-                    )
-                    .setNegativeButton("Annuler", null)
-                    .setPositiveButton("Envoyer / démarrer") { _, _ ->
-                        upload(uri)
-                    }
-                    .show()
+        if (requestCode == 47 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { compareInfillConfigs(it) }
+            return
+        }
+
+        if (requestCode == 44 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { analyzeGcode(it) }
+            return
+        }
+
+        if (requestCode == 46 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { previewGcode(it) }
+            return
+        }
+
+        if (requestCode == 45 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { importIntoLibrary(it) }
+            return
+        }
+
+        if (requestCode == 48) {
+            val destination = data?.data
+            val source = pendingTimelapseFile
+            pendingTimelapseFile = null
+            if (resultCode == Activity.RESULT_OK && destination != null && source != null) {
+                try {
+                    contentResolver.openOutputStream(destination)?.use { output ->
+                        source.inputStream().use { input -> input.copyTo(output) }
+                    } ?: throw IOException("Impossible d'ouvrir le fichier GIF de destination.")
+                    message("Timelapse GIF enregistré.")
+                } catch (e: Exception) {
+                    message("Enregistrement du timelapse impossible : ${e.message}")
+                } finally {
+                    source.delete()
+                }
+            } else {
+                source?.delete()
+            }
+            return
+        }
+
+        if (requestCode == 43 && resultCode == Activity.RESULT_OK) {
+            val destination = data?.data
+            val source = pendingGcodeFile
+            pendingGcodeFile = null
+            if (destination != null && source != null) {
+                try {
+                    contentResolver.openOutputStream(destination)?.use { output ->
+                        source.inputStream().use { input -> input.copyTo(output) }
+                    } ?: throw IOException("Impossible d'ouvrir le fichier de destination.")
+                    message("G-code enregistré dans l'emplacement choisi.")
+                } catch (e: Exception) {
+                    message("Enregistrement impossible : ${e.message}")
+                }
             }
         }
     }
 
-    private fun upload(uri: android.net.Uri) {
-        message("Préparation du fichier…")
+    private fun showPrinterProfiles() {
+        val profiles = try {
+            org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]")
+        } catch (_: Exception) { org.json.JSONArray() }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 12, 24, 8)
+        }
+        val names = mutableListOf<String>()
+        for (i in 0 until profiles.length()) {
+            profiles.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let { names.add(it) }
+        }
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                if (names.isEmpty()) listOf("Aucun profil enregistré") else names)
+        }
+        panel.addView(label("Profil enregistré (Home Assistant + slicer + jetons chiffrés)", 13f, Color.DKGRAY, true))
+        panel.addView(spinner)
+        panel.addView(label("Chaque profil conserve séparément l'adresse HA, le jeton HA, l'adresse du Pi et son jeton API. Les secrets restent dans les préférences chiffrées Android.", 11f, Color.DKGRAY))
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Gestion des imprimantes")
+            .setView(panel)
+            .setNegativeButton("Fermer", null)
+            .create()
+        panel.addView(action("Enregistrer la configuration actuelle", true) {
+            val nameInput = EditText(this).apply {
+                hint = "Nom, ex. Kobra X atelier"
+                setSingleLine(true)
+            }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Nouveau profil d'imprimante")
+                .setView(nameInput)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Enregistrer") { _, _ ->
+                    val name = nameInput.text.toString().trim().take(40)
+                    val currentHost = hostInput.text.toString().trim().trimEnd('/')
+                    val currentHaToken = tokenInput.text.toString().trim()
+                    val currentSlicerUrl = (prefs.getString("slicer_url", "") ?: "").trim()
+                    val currentSlicerToken = prefs.getString("slicer_token", "") ?: ""
+                    if (name.isBlank() || !isAllowedHomeAssistantUrl(currentHost) ||
+                        !isAllowedSlicerUrl(currentSlicerUrl) || currentHaToken.isBlank() || currentSlicerToken.length < 32) {
+                        message("Enregistre d'abord une configuration HA et un slicer valides. Le jeton du slicer doit contenir au moins 32 caractères.")
+                        return@setPositiveButton
+                    }
+                    val updated = org.json.JSONArray()
+                    for (i in 0 until profiles.length()) {
+                        val existing = profiles.optJSONObject(i) ?: continue
+                        if (!existing.optString("name").equals(name, true)) updated.put(existing)
+                    }
+                    if (updated.length() >= 12) {
+                        message("Limite de 12 profils atteinte. Supprime un profil avant d'en ajouter un autre.")
+                        return@setPositiveButton
+                    }
+                    updated.put(JSONObject()
+                        .put("name", name)
+                        .put("ha_host", currentHost)
+                        .put("ha_token", currentHaToken)
+                        .put("slicer_url", currentSlicerUrl)
+                        .put("slicer_token", currentSlicerToken))
+                    host = currentHost
+                    prefs.edit().putString("host", currentHost).putString("token", currentHaToken)
+                        .putString("slicer_url", currentSlicerUrl).putString("slicer_token", currentSlicerToken)
+                        .putString("printer_profiles", updated.toString())
+                        .putString("active_printer_profile", name).apply()
+                    message("Profil « $name » enregistré dans le stockage chiffré.")
+                    dialog.dismiss()
+                    buildUi()
+                    refresh()
+                }.show()
+        })
+        panel.addView(action("Activer le profil sélectionné", false) {
+            val name = spinner.selectedItem?.toString()
+            val selected = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
+                .firstOrNull { it.optString("name") == name }
+            if (selected == null) {
+                message("Sélectionne un profil enregistré.")
+                return@action
+            }
+            val selectedHost = selected.optString("ha_host")
+            val selectedHaToken = selected.optString("ha_token")
+            val selectedSlicerUrl = selected.optString("slicer_url")
+            val selectedSlicerToken = selected.optString("slicer_token")
+            if (!isAllowedHomeAssistantUrl(selectedHost) || !isAllowedSlicerUrl(selectedSlicerUrl) ||
+                selectedHaToken.isBlank() || selectedSlicerToken.isBlank()) {
+                message("Ce profil est incomplet ou contient une adresse non autorisée.")
+                return@action
+            }
+            host = selectedHost
+            prefs.edit().putString("host", selectedHost).putString("token", selectedHaToken)
+                .putString("slicer_url", selectedSlicerUrl).putString("slicer_token", selectedSlicerToken)
+                .putString("active_printer_profile", name).apply()
+            if (::hostInput.isInitialized) hostInput.setText(selectedHost)
+            if (::tokenInput.isInitialized) tokenInput.setText(selectedHaToken)
+            dialog.dismiss()
+            buildUi()
+            refresh()
+            message("Profil « $name » activé.")
+        })
+        panel.addView(action("Supprimer le profil sélectionné", false) {
+            val name = spinner.selectedItem?.toString()
+            val updated = org.json.JSONArray()
+            for (i in 0 until profiles.length()) {
+                val existing = profiles.optJSONObject(i) ?: continue
+                if (existing.optString("name") != name) updated.put(existing)
+            }
+            if (updated.length() == profiles.length()) {
+                message("Sélectionne un profil à supprimer.")
+            } else {
+                val edit = prefs.edit().putString("printer_profiles", updated.toString())
+                if (prefs.getString("active_printer_profile", "") == name) edit.remove("active_printer_profile")
+                edit.apply()
+                message("Profil « $name » supprimé. La configuration actuellement active n'est pas modifiée.")
+                dialog.dismiss()
+            }
+        })
+        dialog.show()
+    }
 
+    private fun showSlicerSettings() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 12, 32, 8) }
+        val url = EditText(this).apply {
+            hint = "URL du slicer sur le Pi"; setSingleLine(true)
+            setText(prefs.getString("slicer_url", "http://100.119.86.121:8098"))
+        }
+        val token = EditText(this).apply {
+            hint = "Jeton API du slicer"; inputType = textPasswordType()
+            setText(prefs.getString("slicer_token", ""))
+        }
+        panel.addView(label("Adresse du service Raspberry Pi", 13f, Color.DKGRAY, true))
+        panel.addView(url)
+        panel.addView(label("Jeton API (configuré dans l’add-on)", 13f, Color.DKGRAY, true))
+        panel.addView(token)
+        panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
+        val process = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf(
+                    "0.08mm Standard",
+                    "0.12mm High Quality",
+                    "0.12mm Standard",
+                    "0.16mm High Quality",
+                    "0.16mm Standard",
+                    "0.20mm High Quality",
+                    "0.20mm Standard",
+                    "0.24mm Standard",
+                    "0.28mm Standard"
+                ))
+        }
+        panel.addView(process)
+        panel.addView(label("Filament", 13f, Color.DKGRAY, true))
+        val filament = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf(
+                    "Anycubic PLA",
+                    "Anycubic PLA+",
+                    "Anycubic PLA Matte",
+                    "Anycubic PLA Silk",
+                    "Anycubic PLA High Speed",
+                    "Anycubic PETG",
+                    "Anycubic TPU 95A",
+                    "Anycubic ABS",
+                    "Anycubic ASA"
+                ))
+        }
+        panel.addView(filament)
+        panel.addView(label("Température de buse (°C)", 13f, Color.DKGRAY, true))
+        val nozzleTemperatureOptions = listOf("Profil par défaut") + (180..260 step 5).map { it.toString() }
+        val nozzleTemperature = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, nozzleTemperatureOptions)
+            setSelection(nozzleTemperatureOptions.indexOf(prefs.getString("slicer_nozzle_temperature", "Profil par défaut")).coerceAtLeast(0))
+        }
+        panel.addView(nozzleTemperature)
+        panel.addView(label("Température du plateau (°C)", 13f, Color.DKGRAY, true))
+        val bedTemperatureOptions = listOf("Profil par défaut") + (0..110 step 5).map { it.toString() }
+        val bedTemperature = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, bedTemperatureOptions)
+            setSelection(bedTemperatureOptions.indexOf(prefs.getString("slicer_bed_temperature", "Profil par défaut")).coerceAtLeast(0))
+        }
+        panel.addView(bedTemperature)
+        panel.addView(label("Les valeurs remplacent temporairement celles du filament pour ce tranchage uniquement.", 11f, Color.DKGRAY))
+        panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
+        val infill = SeekBar(this).apply { max = 100; progress = prefs.getInt("slicer_infill", 15) }
+        panel.addView(infill)
+        panel.addView(label("Hauteur de couche (mm)", 13f, Color.DKGRAY, true))
+        val layerHeights = listOf("Profil par défaut", "0.08", "0.12", "0.16", "0.20", "0.24", "0.28", "0.32")
+        val layerHeight = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, layerHeights)
+            setSelection(layerHeights.indexOf(prefs.getString("slicer_layer_height", "Profil par défaut")).coerceAtLeast(0))
+        }
+        panel.addView(layerHeight)
+        panel.addView(label("Motif de remplissage", 13f, Color.DKGRAY, true))
+        val infillPatterns = listOf("rectilinear", "grid", "triangles", "stars", "cubic", "gyroid", "honeycomb", "3dhoneycomb", "adaptivecubic", "lightning")
+        val infillPattern = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, infillPatterns)
+            setSelection(infillPatterns.indexOf(prefs.getString("slicer_infill_pattern", "gyroid")).coerceAtLeast(0))
+        }
+        panel.addView(infillPattern)
+        val wallLoops = SeekBar(this).apply { max = 9; progress = (prefs.getInt("slicer_wall_loops", 2) - 1).coerceIn(0, 9) }
+        val wallLabel = label("Parois : " + (wallLoops.progress + 1), 12f, Color.DKGRAY)
+        wallLoops.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { wallLabel.text = "Parois : " + (value + 1) }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(label("Nombre de parois", 13f, Color.DKGRAY, true)); panel.addView(wallLabel); panel.addView(wallLoops)
+        val topLayers = SeekBar(this).apply { max = 20; progress = prefs.getInt("slicer_top_layers", 5).coerceIn(0, 20) }
+        val topLabel = label("Couches supérieures : " + topLayers.progress, 12f, Color.DKGRAY)
+        topLayers.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { topLabel.text = "Couches supérieures : " + value }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(label("Dessus", 13f, Color.DKGRAY, true)); panel.addView(topLabel); panel.addView(topLayers)
+        val bottomLayers = SeekBar(this).apply { max = 20; progress = prefs.getInt("slicer_bottom_layers", 4).coerceIn(0, 20) }
+        val bottomLabel = label("Couches inférieures : " + bottomLayers.progress, 12f, Color.DKGRAY)
+        bottomLayers.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { bottomLabel.text = "Couches inférieures : " + value }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(label("Dessous", 13f, Color.DKGRAY, true)); panel.addView(bottomLabel); panel.addView(bottomLayers)
+        panel.addView(label("Supports", 13f, Color.DKGRAY, true))
+        val supportsEnabled = CheckBox(this).apply {
+            text = "Générer automatiquement des supports"
+            isChecked = prefs.getBoolean("slicer_supports", false)
+            setTextColor(Color.DKGRAY)
+        }
+        panel.addView(supportsEnabled)
+        val supportTypes = listOf("normal(auto)", "tree(auto)")
+        val supportType = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, supportTypes)
+            setSelection(supportTypes.indexOf(prefs.getString("slicer_support_type", "normal(auto)")).coerceAtLeast(0))
+        }
+        panel.addView(label("Type de support", 12f, Color.DKGRAY))
+        panel.addView(supportType)
+        val supportStyles = listOf("default", "grid", "snug", "organic", "tree_slim", "tree_strong", "tree_hybrid")
+        val supportStyle = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, supportStyles)
+            setSelection(supportStyles.indexOf(prefs.getString("slicer_support_style", "default")).coerceAtLeast(0))
+        }
+        panel.addView(label("Style (Grid / Snug / Organic / Tree)", 12f, Color.DKGRAY))
+        panel.addView(supportStyle)
+        val supportAngle = SeekBar(this).apply { max = 90; progress = prefs.getInt("slicer_support_angle", 30) }
+        val supportAngleLabel = label("Angle de déclenchement : " + supportAngle.progress + "°", 12f, Color.DKGRAY)
+        supportAngle.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { supportAngleLabel.text = "Angle de déclenchement : " + value + "°" }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(supportAngleLabel)
+        panel.addView(supportAngle)
+        val supportOnBed = CheckBox(this).apply {
+            text = "Supports uniquement depuis le plateau"
+            isChecked = prefs.getBoolean("slicer_support_on_bed", false)
+            setTextColor(Color.DKGRAY)
+        }
+        panel.addView(supportOnBed)
+        val supportSpacing = SeekBar(this).apply { max = 95; progress = (prefs.getInt("slicer_support_spacing_tenths", 25) - 5).coerceIn(0, 95) }
+        val supportSpacingLabel = label("Espacement de base des supports : " + String.format(java.util.Locale.US, "%.1f", (supportSpacing.progress + 5) / 10f) + " mm", 12f, Color.DKGRAY)
+        supportSpacing.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { supportSpacingLabel.text = "Espacement de base des supports : " + String.format(java.util.Locale.US, "%.1f", (value + 5) / 10f) + " mm" }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(supportSpacingLabel)
+        panel.addView(supportSpacing)
+        panel.addView(label("Vitesse globale (%)", 13f, Color.DKGRAY, true))
+        val speedPercent = SeekBar(this).apply { max = 150; progress = (prefs.getInt("slicer_speed_percent", 100) - 50).coerceIn(0, 150) }
+        val speedLabel = label("Vitesse : " + (speedPercent.progress + 50) + " %", 12f, Color.DKGRAY)
+        speedPercent.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { speedLabel.text = "Vitesse : " + (value + 50) + " %" }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(speedLabel)
+        panel.addView(speedPercent)
+        panel.addView(label("Facteur appliqué aux vitesses du profil (parois, remplissage, surface, déplacement).", 11f, Color.DKGRAY))
+        panel.addView(label("Prix du filament (€/kg) — pour estimer le coût", 13f, Color.DKGRAY, true))
+        val filamentPrice = EditText(this).apply {
+            hint = "Ex. 25"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(prefs.getFloat("filament_price_per_kg", 25f).toString())
+        }
+        panel.addView(filamentPrice)
+        panel.addView(label("PROFILS PERSONNALISÉS", 13f, Color.DKGRAY, true))
+        var customProfiles = try { org.json.JSONArray(prefs.getString("custom_slicer_profiles", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+        val profileNames = mutableListOf<String>()
+        for (i in 0 until customProfiles.length()) customProfiles.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let { profileNames.add(it) }
+        val profileAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, profileNames)
+        val customProfileSpinner = Spinner(this).apply { adapter = profileAdapter }
+        panel.addView(customProfileSpinner)
+        val customProfileName = EditText(this).apply { hint = "Nom du profil à enregistrer"; setSingleLine(true) }
+        panel.addView(customProfileName)
+        panel.addView(action("Enregistrer les réglages comme profil", false) {
+            val name = customProfileName.text.toString().trim().take(40)
+            if (name.isBlank()) { message("Indique un nom pour le profil personnalisé.") } else {
+                val profile = JSONObject()
+                    .put("name", name)
+                    .put("process", process.selectedItem.toString())
+                    .put("filament", filament.selectedItem.toString())
+                    .put("nozzle_temperature", nozzleTemperature.selectedItem.toString())
+                    .put("bed_temperature", bedTemperature.selectedItem.toString())
+                    .put("infill", infill.progress)
+                    .put("layer_height", layerHeight.selectedItem.toString())
+                    .put("infill_pattern", infillPattern.selectedItem.toString())
+                    .put("wall_loops", wallLoops.progress + 1)
+                    .put("top_layers", topLayers.progress)
+                    .put("bottom_layers", bottomLayers.progress)
+                    .put("supports", supportsEnabled.isChecked)
+                    .put("support_type", supportType.selectedItem.toString())
+                    .put("support_style", supportStyle.selectedItem.toString())
+                    .put("support_angle", supportAngle.progress)
+                    .put("support_on_bed", supportOnBed.isChecked)
+                    .put("support_spacing", supportSpacing.progress + 5)
+                    .put("speed_percent", speedPercent.progress + 50)
+                val updated = org.json.JSONArray()
+                for (i in 0 until customProfiles.length()) {
+                    val existing = customProfiles.optJSONObject(i) ?: continue
+                    if (!existing.optString("name").equals(name, true)) updated.put(existing)
+                }
+                updated.put(profile)
+                customProfiles = updated
+                prefs.edit().putString("custom_slicer_profiles", updated.toString()).apply()
+                profileNames.clear()
+                for (i in 0 until updated.length()) updated.optJSONObject(i)?.optString("name")?.let { profileNames.add(it) }
+                profileAdapter.notifyDataSetChanged()
+                customProfileSpinner.setSelection(profileNames.indexOf(name).coerceAtLeast(0))
+                message("Profil personnalisé « " + name + " » enregistré.")
+            }
+        })
+        panel.addView(action("Charger le profil sélectionné", false) {
+            val selectedName = customProfileSpinner.selectedItem?.toString()
+            val selected = (0 until customProfiles.length()).mapNotNull { customProfiles.optJSONObject(it) }.firstOrNull { it.optString("name") == selectedName }
+            if (selected == null) message("Sélectionne un profil personnalisé.") else {
+                fun select(spinner: Spinner, value: String) { for (i in 0 until spinner.count) if (spinner.getItemAtPosition(i).toString() == value) { spinner.setSelection(i); return } }
+                select(process, selected.optString("process", process.selectedItem.toString()))
+                select(filament, selected.optString("filament", filament.selectedItem.toString()))
+                select(nozzleTemperature, selected.optString("nozzle_temperature", nozzleTemperature.selectedItem.toString()))
+                select(bedTemperature, selected.optString("bed_temperature", bedTemperature.selectedItem.toString()))
+                infill.progress = selected.optInt("infill", infill.progress)
+                select(layerHeight, selected.optString("layer_height", layerHeight.selectedItem.toString()))
+                select(infillPattern, selected.optString("infill_pattern", infillPattern.selectedItem.toString()))
+                wallLoops.progress = (selected.optInt("wall_loops", wallLoops.progress + 1) - 1).coerceIn(0, 9)
+                topLayers.progress = selected.optInt("top_layers", topLayers.progress).coerceIn(0, 20)
+                bottomLayers.progress = selected.optInt("bottom_layers", bottomLayers.progress).coerceIn(0, 20)
+                supportsEnabled.isChecked = selected.optBoolean("supports", supportsEnabled.isChecked)
+                select(supportType, selected.optString("support_type", supportType.selectedItem.toString()))
+                select(supportStyle, selected.optString("support_style", supportStyle.selectedItem.toString()))
+                supportAngle.progress = selected.optInt("support_angle", supportAngle.progress).coerceIn(0, 90)
+                supportOnBed.isChecked = selected.optBoolean("support_on_bed", supportOnBed.isChecked)
+                supportSpacing.progress = (selected.optInt("support_spacing", supportSpacing.progress + 5) - 5).coerceIn(0, 95)
+                speedPercent.progress = (selected.optInt("speed_percent", speedPercent.progress + 50) - 50).coerceIn(0, 150)
+                message("Profil « " + selectedName + " » chargé. Valide ensuite pour choisir ton modèle.")
+            }
+        })
+        panel.addView(action("Comparer les remplissages (10 / 15 / 20 / 30 %)", false) {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type = "*/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+            }
+            startActivityForResult(intent, 47)
+        })
+        android.app.AlertDialog.Builder(this).setTitle("Slicer Kobra X – Raspberry Pi")
+            .setView(panel).setNegativeButton("Annuler", null)
+            .setPositiveButton("Choisir le modèle") { _, _ ->
+                val base = url.text.toString().trim().trimEnd('/')
+                val apiToken = token.text.toString().trim()
+                if (!isAllowedSlicerUrl(base) || apiToken.length < 32) {
+                    message("URL refusée : utilise une IPv4 privée ou Tailscale sur le port 8098. Le jeton API doit contenir au moins 32 caractères aléatoires.");
+                    return@setPositiveButton
+                }
+                val pricePerKg = filamentPrice.text.toString().trim().replace(',', '.').toFloatOrNull()
+                if (pricePerKg == null || pricePerKg !in 0f..1000f) {
+                    message("Prix du filament invalide. Indique une valeur entre 0 et 1000 €/kg.")
+                    return@setPositiveButton
+                }
+                prefs.edit().putString("slicer_url", base).putString("slicer_token", apiToken)
+                    .putString("slicer_process", process.selectedItem.toString())
+                    .putString("slicer_filament", filament.selectedItem.toString())
+                    .putString("slicer_nozzle_temperature", nozzleTemperature.selectedItem.toString())
+                    .putString("slicer_bed_temperature", bedTemperature.selectedItem.toString())
+                    .putInt("slicer_infill", infill.progress)
+                    .putString("slicer_layer_height", layerHeight.selectedItem.toString())
+                    .putString("slicer_infill_pattern", infillPattern.selectedItem.toString())
+                    .putInt("slicer_wall_loops", wallLoops.progress + 1)
+                    .putInt("slicer_top_layers", topLayers.progress)
+                    .putInt("slicer_bottom_layers", bottomLayers.progress)
+                    .putBoolean("slicer_supports", supportsEnabled.isChecked)
+                    .putString("slicer_support_type", supportType.selectedItem.toString())
+                    .putString("slicer_support_style", supportStyle.selectedItem.toString())
+                    .putInt("slicer_support_angle", supportAngle.progress)
+                    .putBoolean("slicer_support_on_bed", supportOnBed.isChecked)
+                    .putInt("slicer_support_spacing_tenths", supportSpacing.progress + 5)
+                    .putInt("slicer_speed_percent", speedPercent.progress + 50)
+                    .putFloat("filament_price_per_kg", pricePerKg).apply()
+                // Certains fournisseurs Android n'indexent pas les fichiers 3MF
+                // sous les MIME types habituels. Le filtre MIME les masquait donc.
+                // On laisse le sélecteur afficher tous les fichiers, puis sliceModel()
+                // valide strictement l'extension .stl ou .3mf avant tout transfert.
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    type = "*/*"
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                }
+                startActivityForResult(intent, 42)
+            }.show()
+    }
+
+    private fun isAllowedHomeAssistantUrl(value: String): Boolean {
+        return try {
+            val uri = java.net.URI(value)
+            if (uri.scheme !in listOf("http", "https") || uri.userInfo != null ||
+                uri.query != null || uri.fragment != null ||
+                (uri.path != null && uri.path.isNotEmpty()) || uri.host.isNullOrBlank()) return false
+            if (uri.scheme == "https") return true
+            isPrivateLocalHost(uri.host)
+        } catch (_: Exception) { false }
+    }
+
+    private fun isAllowedLocalAiUrl(value: String): Boolean {
+        return try {
+            val uri = java.net.URI(value)
+            if (uri.scheme !in listOf("http", "https") || uri.userInfo != null ||
+                uri.query != null || uri.fragment != null ||
+                (uri.path != null && uri.path.isNotEmpty()) || uri.host.isNullOrBlank()) return false
+            isPrivateLocalHost(uri.host)
+        } catch (_: Exception) { false }
+    }
+
+    private fun isPrivateLocalHost(hostValue: String): Boolean {
+        val host = hostValue.lowercase().trimEnd('.')
+        if (host == "localhost" || host == "homeassistant" ||
+            host.endsWith(".local") || host.endsWith(".ts.net")) return true
+        if (!host.matches(Regex("^[0-9]{1,3}([.][0-9]{1,3}){3}$"))) return false
+        return try {
+            val address = java.net.InetAddress.getByName(host)
+            if (address !is java.net.Inet4Address) return false
+            val bytes = address.address.map { it.toInt() and 0xff }
+            val a = bytes[0]
+            val b = bytes[1]
+            address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress ||
+                (a == 100 && b in 64..127)
+        } catch (_: Exception) { false }
+    }
+
+    // N'envoie jamais le jeton API vers un nom DNS ou une adresse publique.
+    // Les seules destinations autorisées sont des IPv4 RFC1918 ou Tailscale (100.64/10).
+    private fun isAllowedSlicerUrl(value: String): Boolean {
+        return try {
+            val uri = java.net.URI(value)
+            if (uri.scheme !in listOf("http", "https") ||
+                uri.userInfo != null || uri.query != null || uri.fragment != null ||
+                (uri.path != null && uri.path.isNotEmpty()) || uri.port != 8098) {
+                return false
+            }
+            val host = uri.host ?: return false
+            val parts = host.split(".")
+            if (parts.size != 4 || parts.any { part ->
+                    val number = part.toIntOrNull()
+                    part.isEmpty() || (part.length > 1 && part.startsWith("0")) ||
+                        number == null || number !in 0..255
+                }) return false
+            val octets = parts.map { it.toInt() }
+            val a = octets[0]
+            val b = octets[1]
+            (a == 10) ||
+                (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) ||
+                (a == 100 && b in 64..127)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
+        val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
+        if (!isAllowedSlicerUrl(base)) {
+            throw IOException("URL du slicer non autorisée : réseau privé/Tailscale requis sur le port 8098.")
+        }
+        val token = prefs.getString("slicer_token", "") ?: ""
+        return Request.Builder().url(base + path).header("Authorization", "Bearer $token")
+            .header("Accept", "application/json").method(method, body).build()
+    }
+
+    private fun compareInfillConfigs(uri: android.net.Uri) {
+        message("Comparaison des remplissages en cours sur le Raspberry Pi…")
         thread {
-            var temp: File? = null
-
+            var source: File? = null
             try {
-                val name = selectedFileName(uri)
-                if (!name.lowercase().endsWith(".gcode") &&
-                    !name.lowercase().endsWith(".gco")
-                ) {
-                    throw IOException("Seuls les fichiers G-code (.gcode, .gco) peuvent être envoyés à l'imprimante.")
+                val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+                } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "model.stl"
+                val ext = name.substringAfterLast('.', "").lowercase()
+                if (ext !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
+                val safeName = name.substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^A-Za-z0-9._-]"), "_")
+                source = File(cacheDir, "compare_${System.currentTimeMillis()}_$safeName")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    source!!.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw IOException("Impossible de lire le modèle.")
+                if (source!!.length() == 0L || source!!.length() > 200L * 1024 * 1024) {
+                    throw IOException("Fichier vide ou supérieur à 200 Mo.")
                 }
 
-                temp = File(
-                    cacheDir,
-                    name.replace(
-                        Regex("[^A-Za-z0-9._()+ -]"),
-                        "_"
-                    )
-                ).also { file ->
-                    val input = contentResolver.openInputStream(uri)
-                        ?: throw IOException("Impossible de lire le fichier sélectionné.")
-                    input.use {
-                        file.outputStream().use { output ->
-                            it.copyTo(output)
+                val processName = prefs.getString("slicer_process", "0.20mm Standard") ?: "0.20mm Standard"
+                val filamentName = prefs.getString("slicer_filament", "Anycubic PLA") ?: "Anycubic PLA"
+                val pricePerKg = prefs.getFloat("filament_price_per_kg", 25f).toDouble()
+                val results = mutableListOf<String>()
+                for (infill in listOf(10, 15, 20, 30)) {
+                    val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                        .addFormDataPart("file", name, source!!.asRequestBody("application/octet-stream".toMediaType()))
+                        .build()
+                    val uploadResponse = slicerHttp.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
+                    val uploadText = uploadResponse.body?.string().orEmpty()
+                    if (!uploadResponse.isSuccessful) throw IOException("Import refusé (${uploadResponse.code}) : $uploadText")
+                    val jobId = JSONObject(uploadText).getString("job_id")
+                    val options = JSONObject().put("process", processName).put("filament", filamentName)
+                        .put("infill", infill).put("plate", 0)
+                    val body = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                    val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", body)).execute()
+                    val sliceText = sliceResponse.body?.string().orEmpty()
+                    if (!sliceResponse.isSuccessful) throw IOException("Tranchage à $infill % refusé (${sliceResponse.code}) : $sliceText")
+                    val download = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
+                    if (!download.isSuccessful) throw IOException("G-code à $infill % indisponible (${download.code}).")
+                    val gcode = File(cacheDir, "compare_$jobId.gcode")
+                    try {
+                        download.body?.byteStream()?.use { input -> gcode.outputStream().use { output -> input.copyTo(output) } }
+                            ?: throw IOException("G-code vide pour $infill %.")
+                        if (gcode.length() == 0L) throw IOException("G-code vide pour $infill %.")
+                        val metrics = readSlicedGcodeMetrics(gcode)
+                        val cost = metrics.filamentGrams?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it / 1000.0 * pricePerKg) }
+                            ?: "indisponible"
+                        results.add("$infill % : durée ${metrics.durationText}, filament ${metrics.filamentText}, coût $cost")
+                    } finally {
+                        gcode.delete()
+                    }
+                }
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Comparaison des remplissages")
+                        .setMessage("Modèle : $name\nProfil : $processName\nFilament : $filamentName\n\n" +
+                            results.joinToString("\n\n") +
+                            "\n\nComparaison indicative : les valeurs proviennent de quatre tranchages distincts. Aucun G-code n'a été envoyé à l'imprimante.")
+                        .setPositiveButton("Fermer", null).show()
+                    message("Comparaison terminée.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Comparaison impossible : ${e.message}") }
+            } finally {
+                source?.delete()
+            }
+        }
+    }
+
+    private fun sliceModel(uri: android.net.Uri, scaledFile: File? = null) {
+        message("Envoi du modèle au Raspberry Pi…")
+        thread {
+            var temp: File? = null
+            try {
+                val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+                } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "model.stl"
+                val originalExt = name.substringAfterLast('.', "").lowercase()
+                if (originalExt !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
+                val preparedExtension = scaledFile?.extension?.lowercase()?.takeIf { it in listOf("stl", "3mf") } ?: "stl"
+                val uploadName = if (scaledFile != null) name.substringBeforeLast('.', name) + "_prepare." + preparedExtension else name
+                temp = File(cacheDir, "slicer_upload_$uploadName")
+                if (scaledFile != null) {
+                    scaledFile.inputStream().use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
+                    scaledFile.delete()
+                } else {
+                    contentResolver.openInputStream(uri)?.use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
+                        ?: throw IOException("Impossible de lire le fichier.")
+                }
+                if (temp!!.length() == 0L || temp!!.length() > 200L * 1024 * 1024) throw IOException("Fichier vide ou supérieur à 200 Mo.")
+                val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("file", uploadName, temp!!.asRequestBody("application/octet-stream".toMediaType())).build()
+                val uploadResponse = slicerHttp.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
+                val uploadText = uploadResponse.body?.string().orEmpty()
+                if (!uploadResponse.isSuccessful) throw IOException("Import refusé (${uploadResponse.code}) : $uploadText")
+                val jobId = JSONObject(uploadText).getString("job_id")
+                runOnUiThread { message("Modèle reçu. Tranchage en cours sur le Pi 5…") }
+
+                val processName = prefs.getString("slicer_process", "0.20mm Standard") ?: "0.20mm Standard"
+                val filamentName = prefs.getString("slicer_filament", "Anycubic PLA") ?: "Anycubic PLA"
+                val infillValue = prefs.getInt("slicer_infill", 15)
+                val nozzleTemperatureValue = prefs.getString("slicer_nozzle_temperature", "Profil par défaut") ?: "Profil par défaut"
+                val bedTemperatureValue = prefs.getString("slicer_bed_temperature", "Profil par défaut") ?: "Profil par défaut"
+                val layerHeightValue = prefs.getString("slicer_layer_height", "Profil par défaut") ?: "Profil par défaut"
+                val infillPatternValue = prefs.getString("slicer_infill_pattern", "gyroid") ?: "gyroid"
+                val wallLoopsValue = prefs.getInt("slicer_wall_loops", 2)
+                val topLayersValue = prefs.getInt("slicer_top_layers", 5)
+                val bottomLayersValue = prefs.getInt("slicer_bottom_layers", 4)
+                val supportEnabled = prefs.getBoolean("slicer_supports", false)
+                val supportTypeValue = prefs.getString("slicer_support_type", "normal(auto)") ?: "normal(auto)"
+                val supportStyleValue = prefs.getString("slicer_support_style", "default") ?: "default"
+                val supportAngleValue = prefs.getInt("slicer_support_angle", 30)
+                val supportOnBedValue = prefs.getBoolean("slicer_support_on_bed", false)
+                val supportSpacingValue = prefs.getInt("slicer_support_spacing_tenths", 25) / 10.0
+                val options = JSONObject().put("process", processName).put("filament", filamentName)
+                    .put("infill", infillValue).put("plate", 0)
+                    .put("nozzle_temperature", if (nozzleTemperatureValue == "Profil par défaut") JSONObject.NULL else nozzleTemperatureValue.toInt())
+                    .put("bed_temperature", if (bedTemperatureValue == "Profil par défaut") JSONObject.NULL else bedTemperatureValue.toInt())
+                    .put("layer_height", if (layerHeightValue == "Profil par défaut") JSONObject.NULL else layerHeightValue.toDouble())
+                    .put("infill_pattern", infillPatternValue)
+                    .put("wall_loops", wallLoopsValue)
+                    .put("top_shell_layers", topLayersValue)
+                    .put("bottom_shell_layers", bottomLayersValue)
+                    .put("supports", supportEnabled).put("support_type", supportTypeValue)
+                    .put("support_style", supportStyleValue)
+                    .put("support_threshold_angle", supportAngleValue)
+                    .put("support_on_build_plate_only", supportOnBedValue)
+                    .put("support_base_pattern_spacing", supportSpacingValue)
+                    .put("speed_percent", prefs.getInt("slicer_speed_percent", 100))
+                val sliceBody = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute()
+                val sliceText = sliceResponse.body?.string().orEmpty()
+                if (!sliceResponse.isSuccessful) throw IOException("Tranchage refusé (${sliceResponse.code}) : $sliceText")
+                val result = JSONObject(sliceText)
+                val gcodeResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
+                if (!gcodeResponse.isSuccessful) throw IOException("Téléchargement G-code impossible (${gcodeResponse.code}).")
+                val gcodeFile = File(cacheDir, "KobraX_$jobId.gcode")
+                gcodeResponse.body?.byteStream()?.use { input -> gcodeFile.outputStream().use { output -> input.copyTo(output) } }
+                    ?: throw IOException("Réponse G-code vide.")
+                if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
+                saveSliceHistory(name, processName, filamentName, infillValue, jobId)
+                val metrics = readSlicedGcodeMetrics(gcodeFile)
+                val pricePerKg = prefs.getFloat("filament_price_per_kg", 25f).toDouble()
+                val cost = metrics.filamentGrams?.let { it / 1000.0 * pricePerKg }
+                runOnUiThread {
+                    val stats = result.optJSONObject("statistics")
+                    val supportSummary = if (supportEnabled) {
+                        "Supports : activés · $supportTypeValue · $supportStyleValue · angle $supportAngleValue°" +
+                            (if (supportOnBedValue) " · plateau uniquement" else "") +
+                            " · espacement " + String.format(java.util.Locale.FRANCE, "%.1f", supportSpacingValue) + " mm\n"
+                    } else "Supports : désactivés\n"
+                    val info = "Tranchage terminé.\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
+                        supportSummary +
+                        "Durée estimée : ${metrics.durationText}\n" +
+                        "Filament estimé : ${metrics.filamentText}\n" +
+                        "Coût estimé : ${cost?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it) } ?: "Indisponible (poids absent du G-code)"}\n" +
+                        (if (stats != null) "Statistiques slicer : $stats\n" else "") +
+                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé à partir du poids indiqué dans le G-code et du prix €/kg configuré. L'envoi direct à la Kobra X n'est pas disponible : enregistre le G-code sur ton téléphone."
+                    android.app.AlertDialog.Builder(this).setTitle("G-code prêt").setMessage(info)
+                        .setNegativeButton("Fermer", null)
+                        .setPositiveButton("Enregistrer le G-code") { _, _ -> saveGcodeToDevice(gcodeFile) }
+                        .show()
+                    message("Tranchage terminé. G-code prêt à être enregistré.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Erreur slicer : ${e.message}") }
+            } finally { temp?.delete() }
+        }
+    }
+
+    private data class SlicedGcodeMetrics(
+        val durationText: String,
+        val filamentText: String,
+        val filamentGrams: Double?
+    )
+
+    private fun readSlicedGcodeMetrics(file: File): SlicedGcodeMetrics {
+        var seconds: Double? = null
+        var grams: Double? = null
+        var filamentMm: Double? = null
+        val number = Regex("""[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)""")
+        file.bufferedReader().useLines { lines ->
+            lines.forEach { raw ->
+                val line = raw.trim()
+                val upper = line.uppercase()
+                if (upper.startsWith(";TIME:")) {
+                    seconds = number.find(line.substringAfter(":"))?.value?.replace(',', '.')?.toDoubleOrNull() ?: seconds
+                }
+                if (upper.contains("ESTIMATED PRINTING TIME")) {
+                    val value = line.substringAfter("=", "").trim()
+                    val hms = Regex("""(?i)(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+(?:[.,]\d+)?)\s*s)?""").matchEntire(value)
+                    if (hms != null) {
+                        val h = hms.groupValues[1].toDoubleOrNull() ?: 0.0
+                        val m = hms.groupValues[2].toDoubleOrNull() ?: 0.0
+                        val sec = hms.groupValues[3].replace(',', '.').toDoubleOrNull() ?: 0.0
+                        if (h + m + sec > 0) seconds = h * 3600 + m * 60 + sec
+                    }
+                }
+                if (upper.contains("FILAMENT USED [G]")) {
+                    grams = number.find(line.substringAfter("="))?.value?.replace(',', '.')?.toDoubleOrNull() ?: grams
+                }
+                if (upper.contains("FILAMENT USED [MM]")) {
+                    filamentMm = number.find(line.substringAfter("="))?.value?.replace(',', '.')?.toDoubleOrNull() ?: filamentMm
+                }
+            }
+        }
+        val durationText = seconds?.takeIf { it > 0 }?.let {
+            val total = it.toLong()
+            val h = total / 3600
+            val m = (total % 3600) / 60
+            val sec = total % 60
+            if (h > 0) "${h} h ${m} min" else "${m} min ${sec} s"
+        } ?: "Non indiquée"
+        val filamentText = when {
+            grams != null -> String.format(java.util.Locale.FRANCE, "%.1f g", grams)
+            filamentMm != null -> String.format(java.util.Locale.FRANCE, "%.1f m (poids non indiqué)", filamentMm!! / 1000.0)
+            else -> "Non indiqué"
+        }
+        return SlicedGcodeMetrics(durationText, filamentText, grams)
+    }
+
+    private fun saveSliceHistory(
+        modelName: String,
+        process: String,
+        filament: String,
+        infill: Int,
+        jobId: String
+    ) {
+        try {
+            val history = try {
+                org.json.JSONArray(prefs.getString("slice_history", "[]") ?: "[]")
+            } catch (_: Exception) {
+                org.json.JSONArray()
+            }
+            val updated = org.json.JSONArray()
+            updated.put(JSONObject()
+                .put("model", modelName.take(160))
+                .put("process", process.take(80))
+                .put("filament", filament.take(80))
+                .put("infill", infill)
+                .put("job_id", jobId.take(100))
+                .put("date", System.currentTimeMillis()))
+            for (i in 0 until minOf(history.length(), 19)) {
+                val item = history.optJSONObject(i) ?: continue
+                updated.put(item)
+            }
+            prefs.edit().putString("slice_history", updated.toString()).apply()
+        } catch (_: Exception) {
+            // L'historique est facultatif : une erreur de stockage ne bloque pas le G-code.
+        }
+    }
+
+    private fun showSliceHistory() {
+        val history = try {
+            org.json.JSONArray(prefs.getString("slice_history", "[]") ?: "[]")
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+        if (history.length() == 0) {
+            message("Aucun tranchage enregistré pour le moment.")
+            return
+        }
+        val lines = (0 until history.length()).mapNotNull { itemIndex ->
+            val item = history.optJSONObject(itemIndex) ?: return@mapNotNull null
+            val date = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, java.util.Locale.FRANCE
+            ).format(java.util.Date(item.optLong("date")))
+            (itemIndex + 1).toString() + ". " + item.optString("model") +
+                "\n" + date + "\n" + item.optString("process") + " · " +
+                item.optString("filament") + " · " + item.optInt("infill") + " %"
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Historique des tranchages (" + lines.size + ")")
+            .setItems(lines.toTypedArray(), null)
+            .setNeutralButton("Effacer") { _, _ ->
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Effacer l'historique ?")
+                    .setMessage("Les 20 dernières opérations enregistrées seront supprimées.")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Effacer") { _, _ ->
+                        prefs.edit().remove("slice_history").apply()
+                        message("Historique effacé.")
+                    }.show()
+            }
+            .setPositiveButton("Fermer", null)
+            .show()
+    }
+
+    private fun pickGcodeForAnalysis() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, 44)
+    }
+
+    private fun pickGcodeForPreview() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, 46)
+    }
+
+    private fun previewGcode(uri: android.net.Uri) {
+        message("Lecture locale du parcours G-code…")
+        thread {
+            try {
+                val input = contentResolver.openInputStream(uri) ?: throw IOException("Fichier illisible.")
+                val preview = input.use { GcodePreviewDialog.parse(it) }
+                runOnUiThread {
+                    if (preview.segments.isEmpty()) {
+                        message("Aucun déplacement exploitable trouvé dans ce G-code.")
+                    } else {
+                        GcodePreviewDialog(this, preview).show()
+                        message("Aperçu G-code chargé : ${preview.layerCount} couches.")
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Aperçu G-code impossible : ${e.message}") }
+            }
+        }
+    }
+
+    private fun analyzeGcode(uri: android.net.Uri) {
+        message("Analyse locale du G-code en cours…")
+        thread {
+            try {
+                var lineCount = 0L
+                var moveCount = 0L
+                var layerCount = 0
+                var filamentChanges = 0
+                var syntaxWarnings = 0
+                var timeSeconds: Double? = null
+                var filamentMm: Double? = null
+                var filamentGrams: Double? = null
+                var hasEndCommand = false
+                val warningExamples = ArrayList<String>(5)
+                val timePattern = Regex("""(?i)(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+(?:[.,]\d+)?)\s*s)?""")
+                val numberPattern = Regex("""[-+]?(?:\d+(?:\.\d*)?|\.\d+)""")
+                val axisPattern = Regex("""([XYZE])([^\sXYZE;]+)""", RegexOption.IGNORE_CASE)
+                val validAxisPattern = Regex("""[XYZE][-+]?(?:\d+(?:\.\d*)?|\.\d+)""", RegexOption.IGNORE_CASE)
+                val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+                } ?: "Fichier G-code"
+
+                contentResolver.openInputStream(uri)?.bufferedReader()?.useLines { lines ->
+                    lines.forEach { raw ->
+                        lineCount++
+                        val line = raw.trim()
+                        if (line.isEmpty()) return@forEach
+                        val upper = line.uppercase()
+                        if (upper.startsWith(";LAYER_CHANGE") || upper.matches(Regex(""";\s*LAYER:\s*\d+.*""", RegexOption.IGNORE_CASE)) ||
+                            upper.contains("; LAYER NUM/") || upper.contains(";LAYER_NUM:")) layerCount++
+                        if (Regex("""(?:^|\s)M600(?:\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(line)) filamentChanges++
+                        if (Regex("""^(M2|M30)(?:\s|$)""", RegexOption.IGNORE_CASE).containsMatchIn(line)) hasEndCommand = true
+                        if (upper.startsWith(";TIME:")) timeSeconds = upper.substringAfter(":").trim().toDoubleOrNull() ?: timeSeconds
+                        if (upper.contains("ESTIMATED PRINTING TIME")) {
+                            val m = timePattern.matchEntire(line.substringAfter("=").trim())
+                            if (m != null) {
+                                val h = m.groupValues[1].toDoubleOrNull() ?: 0.0
+                                val min = m.groupValues[2].toDoubleOrNull() ?: 0.0
+                                val sec = m.groupValues[3].replace(',', '.').toDoubleOrNull() ?: 0.0
+                                val total = h * 3600 + min * 60 + sec
+                                if (total > 0) timeSeconds = total
+                            }
+                        }
+                        if (upper.contains("FILAMENT USED [MM]")) filamentMm = numberPattern.find(line.substringAfter("="))?.value?.toDoubleOrNull() ?: filamentMm
+                        if (upper.contains("FILAMENT USED [G]")) filamentGrams = numberPattern.find(line.substringAfter("="))?.value?.toDoubleOrNull() ?: filamentGrams
+
+                        val commandLine = line.substringBefore(";").trim()
+                        val isMove = Regex("""^G0?1(?:\s|[XYZEF])""", RegexOption.IGNORE_CASE).containsMatchIn(commandLine) ||
+                            Regex("""^G0(?:\s|[XYZEF])""", RegexOption.IGNORE_CASE).containsMatchIn(commandLine)
+                        if (isMove) {
+                            moveCount++
+                            if (Regex("""[XYZE]""", RegexOption.IGNORE_CASE).containsMatchIn(commandLine)) {
+                                val validAxes = validAxisPattern.findAll(commandLine).count()
+                                val axisTokens = axisPattern.findAll(commandLine).count()
+                                if (validAxes == 0 || axisTokens > validAxes) {
+                                    syntaxWarnings++
+                                    if (warningExamples.size < 5) warningExamples.add("Ligne $lineCount : $commandLine")
+                                }
+                            } else if (commandLine.matches(Regex("""(?i)^G0?1\s*"""))) {
+                                syntaxWarnings++
+                                if (warningExamples.size < 5) warningExamples.add("Ligne $lineCount : déplacement sans coordonnée")
+                            }
+                        }
+                    }
+                } ?: throw IOException("Impossible de lire le fichier sélectionné.")
+
+                val duration = timeSeconds?.takeIf { it > 0 }?.let { total ->
+                    val seconds = total.toLong()
+                    val hours = seconds / 3600
+                    val minutes = (seconds % 3600) / 60
+                    val secs = seconds % 60
+                    if (hours > 0) "${hours} h ${minutes} min" else "${minutes} min ${secs} s"
+                } ?: "Non indiquée dans le fichier"
+                val sizeBytes = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                val details = buildString {
+                    append("Fichier : ").append(name).append("\n")
+                    if (sizeBytes >= 0) append("Taille : ").append(String.format(java.util.Locale.FRANCE, "%.2f Mo", sizeBytes / 1048576.0)).append("\n")
+                    append("Lignes : ").append(lineCount).append("\n")
+                    append("Mouvements G0/G1 : ").append(moveCount).append("\n")
+                    append("Couches détectées : ").append(if (layerCount > 0) layerCount else "Non détectées").append("\n")
+                    append("Durée estimée : ").append(duration).append("\n")
+                    append("Filament : ").append(filamentMm?.let { String.format(java.util.Locale.FRANCE, "%.1f mm (%.2f m)", it, it / 1000.0) } ?: "Longueur non indiquée")
+                    filamentGrams?.let { append(" · ").append(String.format(java.util.Locale.FRANCE, "%.1f g", it)) }
+                    append("\nChangements de filament M600 : ").append(filamentChanges).append("\n")
+                    append("Commande de fin M2/M30 : ").append(if (hasEndCommand) "présente" else "non détectée").append("\n")
+                    append("Anomalies syntaxiques simples : ").append(syntaxWarnings)
+                    if (warningExamples.isNotEmpty()) {
+                        append("\n\nExemples à vérifier :\n")
+                        warningExamples.forEach { append("• ").append(it).append("\n") }
+                    }
+                    append("\n\nAnalyse indicative : elle ne remplace pas la vérification du G-code dans le slicer. Aucun code n'a été exécuté ni envoyé à l'imprimante.")
+                }
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Rapport G-code")
+                        .setMessage(details)
+                        .setPositiveButton("Fermer", null)
+                        .show()
+                    message("Analyse G-code terminée.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Analyse G-code impossible : ${e.message}") }
+            }
+        }
+    }
+
+    private fun parseStlForAssembly(file: File, maxTriangles: Int = 500_000): FloatArray {
+        if (file.length() > 200L * 1024L * 1024L) throw IOException("${file.name} dépasse 200 Mo.")
+        var values = FloatArray(9000)
+        var valueCount = 0
+        fun appendValue(value: Float) {
+            if (valueCount >= values.size) values = values.copyOf(values.size * 2)
+            values[valueCount++] = value
+        }
+        java.io.RandomAccessFile(file, "r").use { input ->
+            if (input.length() >= 84L) {
+                input.seek(80)
+                val count = Integer.reverseBytes(input.readInt())
+                if (count in 1..maxTriangles && 84L + count.toLong() * 50L == input.length()) {
+                    val binaryValues = FloatArray(count * 9)
+                    var binaryIndex = 0
+                    repeat(count) {
+                        repeat(12) { input.readUnsignedByte() }
+                        repeat(9) {
+                            val raw = Integer.reverseBytes(input.readInt())
+                            val value = java.lang.Float.intBitsToFloat(raw)
+                            if (!value.isFinite()) throw IOException("Coordonnée invalide dans ${file.name}.")
+                            binaryValues[binaryIndex++] = value
+                        }
+                        input.readUnsignedShort()
+                    }
+                    return binaryValues
+                }
+            }
+        }
+        val vertex = Regex("^\\s*vertex\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)", RegexOption.IGNORE_CASE)
+        file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.forEach { line ->
+                val match = vertex.find(line) ?: return@forEach
+                for (i in 1..3) {
+                    val value = match.groupValues[i].toFloatOrNull() ?: throw IOException("STL ASCII invalide : ${file.name}.")
+                    if (!value.isFinite()) throw IOException("Coordonnée invalide dans ${file.name}.")
+                    appendValue(value)
+                }
+                if (valueCount / 9 > maxTriangles) throw IOException("Trop de triangles pour l'assemblage.")
+            }
+        }
+        if (valueCount == 0 || valueCount % 9 != 0) throw IOException("STL vide ou incomplet : ${file.name}.")
+        return values.copyOf(valueCount)
+    }
+
+    private fun assembleStlFiles(files: List<File>): File {
+        if (files.size < 2) throw IOException("Sélectionne au moins deux fichiers STL.")
+        data class Part(val name: String, val vertices: FloatArray, val minX: Float, val maxX: Float, val minY: Float, val maxY: Float, val minZ: Float)
+        val parts = mutableListOf<Part>()
+        var remainingTriangles = 500_000
+        for (file in files) {
+            if (remainingTriangles <= 0) throw IOException("L'assemblage est limité à 500 000 triangles.")
+            val vertices = parseStlForAssembly(file, remainingTriangles)
+            remainingTriangles -= vertices.size / 9
+            var minX=Float.POSITIVE_INFINITY; var maxX=Float.NEGATIVE_INFINITY
+            var minY=Float.POSITIVE_INFINITY; var maxY=Float.NEGATIVE_INFINITY
+            var minZ=Float.POSITIVE_INFINITY
+            for (i in vertices.indices step 3) {
+                minX=kotlin.math.min(minX,vertices[i]); maxX=kotlin.math.max(maxX,vertices[i])
+                minY=kotlin.math.min(minY,vertices[i+1]); maxY=kotlin.math.max(maxY,vertices[i+1])
+                minZ=kotlin.math.min(minZ,vertices[i+2])
+            }
+            parts.add(Part(file.name,vertices,minX,maxX,minY,maxY,minZ))
+        }
+        val totalTriangles = parts.sumOf { it.vertices.size / 9 }
+        if (totalTriangles !in 1..500_000) throw IOException("L'assemblage est limité à 500 000 triangles.")
+        val directory = libraryDirectory()
+        val output = File(directory, "assemblage_${System.currentTimeMillis()}.stl")
+        java.io.DataOutputStream(java.io.BufferedOutputStream(output.outputStream())).use { out ->
+            val header = ByteArray(80)
+            "KobraXRemote multi-model assembly".toByteArray(Charsets.US_ASCII).copyInto(header)
+            out.write(header)
+            fun writeLEInt(value: Int) {
+                out.writeByte(value and 255); out.writeByte((value ushr 8) and 255)
+                out.writeByte((value ushr 16) and 255); out.writeByte((value ushr 24) and 255)
+            }
+            fun writeLEFloat(value: Float) = writeLEInt(java.lang.Float.floatToIntBits(value))
+            writeLEInt(totalTriangles)
+            var cursorX = 0f
+            for (part in parts) {
+                val shiftX = cursorX - part.minX
+                val shiftY = -(part.minY + part.maxY) * 0.5f
+                val shiftZ = -part.minZ
+                val v = part.vertices
+                for (i in v.indices step 9) {
+                    val ax=v[i]+shiftX; val ay=v[i+1]+shiftY; val az=v[i+2]+shiftZ
+                    val bx=v[i+3]+shiftX; val by=v[i+4]+shiftY; val bz=v[i+5]+shiftZ
+                    val cx=v[i+6]+shiftX; val cy=v[i+7]+shiftY; val cz=v[i+8]+shiftZ
+                    val ux=bx-ax; val uy=by-ay; val uz=bz-az
+                    val vx=cx-ax; val vy=cy-ay; val vz=cz-az
+                    val nx=uy*vz-uz*vy; val ny=uz*vx-ux*vz; val nz=ux*vy-uy*vx
+                    val norm=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(1e-12f)
+                    writeLEFloat(nx/norm); writeLEFloat(ny/norm); writeLEFloat(nz/norm)
+                    writeLEFloat(ax); writeLEFloat(ay); writeLEFloat(az)
+                    writeLEFloat(bx); writeLEFloat(by); writeLEFloat(bz)
+                    writeLEFloat(cx); writeLEFloat(cy); writeLEFloat(cz)
+                    out.writeByte(0); out.writeByte(0)
+                }
+                cursorX += (part.maxX - part.minX).coerceAtLeast(0.1f) + 5f
+            }
+        }
+        return output
+    }
+
+    private fun showLocalAiSettings() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 12, 28, 8) }
+        val url = EditText(this).apply {
+            hint = "http://192.168.1.30:11434"
+            setSingleLine(true)
+            setText(prefs.getString("local_ai_url", "http://192.168.1.30:11434"))
+        }
+        val model = EditText(this).apply {
+            hint = "Nom exact du modèle Ollama installé (vision pour caméra)"
+            setSingleLine(true)
+            setText(prefs.getString("local_ai_model", ""))
+        }
+        panel.addView(label("Adresse du serveur Ollama local", 13f, Color.DKGRAY, true))
+        panel.addView(url)
+        panel.addView(label("Modèle déjà installé dans Ollama", 13f, Color.DKGRAY, true))
+        panel.addView(model)
+        panel.addView(label("L'assistant envoie uniquement les mesures et diagnostics du maillage, jamais le fichier 3D. Utilise une adresse locale de confiance ; aucune clé API ni aucun service payant n'est nécessaire.", 11f, Color.DKGRAY))
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Assistant IA local")
+            .setView(panel)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val base = url.text.toString().trim().trimEnd('/')
+                val parsed = android.net.Uri.parse(base)
+                val modelName = model.text.toString().trim()
+                if (!isAllowedLocalAiUrl(base) || modelName.isBlank()) {
+                    message("Adresse Ollama ou nom de modèle invalide.")
+                } else {
+                    prefs.edit().putString("local_ai_url", base).putString("local_ai_model", modelName).apply()
+                    message("Assistant IA local configuré.")
+                }
+            }.show()
+    }
+
+    fun requestLocalAiAdvice(metrics: JSONObject, onResult: (String) -> Unit) {
+        val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
+        val model = (prefs.getString("local_ai_model", "") ?: "").trim()
+        if (!isAllowedLocalAiUrl(base)) {
+            onResult("Adresse Ollama refusée : le serveur doit être sur une IP privée, localhost, un nom .local ou Tailscale.")
+            return
+        }
+        if (model.isBlank()) {
+            onResult("Configure d'abord l'adresse Ollama et le nom exact d'un modèle déjà installé.")
+            return
+        }
+        val prompt = "Tu es un assistant de préparation à l'impression 3D FDM. Analyse uniquement ces mesures de maillage : " +
+            metrics.toString() +
+            ". Réponds en français, avec des recommandations concrètes et hiérarchisées concernant orientation, supports, parois, remplissage et vérifications du G-code. " +
+            "Distingue les faits mesurés des hypothèses. Ne prétends jamais avoir vu le modèle, vérifié l'imprimante ou garanti la réussite. " +
+            "N'invente pas de dimensions ni de propriétés absentes des données."
+        thread {
+            try {
+                val body = JSONObject().put("model", model).put("prompt", prompt).put("stream", false)
+                    .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder().url("$base/api/generate")
+                    .post(body).header("Accept", "application/json").build()
+                val response = localAiHttp.newCall(request).execute()
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IOException("Ollama HTTP ${response.code} : ${raw.take(500)}")
+                val advice = JSONObject(raw).optString("response").trim()
+                if (advice.isBlank()) throw IOException("Ollama n'a renvoyé aucun conseil.")
+                runOnUiThread { onResult(advice) }
+            } catch (e: Exception) {
+                runOnUiThread { onResult("Assistant indisponible : ${e.message}") }
+            }
+        }
+    }
+
+    private fun libraryDirectory(): File {
+        val dir = File(getExternalFilesDir(null) ?: filesDir, "KobraLibrary")
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("Impossible de créer la bibliothèque locale.")
+        return dir
+    }
+
+    private fun importLibraryFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, 45)
+    }
+
+    private fun recordModelHistory(file: File) {
+        try {
+            val history = try {
+                org.json.JSONArray(prefs.getString("model_history", "[]") ?: "[]")
+            } catch (_: Exception) {
+                org.json.JSONArray()
+            }
+            val path = file.canonicalPath
+            val updated = org.json.JSONArray()
+            updated.put(JSONObject()
+                .put("path", path)
+                .put("name", file.name.take(160))
+                .put("date", System.currentTimeMillis()))
+            for (i in 0 until history.length()) {
+                val item = history.optJSONObject(i) ?: continue
+                if (item.optString("path") == path) continue
+                if (updated.length() >= 30) break
+                updated.put(item)
+            }
+            prefs.edit().putString("model_history", updated.toString()).apply()
+        } catch (_: Exception) {
+            // L'historique reste facultatif et ne doit pas bloquer l'ouverture d'un modèle.
+        }
+    }
+
+    private fun showModelHistory() {
+        val history = try {
+            org.json.JSONArray(prefs.getString("model_history", "[]") ?: "[]")
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+        val entries = (0 until history.length()).mapNotNull { index ->
+            val item = history.optJSONObject(index) ?: return@mapNotNull null
+            val file = File(item.optString("path"))
+            if (!file.isFile || file.extension.lowercase() !in listOf("stl", "3mf")) return@mapNotNull null
+            val date = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, java.util.Locale.FRANCE
+            ).format(java.util.Date(item.optLong("date")))
+            Triple(file, item.optString("name", file.name), date)
+        }
+        if (entries.isEmpty()) {
+            message("Aucun modèle consulté récemment dans la bibliothèque locale.")
+            return
+        }
+        val labels = entries.map { (file, name, date) ->
+            name + "\n" + date + " · " + (file.length() / 1024) + " Ko"
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Modèles récents (" + entries.size + ")")
+            .setItems(labels.toTypedArray()) { _, index ->
+                val file = entries[index].first
+                if (file.isFile) {
+                    recordModelHistory(file)
+                    val uri = android.net.Uri.fromFile(file)
+                    ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                } else {
+                    message("Ce fichier n'est plus disponible dans la bibliothèque.")
+                }
+            }
+            .setNeutralButton("Effacer") { _, _ ->
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Effacer l'historique des modèles ?")
+                    .setMessage("Cela efface uniquement la liste des modèles récents, pas les fichiers de la bibliothèque.")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Effacer") { _, _ ->
+                        prefs.edit().remove("model_history").apply()
+                        message("Historique des modèles effacé.")
+                    }.show()
+            }
+            .setPositiveButton("Fermer", null)
+            .show()
+    }
+
+    private fun load3mfThumbnail(file: File): android.graphics.Bitmap? {
+        return try {
+            java.util.zip.ZipFile(file).use { zip ->
+                val entry = zip.entries().asSequence().firstOrNull {
+                    val name = it.name.lowercase()
+                    name == "metadata/thumbnail.png" || name == "metadata/thumbnail.jpg" || name == "metadata/thumbnail.jpeg" ||
+                        name.endsWith("/thumbnail.png") || name.endsWith("/thumbnail.jpg")
+                } ?: return@use null
+                val bytes = zip.getInputStream(entry).use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 5 * 1024 * 1024) throw IOException("Vignette 3MF trop volumineuse.")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+        } catch (_: Exception) { null }
+    }
+
+    private fun stlThumbnailCacheFile(file: File): File {
+        val key = file.canonicalPath + "|" + file.length() + "|" + file.lastModified()
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val cache = File(libraryDirectory(), ".thumbnails")
+        if (!cache.exists() && !cache.mkdirs()) throw IOException("Impossible de créer le cache des vignettes.")
+        return File(cache, "$digest.png")
+    }
+
+    private fun loadOrCreateStlThumbnail(file: File): android.graphics.Bitmap? {
+        return try {
+            val cached = stlThumbnailCacheFile(file)
+            if (cached.isFile && cached.length() > 0) {
+                android.graphics.BitmapFactory.decodeFile(cached.absolutePath)?.let { return it }
+            }
+            val vertices = ArrayList<Float>(36_000)
+            java.io.RandomAccessFile(file, "r").use { input ->
+                val length = input.length()
+                if (length < 84) throw IOException("STL trop court.")
+                input.seek(80)
+                val count = Integer.reverseBytes(input.readInt())
+                val expected = 84L + count.toLong() * 50L
+                if (count in 1..2_000_000 && expected == length) {
+                    val stride = kotlin.math.ceil(count / 4000.0).toInt().coerceAtLeast(1)
+                    fun readFloat(): Float {
+                        val raw = input.readInt()
+                        return java.lang.Float.intBitsToFloat(Integer.reverseBytes(raw))
+                    }
+                    for (triangle in 0 until count step stride) {
+                        input.seek(84L + triangle.toLong() * 50L + 12L)
+                        repeat(9) {
+                            val value = readFloat()
+                            if (!value.isFinite()) throw IOException("Coordonnée STL invalide.")
+                            vertices.add(value)
+                        }
+                    }
+                } else {
+                    val bytes = ByteArray(minOf(length, 8L * 1024L * 1024L).toInt())
+                    input.seek(0)
+                    input.readFully(bytes)
+                    val text = bytes.toString(Charsets.UTF_8)
+                    val regex = Regex("^\\s*vertex\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)", RegexOption.IGNORE_CASE)
+                    var vertexIndex = 0
+                    val triangleStride = 3
+                    for (line in text.lineSequence()) {
+                        val match = regex.find(line) ?: continue
+                        val keepTriangle = (vertexIndex / 3) % triangleStride == 0
+                        vertexIndex++
+                        if (!keepTriangle) continue
+                        for (i in 1..3) vertices.add(match.groupValues[i].toFloat())
+                        if (vertices.size >= 36_000) break
+                    }
+                }
+            }
+            if (vertices.size < 9 || vertices.size % 9 != 0) return null
+            val points = vertices.toFloatArray()
+            var minX = Float.POSITIVE_INFINITY; var minY = minX; var minZ = minX
+            var maxX = Float.NEGATIVE_INFINITY; var maxY = maxX; var maxZ = maxX
+            for (i in points.indices step 3) {
+                minX = kotlin.math.min(minX, points[i]); maxX = kotlin.math.max(maxX, points[i])
+                minY = kotlin.math.min(minY, points[i + 1]); maxY = kotlin.math.max(maxY, points[i + 1])
+                minZ = kotlin.math.min(minZ, points[i + 2]); maxZ = kotlin.math.max(maxZ, points[i + 2])
+            }
+            val cx = (minX + maxX) * 0.5f; val cy = (minY + maxY) * 0.5f; val cz = (minZ + maxZ) * 0.5f
+            data class Face(val xy: FloatArray, val depth: Float, val shade: Float)
+            val faces = ArrayList<Face>(points.size / 9)
+            var minU = Float.POSITIVE_INFINITY; var maxU = Float.NEGATIVE_INFINITY
+            var minV = Float.POSITIVE_INFINITY; var maxV = Float.NEGATIVE_INFINITY
+            for (i in points.indices step 9) {
+                val projected = FloatArray(6)
+                var depth = 0f
+                for (v in 0..2) {
+                    val x = points[i + v * 3] - cx
+                    val y = points[i + v * 3 + 1] - cy
+                    val z = points[i + v * 3 + 2] - cz
+                    val u = (x - y) * 0.7071068f
+                    val w = (x + y) * 0.4082483f - z * 0.8164966f
+                    projected[v * 2] = u; projected[v * 2 + 1] = w
+                    minU = kotlin.math.min(minU, u); maxU = kotlin.math.max(maxU, u)
+                    minV = kotlin.math.min(minV, w); maxV = kotlin.math.max(maxV, w)
+                    depth += x + y + z
+                }
+                val ax=points[i]; val ay=points[i+1]; val az=points[i+2]
+                val bx=points[i+3]; val by=points[i+4]; val bz=points[i+5]
+                val dx=points[i+6]; val dy=points[i+7]; val dz=points[i+8]
+                val nx=(by-ay)*(dz-az)-(bz-az)*(dy-ay)
+                val ny=(bz-az)*(dx-ax)-(bx-ax)*(dz-az)
+                val nz=(bx-ax)*(dy-ay)-(by-ay)*(dx-ax)
+                val norm=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(1e-6f)
+                val light=((nx*0.25f + ny*(-0.35f) + nz*0.9f)/norm).coerceIn(-1f,1f)
+                faces.add(Face(projected, depth, (0.58f + 0.32f * light).coerceIn(0.25f,0.95f)))
+            }
+            val bitmap = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawColor(android.graphics.Color.rgb(24, 31, 43))
+            val spanU = (maxU - minU).coerceAtLeast(0.001f)
+            val spanV = (maxV - minV).coerceAtLeast(0.001f)
+            val scale = minOf(270f / spanU, 142f / spanV)
+            val offsetX = 160f - (minU + maxU) * 0.5f * scale
+            val offsetY = 90f + (minV + maxV) * 0.5f * scale
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.FILL
+            }
+            faces.sortedBy { it.depth }.forEach { face ->
+                val path = android.graphics.Path()
+                path.moveTo(offsetX + face.xy[0] * scale, offsetY - face.xy[1] * scale)
+                path.lineTo(offsetX + face.xy[2] * scale, offsetY - face.xy[3] * scale)
+                path.lineTo(offsetX + face.xy[4] * scale, offsetY - face.xy[5] * scale)
+                path.close()
+                val shade = (face.shade * 255).toInt().coerceIn(0,255)
+                paint.color = android.graphics.Color.rgb((shade * 0.32f).toInt(), (shade * 0.72f).toInt(), shade)
+                canvas.drawPath(path, paint)
+            }
+            try {
+                cached.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            } catch (_: Exception) { /* La vignette reste utilisable même si le cache échoue. */ }
+            bitmap
+        } catch (_: Exception) { null }
+    }
+
+    private fun showLocalLibrary() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 12, 24, 8)
+            setBackgroundColor(Color.rgb(20, 24, 32))
+        }
+        val search = EditText(this).apply {
+            hint = "Rechercher un nom de fichier…"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+        }
+        val categoryFilter = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Tous les fichiers", "STL uniquement", "3MF uniquement", "G-code uniquement"))
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        panel.addView(search)
+        panel.addView(categoryFilter)
+        panel.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Bibliothèque locale")
+            .setView(panel)
+            .setNegativeButton("Fermer", null)
+            .create()
+        panel.addView(action("Importer STL, 3MF ou G-code", true) { dialog.dismiss(); importLibraryFile() })
+
+        fun refreshList(query: String = "", category: String = "Tous les fichiers") {
+            list.removeAllViews()
+            val files = try {
+                libraryDirectory().listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("stl", "3mf", "gcode", "gc") }
+                    ?.sortedByDescending { it.lastModified() } ?: emptyList()
+            } catch (e: Exception) {
+                message("Bibliothèque inaccessible : ${e.message}")
+                emptyList()
+            }
+            val filtered = files.filter { file ->
+                val ext = file.extension.lowercase()
+                val categoryMatches = when (category) {
+                    "STL uniquement" -> ext == "stl"
+                    "3MF uniquement" -> ext == "3mf"
+                    "G-code uniquement" -> ext == "gcode" || ext == "gc"
+                    else -> true
+                }
+                categoryMatches && file.name.contains(query.trim(), ignoreCase = true)
+            }
+            if (filtered.isEmpty()) {
+                list.addView(label(if (files.isEmpty()) "Aucun fichier. Importe un STL, 3MF ou G-code." else "Aucun résultat.", 13f, Color.LTGRAY))
+                return
+            }
+            filtered.forEach { file ->
+                val ext = file.extension.uppercase()
+                val category = when (ext) {
+                    "STL" -> "Modèle STL"
+                    "3MF" -> "Projet 3MF"
+                    else -> "G-code"
+                }
+                val item = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(8, 10, 8, 10)
+                }
+                if (ext == "STL" || ext == "3MF") {
+                    val image = android.widget.ImageView(this).apply {
+                        adjustViewBounds = true
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        setBackgroundColor(Color.rgb(24, 31, 43))
+                        contentDescription = "Aperçu de ${file.name}"
+                    }
+                    val thumbHeight = (120 * resources.displayMetrics.density).toInt()
+                    item.addView(image, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, thumbHeight))
+                    if (ext == "3MF") {
+                        load3mfThumbnail(file)?.let { image.setImageBitmap(it) }
+                    } else {
+                        image.setImageDrawable(null)
+                        image.tag = file.canonicalPath
+                        thread {
+                            val thumbnail = loadOrCreateStlThumbnail(file)
+                            runOnUiThread {
+                                if (image.tag == file.canonicalPath && thumbnail != null) image.setImageBitmap(thumbnail)
+                            }
+                        }
+                    }
+                } else {
+                    val preview = label("▤  G-CODE", 18f, Color.CYAN, true)
+                    preview.gravity = Gravity.CENTER
+                    preview.setBackgroundColor(Color.rgb(24, 31, 43))
+                    item.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (64 * resources.displayMetrics.density).toInt()))
+                }
+                item.addView(label(file.name, 14f, Color.WHITE, true))
+                item.addView(label("$category · ${file.length() / 1024} Ko · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}", 11f, Color.LTGRAY))
+                val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                controls.addView(action(if (ext == "GCODE" || ext == "GC") "Analyser" else "Ouvrir / préparer", false) {
+                    if (ext == "GCODE" || ext == "GC") {
+                        val uri = android.net.Uri.fromFile(file)
+                        android.app.AlertDialog.Builder(this@MainActivity)
+                            .setTitle(file.name)
+                            .setItems(arrayOf("Analyser", "Visualiser couche par couche")) { _, choice ->
+                                if (choice == 0) analyzeGcode(uri) else previewGcode(uri)
+                            }
+                            .setNegativeButton("Annuler", null)
+                            .show()
+                    } else {
+                        recordModelHistory(file)
+                        val uri = android.net.Uri.fromFile(file)
+                        ModelPreviewDialog(this@MainActivity, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                controls.addView(action("Supprimer", false) {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Supprimer ce fichier ?")
+                        .setMessage(file.name)
+                        .setNegativeButton("Annuler", null)
+                        .setPositiveButton("Supprimer") { _, _ ->
+                            if (file.delete()) {
+                                refreshList(search.text.toString(), categoryFilter.selectedItem?.toString() ?: "Tous les fichiers")
+                                message("Fichier supprimé de la bibliothèque.")
+                            } else message("Suppression impossible.")
+                        }.show()
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                item.addView(controls)
+                list.addView(item)
+                val divider = View(this).apply {
+                    setBackgroundColor(Color.rgb(65, 72, 84))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+                }
+                list.addView(divider)
+            }
+        }
+        panel.addView(action("Assembler plusieurs STL", false) {
+            val candidates = try {
+                libraryDirectory().listFiles()?.filter { it.isFile && it.extension.equals("stl", true) }?.sortedBy { it.name } ?: emptyList()
+            } catch (_: Exception) { emptyList() }
+            if (candidates.size < 2) {
+                message("Ajoute au moins deux fichiers STL dans la bibliothèque.")
+            } else {
+                val selected = BooleanArray(candidates.size)
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Choisir les modèles à assembler")
+                    .setMultiChoiceItems(candidates.map { it.name }.toTypedArray(), selected) { _, which, checked -> selected[which] = checked }
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Assembler") { _, _ ->
+                        val chosen = candidates.filterIndexed { index, _ -> selected[index] }
+                        if (chosen.size < 2) {
+                            message("Sélectionne au moins deux STL.")
+                        } else {
+                            message("Assemblage des modèles en cours…")
+                            thread {
+                                try {
+                                    val assembled = assembleStlFiles(chosen)
+                                    runOnUiThread {
+                                        message("Assemblage créé : ${assembled.name}")
+                                        refreshList(search.text.toString(), categoryFilter.selectedItem?.toString() ?: "Tous les fichiers")
+                                    }
+                                } catch (e: Exception) {
+                                    runOnUiThread { message("Assemblage impossible : ${e.message}") }
+                                }
+                            }
+                        }
+                    }.show()
+            }
+        })
+        categoryFilter.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                refreshList(search.text.toString(), categoryFilter.selectedItem?.toString() ?: "Tous les fichiers")
+            }
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) { refreshList(text?.toString().orEmpty(), categoryFilter.selectedItem?.toString() ?: "Tous les fichiers") }
+            override fun afterTextChanged(editable: android.text.Editable?) {}
+        })
+        refreshList()
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82).toInt()
+        )
+    }
+
+    private fun importIntoLibrary(uri: android.net.Uri) {
+        thread {
+            var partialDestination: File? = null
+            try {
+                val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && idx >= 0) cursor.getString(idx) else null
+                } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "fichier"
+                val extension = name.substringAfterLast('.', "").lowercase()
+                if (extension !in listOf("stl", "3mf", "gcode", "gc")) {
+                    throw IOException("Format refusé. Formats acceptés : STL, 3MF et G-code.")
+                }
+                val safeName = name.replace(Regex("""[^A-Za-z0-9._ -]"""), "_").take(110)
+                val directory = libraryDirectory()
+                val base = safeName.substringBeforeLast('.', safeName)
+                val suffix = safeName.substringAfterLast('.', "")
+                var destination = File(directory, safeName)
+                partialDestination = destination
+                var duplicateIndex = 1
+                while (destination.exists()) {
+                    val candidate = if (suffix.isBlank()) "$base ($duplicateIndex)" else "$base ($duplicateIndex).$suffix"
+                    destination = File(directory, candidate)
+                    partialDestination = destination
+                    duplicateIndex++
+                }
+                val input = contentResolver.openInputStream(uri) ?: throw IOException("Fichier source illisible.")
+                input.use { source ->
+                    destination.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 200L * 1024 * 1024) throw IOException("Fichier supérieur à 200 Mo.")
+                            output.write(buffer, 0, count)
                         }
                     }
                 }
-
-                if (temp.length() == 0L ||
-                    temp.length() > 100L * 1024 * 1024
-                ) {
-                    throw IOException("Fichier vide ou supérieur à 100 Mo")
+                if (destination.length() == 0L) {
+                    destination.delete()
+                    throw IOException("Fichier vide.")
                 }
-
-                val fileBody = temp.asRequestBody(
-                    "application/octet-stream".toMediaType()
-                )
-
-                val multipart = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("file", temp.name, fileBody)
-                    .addFormDataPart("select", "true")
-                    .addFormDataPart("print", "true")
-                    .build()
-
-                val response = http.newCall(
-                    request("/api/files/local", "POST", multipart)
-                ).execute()
-
-                val raw = response.body?.string().orEmpty()
-
-                if (!response.isSuccessful) {
-                    throw IOException(
-                        "Upload refusé (${response.code}) : $raw"
-                    )
-                }
-
                 runOnUiThread {
-                    message(
-                        "Fichier envoyé. Vérifie l’écran de l’imprimante et surveille la première couche."
-                    )
-                    refresh()
+                    message("Fichier ajouté à la bibliothèque : ${destination.name}")
+                    showLocalLibrary()
                 }
-
             } catch (e: Exception) {
-                runOnUiThread {
-                    message("Échec envoi : ${e.message}")
-                }
-            } finally {
-                temp?.delete()
+                try { partialDestination?.delete() } catch (_: Exception) {}
+                runOnUiThread { message("Import impossible : ${e.message}") }
             }
         }
     }
 
+    private fun saveGcodeToDevice(file: File) {
+        pendingGcodeFile = file
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, file.name)
+        }
+        startActivityForResult(intent, 43)
+    }
+
     // Caméra en plein écran immersif.
+    private fun createCameraTimelapse() {
+        if (timelapseRunning) {
+            message("Un timelapse est déjà en cours.")
+            return
+        }
+        timelapseRunning = true
+        message("Timelapse démarré : 12 captures sur 2 minutes.")
+        thread {
+            val frames = mutableListOf<android.graphics.Bitmap>()
+            var output: File? = null
+            try {
+                val entity = cameraEntity()
+                repeat(12) { index ->
+                    val response = http.newCall(request("/api/camera_proxy/$entity")).execute()
+                    val bytes = response.body?.bytes() ?: throw IOException("Image caméra vide.")
+                    if (!response.isSuccessful) throw IOException("Home Assistant ${response.code} : caméra indisponible.")
+                    if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) throw IOException("Image caméra vide ou trop volumineuse.")
+                    val source = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: throw IOException("Image caméra illisible.")
+                    val frame = android.graphics.Bitmap.createBitmap(320, 240, android.graphics.Bitmap.Config.ARGB_8888)
+                    val canvas = android.graphics.Canvas(frame)
+                    canvas.drawColor(Color.BLACK)
+                    val scale = minOf(320f / source.width, 240f / source.height)
+                    val width = source.width * scale
+                    val height = source.height * scale
+                    val left = (320f - width) * 0.5f
+                    val top = (240f - height) * 0.5f
+                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+                    canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + width, top + height), paint)
+                    source.recycle()
+                    frames.add(frame)
+                    runOnUiThread { message("Timelapse : capture ${index + 1}/12.") }
+                    if (index < 11) Thread.sleep(10_000L)
+                }
+                val generated = File(cacheDir, "kobra_timelapse_${System.currentTimeMillis()}.gif")
+                output = generated
+                TimelapseGif.encode(frames, generated, 20)
+                runOnUiThread {
+                    pendingTimelapseFile = generated
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/gif"
+                        putExtra(Intent.EXTRA_TITLE, "KobraX_timelapse_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())}.gif")
+                    }
+                    try {
+                        startActivityForResult(intent, 48)
+                    } catch (e: Exception) {
+                        pendingTimelapseFile?.delete()
+                        pendingTimelapseFile = null
+                        message("Impossible d'ouvrir l'enregistrement : ${e.message}")
+                    }
+                }
+            } catch (e: Exception) {
+                output?.delete()
+                runOnUiThread { message("Timelapse interrompu : ${e.message}") }
+            } finally {
+                frames.forEach { if (!it.isRecycled) it.recycle() }
+                timelapseRunning = false
+            }
+        }
+    }
+
+    private fun analyzeCameraWithLocalAi() {
+        val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
+        val model = (prefs.getString("local_ai_model", "") ?: "").trim()
+        if (!isAllowedLocalAiUrl(base)) {
+            message("Adresse Ollama refusée : un serveur strictement local ou Tailscale est requis.")
+            showLocalAiSettings()
+            return
+        }
+        if (model.isBlank()) {
+            message("Configure d'abord un modèle Ollama compatible vision.")
+            showLocalAiSettings()
+            return
+        }
+        message("Capture et analyse visuelle par l'IA locale…")
+        thread {
+            try {
+                val entity = cameraEntity()
+                val response = http.newCall(request("/api/camera_proxy/$entity")).execute()
+                val bytes = response.body?.bytes() ?: throw IOException("Image caméra vide.")
+                if (!response.isSuccessful) throw IOException("Home Assistant ${response.code} : image indisponible.")
+                if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) throw IOException("Image vide ou trop volumineuse.")
+                val source = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: throw IOException("Image caméra illisible.")
+                val ratio = minOf(1f, 768f / maxOf(source.width, source.height).toFloat())
+                val resized = if (ratio < 1f) android.graphics.Bitmap.createScaledBitmap(
+                    source, (source.width * ratio).toInt().coerceAtLeast(1),
+                    (source.height * ratio).toInt().coerceAtLeast(1), true
+                ) else source
+                val jpeg = java.io.ByteArrayOutputStream().use { output ->
+                    resized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, output)
+                    output.toByteArray()
+                }
+                if (resized !== source) resized.recycle()
+                source.recycle()
+                val encoded = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
+                val prompt = "Analyse cette image d'une impression 3D FDM en cours. Recherche uniquement les signes visibles de spaghetti, décollement du plateau, décalage de couches, amas de matière, défaut d'extrusion ou autre échec manifeste. Réponds en français avec : état visuel (normal / anomalie probable / image insuffisante), indices visibles, niveau de confiance et action de vérification prudente. Ne déduis pas les températures ni les paramètres invisibles. Si l'image est ambiguë, dis-le. N'ordonne jamais d'arrêter ou de modifier automatiquement l'imprimante."
+                val payload = JSONObject()
+                    .put("model", model)
+                    .put("prompt", prompt)
+                    .put("images", org.json.JSONArray().put(encoded))
+                    .put("stream", false)
+                val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val aiRequest = Request.Builder().url("$base/api/generate").post(body)
+                    .header("Accept", "application/json").build()
+                val aiResponse = localAiHttp.newCall(aiRequest).execute()
+                val raw = aiResponse.body?.string().orEmpty()
+                if (!aiResponse.isSuccessful) throw IOException("Ollama HTTP ${aiResponse.code} : ${raw.take(500)}")
+                val advice = JSONObject(raw).optString("response").trim()
+                if (advice.isBlank()) throw IOException("Ollama n'a renvoyé aucun diagnostic. Vérifie que le modèle accepte les images.")
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Diagnostic visuel · IA locale")
+                        .setMessage(advice + "\n\nAnalyse expérimentale d'un seul cliché. Elle peut manquer un défaut ou produire un faux positif ; surveille physiquement l'impression. Aucune commande n'a été envoyée.")
+                        .setPositiveButton("Fermer", null)
+                        .show()
+                    message("Analyse visuelle terminée.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Analyse visuelle indisponible : ${e.message}") }
+            }
+        }
+    }
+
+    private fun cameraEntity(): String =
+        (prefs.getString("camera_entity", "camera.anycubic_kobra_x_camera") ?: "camera.anycubic_kobra_x_camera").trim()
+
+    private fun configureCameraEntity() {
+        val input = EditText(this).apply {
+            hint = "camera.nom_entite"
+            setSingleLine(true)
+            setText(cameraEntity())
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Entité caméra Home Assistant")
+            .setMessage("Indique l'identifiant exact de l'entité caméra de l'imprimante.")
+            .setView(input)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val entity = input.text.toString().trim()
+                if (!entity.matches(Regex("^camera\\.[a-zA-Z0-9_]+$"))) {
+                    message("Entité invalide. Format attendu : camera.nom_entite")
+                } else {
+                    prefs.edit().putString("camera_entity", entity).apply()
+                    message("Caméra configurée : $entity")
+                }
+            }
+            .show()
+    }
+
+    private fun cameraSnapshotImage() {
+        message("Capture de la caméra…")
+        thread {
+            try {
+                val entity = cameraEntity()
+                val response = http.newCall(request("/api/camera_proxy/$entity")).execute()
+                val bytes = response.body?.bytes() ?: throw IOException("Image caméra vide.")
+                if (!response.isSuccessful) throw IOException("Home Assistant ${response.code} : image indisponible.")
+                if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) throw IOException("Image vide ou trop volumineuse.")
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: throw IOException("Format d’image caméra non reconnu.")
+                val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES) ?: filesDir
+                if (!directory.exists() && !directory.mkdirs()) throw IOException("Dossier de capture inaccessible.")
+                val file = File(directory, "KobraX_" + System.currentTimeMillis() + ".jpg")
+                file.writeBytes(bytes)
+                runOnUiThread {
+                    val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 12, 12, 12) }
+                    val image = android.widget.ImageView(this).apply {
+                        setImageBitmap(bitmap)
+                        adjustViewBounds = true
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    }
+                    panel.addView(image, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                    panel.addView(label("Capture enregistrée dans les fichiers de l’application : " + file.name, 12f, Color.LTGRAY))
+                    android.app.AlertDialog.Builder(this).setTitle("Instantané Kobra X").setView(panel).setPositiveButton("Fermer", null).show()
+                    message("Instantané enregistré.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Instantané impossible : ${e.message}") }
+            }
+        }
+    }
+
     private fun cameraSnapshot() {
         message("Connexion au flux vidéo de la Kobra X…")
 
         thread {
             try {
-                val entity = "camera.anycubic_kobra_x_camera"
+                val entity = cameraEntity()
 
                 val response = http.newCall(
                     request("/api/states/$entity")
@@ -720,10 +2759,38 @@ class MainActivity : Activity() {
                         null
                     )
 
+                    val cameraContainer = FrameLayout(this).apply {
+                        setBackgroundColor(Color.BLACK)
+                        addView(webView, FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        ))
+                    }
+
+                    val closeButton = TextView(this).apply {
+                        text = "×"
+                        textSize = 30f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        setBackgroundColor(Color.argb(170, 35, 35, 35))
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription = "Fermer la caméra"
+                    }
+                    val density = resources.displayMetrics.density
+                    val closeParams = FrameLayout.LayoutParams(
+                        (48 * density).toInt(), (48 * density).toInt()
+                    ).apply {
+                        gravity = Gravity.TOP or Gravity.END
+                        setMargins(0, (12 * density).toInt(), (12 * density).toInt(), 0)
+                    }
+                    cameraContainer.addView(closeButton, closeParams)
+
                     val dialog = Dialog(this)
                     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-                    dialog.setContentView(webView)
+                    dialog.setContentView(cameraContainer)
                     dialog.setCancelable(true)
+                    closeButton.setOnClickListener { dialog.dismiss() }
 
                     dialog.setOnDismissListener {
                         webView.stopLoading()
@@ -777,7 +2844,12 @@ class MainActivity : Activity() {
     ) = TextView(this).apply {
         this.text = text
         textSize = size
-        setTextColor(color)
+        setTextColor(if (darkTheme) color else when (color) {
+            Color.WHITE -> Color.rgb(28, 35, 44)
+            Color.LTGRAY -> Color.rgb(82, 91, 103)
+            Color.CYAN -> Color.rgb(0, 105, 130)
+            else -> color
+        })
 
         if (bold) {
             setTypeface(null, android.graphics.Typeface.BOLD)
@@ -792,10 +2864,11 @@ class MainActivity : Activity() {
     ) = EditText(this).apply {
         setText(value)
         hint = hintText
-        setTextColor(Color.WHITE)
-        setHintTextColor(Color.GRAY)
+        setTextColor(if (darkTheme) Color.WHITE else Color.rgb(28, 35, 44))
+        setHintTextColor(if (darkTheme) Color.GRAY else Color.rgb(110, 118, 129))
         setSingleLine(true)
         setPadding(12, 8, 12, 8)
+        minHeight = if (tabletMode) (56 * resources.displayMetrics.density).toInt() else (44 * resources.displayMetrics.density).toInt()
     }
 
     private fun textPasswordType() =
@@ -830,15 +2903,19 @@ class MainActivity : Activity() {
     ) = Button(this).apply {
         this.text = text
         isAllCaps = false
-        textSize = 12f
+        textSize = if (tabletMode) 14f else 12f
+        minHeight = if (tabletMode) (54 * resources.displayMetrics.density).toInt() else (44 * resources.displayMetrics.density).toInt()
+        minWidth = if (tabletMode) (112 * resources.displayMetrics.density).toInt() else 0
 
-        setTextColor(Color.WHITE)
+        setTextColor(if (darkTheme || primary) Color.WHITE else Color.rgb(28, 35, 44))
 
         setBackgroundColor(
             if (primary) {
                 Color.rgb(0, 115, 145)
-            } else {
+            } else if (darkTheme) {
                 Color.rgb(43, 51, 63)
+            } else {
+                Color.rgb(224, 230, 237)
             }
         )
 
