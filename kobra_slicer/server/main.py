@@ -109,10 +109,14 @@ def identify_printer():
 @app.get("/api/printer/status")
 def printer_status(authorization: Optional[str] = Header(None)):
     authorize(authorization)
-    try:
-        return monitor.connect_readonly()
-    except PrinterLanError as exc:
-        raise HTTPException(exc.status, str(exc))
+    # Fail closed at the HTTP boundary. The Anycubic credential bootstrap
+    # currently uses plaintext HTTP (/info -> /ctrl); MQTT TLS pinning does
+    # not protect that initial exchange. Never contact the printer here.
+    raise HTTPException(
+        503,
+        "Statut LAN désactivé : le bootstrap des identifiants Anycubic utilise HTTP non chiffré. "
+        "Aucune requête n'a été envoyée à l'imprimante.",
+    )
 
 
 @app.get("/api/printer/identify")
