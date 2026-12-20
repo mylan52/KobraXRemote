@@ -958,10 +958,14 @@ class MainActivity : Activity() {
                         .put("ha_token", currentHaToken)
                         .put("slicer_url", currentSlicerUrl)
                         .put("slicer_token", currentSlicerToken))
-                    prefs.edit().putString("printer_profiles", updated.toString())
+                    host = currentHost
+                    prefs.edit().putString("host", currentHost).putString("token", currentHaToken)
+                        .putString("printer_profiles", updated.toString())
                         .putString("active_printer_profile", name).apply()
                     message("Profil « $name » enregistré dans le stockage chiffré.")
                     dialog.dismiss()
+                    buildUi()
+                    refresh()
                 }.show()
         })
         panel.addView(action("Activer le profil sélectionné", false) {
@@ -1002,7 +1006,9 @@ class MainActivity : Activity() {
             if (updated.length() == profiles.length()) {
                 message("Sélectionne un profil à supprimer.")
             } else {
-                prefs.edit().putString("printer_profiles", updated.toString()).apply()
+                val edit = prefs.edit().putString("printer_profiles", updated.toString())
+                if (prefs.getString("active_printer_profile", "") == name) edit.remove("active_printer_profile")
+                edit.apply()
                 message("Profil « $name » supprimé. La configuration actuellement active n'est pas modifiée.")
                 dialog.dismiss()
             }
