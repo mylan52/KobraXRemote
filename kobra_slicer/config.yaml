@@ -1,7 +1,7 @@
 name: "Kobra X Slicer"
 version: "0.5.0"
 slug: "kobra_x_slicer"
-description: "Tranchage OrcaSlicer et diagnostic LAN en lecture seule pour Anycubic Kobra X."
+description: "Tranchage OrcaSlicer pour Anycubic Kobra X. API privée, jeton de 32 caractères minimum ; statut LAN direct désactivé par sécurité."
 url: "https://github.com/mylan52/KobraXRemote"
 arch:
   - aarch64
