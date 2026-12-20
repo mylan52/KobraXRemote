@@ -172,7 +172,7 @@ class MainActivity : Activity() {
         root.addView(filamentSensorEntityInput)
         root.addView(action("Enregistrer le capteur filament", false) {
             val entity = filamentSensorEntityInput.text.toString().trim()
-            if (entity.isNotEmpty() && !entity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+            if (entity.isNotEmpty() && !entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                 message("Identifiant invalide. Exemple : binary_sensor.capteur_filament")
             } else {
                 prefs.edit().putString("filament_sensor_entity", entity).remove("monitor_filament_state").apply()
@@ -554,7 +554,7 @@ class MainActivity : Activity() {
                     result[name] = JSONObject(raw).optString("state", "—")
                 }
                 val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
-                if (filamentEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                if (filamentEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
                         val sensorResponse = http.newCall(request("/api/states/$filamentEntity")).execute()
                         val sensorRaw = sensorResponse.body?.string().orEmpty()
