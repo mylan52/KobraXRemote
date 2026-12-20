@@ -74,6 +74,9 @@ class ModelPreviewDialog(
     private var cutHeight = 0f
     private var cutAxis = 2
     private var keepAboveCut = false
+    private var textOperation: String? = null
+    private var textContent = ""
+    private var textDepth = 0.6f
     private lateinit var cutAxisSpinner: android.widget.Spinner
     private lateinit var cutHeightInput: EditText
     private lateinit var cutKeepAbove: CheckBox
@@ -397,6 +400,50 @@ class ModelPreviewDialog(
                 }
                 text = if (enabled) "Terminer la sélection de face" else "Sélectionner une face précise"
                 if (enabled) faceStatus.text = "Touche le centre de la face à poser sur le plateau."
+            }
+        })
+
+        panel.addView(TextView(activity).apply {
+            text = "TEXTE EN RELIEF / GRAVURE"
+            textSize = 14f
+            setTextColor(Color.CYAN)
+            setPadding(0, 10, 0, 3)
+        })
+        val modelTextInput = EditText(activity).apply {
+            hint = "Texte court à ajouter (24 caractères maximum)"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+        }
+        panel.addView(modelTextInput)
+        val modelTextDepth = positionInput("Profondeur / hauteur en mm (0,2 à 2,0)")
+        modelTextDepth.setText("0.6")
+        panel.addView(modelTextDepth)
+        panel.addView(TextView(activity).apply {
+            text = "Le texte est placé sur la face supérieure plane. L'engravure est limitée aux triangles coplanaires du dessus ; inspecte le maillage avant tranchage."
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+        })
+        val textRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        textRow.addView(Button(activity).apply {
+            text = "Ajouter en relief"
+            isAllCaps = false
+            setOnClickListener { applyTextOperation("emboss", modelTextInput.text.toString(), modelTextDepth.text.toString()) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        textRow.addView(Button(activity).apply {
+            text = "Graver"
+            isAllCaps = false
+            setOnClickListener { applyTextOperation("engrave", modelTextInput.text.toString(), modelTextDepth.text.toString()) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(textRow)
+        panel.addView(Button(activity).apply {
+            text = "Retirer le texte"
+            isAllCaps = false
+            setOnClickListener {
+                textOperation = null
+                textContent = ""
+                updateTransformedPreview()
+                info.text = info.text.toString() + "\\nTexte retiré."
             }
         })
 
@@ -870,7 +917,7 @@ class ModelPreviewDialog(
         scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
             rotationX != 0f || rotationY != 0f || rotationZ != 0f ||
             offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
-            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace || selectedFaceNormal != null || cutEnabled
+            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace || selectedFaceNormal != null || cutEnabled || textOperation != null
 
     private fun updateDimensionOverlay(model: PreviewMesh) {
         val b = model.bounds
