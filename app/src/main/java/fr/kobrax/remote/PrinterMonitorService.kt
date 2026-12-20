@@ -28,6 +28,8 @@ class PrinterMonitorService : Service() {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(18, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
     @Volatile private var polling = false
     @Volatile private var pollInFlight = false
@@ -89,6 +91,25 @@ class PrinterMonitorService : Service() {
         }
     }
 
+    private fun isAllowedHomeAssistantUrl(value: String): Boolean {
+        return try {
+            val uri = java.net.URI(value)
+            if (uri.scheme !in listOf("http", "https") || uri.userInfo != null ||
+                uri.query != null || uri.fragment != null ||
+                (uri.path != null && uri.path.isNotEmpty()) || uri.host.isNullOrBlank()) return false
+            if (uri.scheme == "https") return true
+            val host = uri.host.lowercase().trimEnd('.')
+            if (host == "localhost" || host == "homeassistant" ||
+                host.endsWith(".local") || host.endsWith(".ts.net")) return true
+            if (!host.matches(Regex("^[0-9]{1,3}(\\\\.[0-9]{1,3}){3}$"))) return false
+            val address = java.net.InetAddress.getByName(host)
+            if (address !is java.net.Inet4Address) return false
+            val octets = address.address.map { it.toInt() and 0xff }
+            address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress ||
+                (octets[0] == 100 && octets[1] in 64..127)
+        } catch (_: Exception) { false }
+    }
+
     private fun state(entity: String, host: String, token: String): String {
         val request = Request.Builder()
             .url("$host/api/states/$entity")
@@ -108,8 +129,9 @@ class PrinterMonitorService : Service() {
         pollInFlight = true
         val host = (prefs.getString("host", "") ?: "").trim().trimEnd('/')
         val token = prefs.getString("token", "") ?: ""
-        if (host.isBlank() || token.isBlank()) {
-            showAlert("Surveillance interrompue", "La configuration Home Assistant est absente.")
+        if (host.isBlank() || token.isBlank() || !isAllowedHomeAssistantUrl(host)) {
+            showAlert("Surveillance interrompue", "La configuration Home Assistant est absente ou l'adresse n'est pas autorisée.")
+            prefs.edit().putBoolean("monitor_enabled", false).apply()
             stopSelf()
             return
         }
