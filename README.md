@@ -31,7 +31,7 @@ L'outil de coupe horizontale permet de conserver la partie située au-dessus ou 
 
 L'analyse locale fournit les dimensions, le volume, la surface, les arêtes ouvertes, les arêtes non-manifold, les triangles dégénérés ou dupliqués et une estimation heuristique des surplombs/risques. Le nettoyage automatique ne supprime que les triangles dégénérés et dupliqués ; il ne rebouche pas les trous et ne corrige pas les auto-intersections.
 
-La bibliothèque locale conserve les STL, 3MF et G-code importés, avec recherche, filtres, historique et analyse/aperçu G-code. L'aperçu G-code est une visualisation passive : il ne transmet jamais les commandes à l'imprimante.
+La bibliothèque locale conserve les STL, 3MF et G-code importés, avec recherche, filtres, historique et analyse/aperçu G-code. Elle affiche les miniatures intégrées aux projets 3MF et génère en arrière-plan des miniatures isométriques mises en cache pour les STL. La mesure à deux points utilise désormais une intersection rayon/triangle pour viser la surface réelle du maillage, avec accrochage au sommet en secours. L'aperçu G-code est une visualisation passive : il ne transmet jamais les commandes à l'imprimante.
 
 ## Limites de sécurité concernant le LAN Anycubic
 
