@@ -82,6 +82,9 @@ class ModelPreviewDialog(
     private var textOperation: String? = null
     private var textContent = ""
     private var textDepth = 0.6f
+    private val supportPaintStates = LinkedHashMap<Int, Int>()
+    private var lastPreparedMesh: PreviewMesh? = null
+    private var lastTransformFingerprint = ""
     private lateinit var cutAxisSpinner: android.widget.Spinner
     private lateinit var cutHeightInput: EditText
     private lateinit var cutKeepAbove: CheckBox
@@ -451,6 +454,50 @@ class ModelPreviewDialog(
                 info.text = info.text.toString() + "\nTexte retiré."
             }
         })
+
+        panel.addView(TextView(activity).apply {
+            text = "SUPPORTS PEINTS / ZONES À ÉVITER"
+            textSize = 14f
+            setTextColor(Color.CYAN)
+            setPadding(0, 10, 0, 3)
+        })
+        panel.addView(TextView(activity).apply {
+            text = "Active les supports automatiques dans les réglages slicer. Touche les triangles du modèle pour forcer ou bloquer localement les supports. Les marques sont exportées dans un projet 3MF."
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+        })
+        val supportPaintRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        supportPaintRow.addView(Button(activity).apply {
+            text = "Forcer"
+            isAllCaps = false
+            setOnClickListener { startSupportPainting(1) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        supportPaintRow.addView(Button(activity).apply {
+            text = "Bloquer"
+            isAllCaps = false
+            setOnClickListener { startSupportPainting(2) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(supportPaintRow)
+        val supportActionRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        supportActionRow.addView(Button(activity).apply {
+            text = "Terminer"
+            isAllCaps = false
+            setOnClickListener {
+                preview.setSupportPaintMode(false, null)
+                info.text = "Peinture des supports terminée · ${supportPaintStates.size} triangles marqués."
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        supportActionRow.addView(Button(activity).apply {
+            text = "Effacer"
+            isAllCaps = false
+            setOnClickListener {
+                supportPaintStates.clear()
+                preview.setPaintedSupportTriangles(emptyMap())
+                preview.setSupportPaintMode(false, null)
+                info.text = "Toutes les marques de supports ont été effacées."
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(supportActionRow)
 
         panel.addView(TextView(activity).apply { text = "DÉCOUPE PLANAIRE (AXES OU NORMALE LIBRE)"; textSize = 14f; setTextColor(Color.CYAN) })
         panel.addView(TextView(activity).apply { text = "Coupe le maillage selon X/Y/Z ou selon un plan défini par sa normale et son décalage. La section créée reste ouverte : vérifie le résultat dans le slicer avant impression."; textSize = 11f; setTextColor(Color.LTGRAY) })
@@ -989,7 +1036,7 @@ class ModelPreviewDialog(
         scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
             rotationX != 0f || rotationY != 0f || rotationZ != 0f ||
             offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
-            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace || selectedFaceNormal != null || cutEnabled || textOperation != null
+            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace || selectedFaceNormal != null || cutEnabled || textOperation != null || supportPaintStates.isNotEmpty()
 
     private fun updateDimensionOverlay(model: PreviewMesh) {
         val b = model.bounds
