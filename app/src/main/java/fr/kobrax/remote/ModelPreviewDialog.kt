@@ -1112,11 +1112,57 @@ class ModelPreviewDialog(
         }
     }
 
+    private fun addInsertHole(xText: String, yText: String, diameterText: String, depthText: String) {
+        val mesh = lastPreparedMesh ?: run {
+            info.text = "Le modèle n'est pas encore prêt."
+            return
+        }
+        if (insertHoles.size >= 12) {
+            info.text = "Limite de 12 trous par modèle atteinte."
+            return
+        }
+        val bounds = mesh.bounds
+        val x = xText.trim().replace(',', '.').takeIf { it.isNotBlank() }?.toFloatOrNull()
+            ?: (bounds[0] + bounds[3]) * 0.5f
+        val y = yText.trim().replace(',', '.').takeIf { it.isNotBlank() }?.toFloatOrNull()
+            ?: (bounds[1] + bounds[4]) * 0.5f
+        val diameter = diameterText.trim().replace(',', '.').toFloatOrNull()
+        val depth = depthText.trim().replace(',', '.').toFloatOrNull()
+        val radius = (diameter ?: 0f) * 0.5f
+        val height = bounds[5] - bounds[2]
+        if (!x.isFinite() || !y.isFinite() || diameter == null || depth == null ||
+            !diameter.isFinite() || !depth.isFinite() || diameter < 1f || diameter > 30f ||
+            depth < 1f || depth > height || x - radius < bounds[0] || x + radius > bounds[3] ||
+            y - radius < bounds[1] || y + radius > bounds[4]) {
+            info.text = "Trou invalide : vérifie le centre, le diamètre (1–30 mm) et la profondeur (1 mm à la hauteur du modèle)."
+            return
+        }
+        if (insertHoles.any { kotlin.math.hypot((it.x - x).toDouble(), (it.y - y).toDouble()) < (it.diameter + diameter) * 0.55 }) {
+            info.text = "Ce trou chevauche déjà un autre perçage."
+            return
+        }
+        insertHoles.add(InsertHole(x, y, diameter, depth))
+        updateHoleStatus()
+        info.text = "Trou d'insert ajouté en X=" + String.format(java.util.Locale.FRANCE, "%.1f", x) +
+            " · Y=" + String.format(java.util.Locale.FRANCE, "%.1f", y) + "."
+    }
+
+    private fun updateHoleStatus() {
+        if (!::holeStatus.isInitialized) return
+        holeStatus.text = if (insertHoles.isEmpty()) "Aucun trou d'insert." else
+            insertHoles.mapIndexed { index, hole ->
+                (index + 1).toString() + ". X " + String.format(java.util.Locale.FRANCE, "%.1f", hole.x) +
+                    " · Y " + String.format(java.util.Locale.FRANCE, "%.1f", hole.y) +
+                    " · Ø " + String.format(java.util.Locale.FRANCE, "%.1f", hole.diameter) +
+                    " · profondeur " + String.format(java.util.Locale.FRANCE, "%.1f", hole.depth) + " mm"
+            }.joinToString("\n")
+    }
+
     private fun hasTransform(): Boolean =
         scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
             rotationX != 0f || rotationY != 0f || rotationZ != 0f ||
             offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
-            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace || selectedFaceNormal != null || cutEnabled || textOperation != null || supportPaintStates.isNotEmpty()
+            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace || selectedFaceNormal != null || cutEnabled || textOperation != null || supportPaintStates.isNotEmpty() || insertHoles.isNotEmpty()
 
     private fun updateDimensionOverlay(model: PreviewMesh) {
         val b = model.bounds
