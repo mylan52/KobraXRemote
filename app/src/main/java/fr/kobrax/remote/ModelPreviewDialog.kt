@@ -70,6 +70,7 @@ class ModelPreviewDialog(
     private var mirrorY = false
     private var mirrorZ = false
     private var duplicateCount = 1
+    private var alignLargestFace = false
     private lateinit var duplicateInput: EditText
     private lateinit var positionXInput: EditText
     private lateinit var positionYInput: EditText
@@ -330,7 +331,7 @@ class ModelPreviewDialog(
         fun alignButton(label: String, rx: Int, ry: Int, rz: Int) {
             alignRow.addView(Button(activity).apply {
                 text = label; isAllCaps = false
-                setOnClickListener { rotationX = rx.toFloat(); rotationY = ry.toFloat(); rotationZ = rz.toFloat(); updateTransformedPreview() }
+                setOnClickListener { alignLargestFace = false; rotationX = rx.toFloat(); rotationY = ry.toFloat(); rotationZ = rz.toFloat(); updateTransformedPreview() }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         alignButton("Dessus", 0, 0, 0)
@@ -348,6 +349,19 @@ class ModelPreviewDialog(
         alignButton2("Avant", 90, 0, 0)
         alignButton2("Arrière", 270, 0, 0)
         panel.addView(alignRow2)
+        panel.addView(Button(activity).apply {
+            text = "Aligner automatiquement la plus grande face triangulaire"
+            isAllCaps = false
+            setOnClickListener {
+                alignLargestFace = true
+                updateTransformedPreview()
+                info.text = "Alignement approximatif : normale du plus grand triangle placée vers le haut. Vérifie le résultat visuellement."
+            }
+        })
+        panel.addView(TextView(activity).apply {
+            text = "Cette fonction aligne le triangle de plus grande aire ; elle ne détecte pas les faces planes connectées."
+            textSize = 11f; setTextColor(Color.LTGRAY)
+        })
 
         panel.addView(TextView(activity).apply {
             text = "ORIENTATION DU MODÈLE"
@@ -378,6 +392,7 @@ class ModelPreviewDialog(
                 text = "+90°"
                 isAllCaps = false
                 setOnClickListener {
+                    alignLargestFace = false
                     change((current() + 90f) % 360f)
                     line.findViewWithTag<TextView>("rotation_$axis")?.text = "Rotation $axis : ${current()}°"
                     updateTransformedPreview()
@@ -387,6 +402,7 @@ class ModelPreviewDialog(
                 text = "−90°"
                 isAllCaps = false
                 setOnClickListener {
+                    alignLargestFace = false
                     change((current() + 270f) % 360f)
                     line.findViewWithTag<TextView>("rotation_$axis")?.text = "Rotation $axis : ${current()}°"
                     updateTransformedPreview()
@@ -402,6 +418,7 @@ class ModelPreviewDialog(
             isAllCaps = false
             setOnClickListener {
                 this@ModelPreviewDialog.rotationX = 0f; this@ModelPreviewDialog.rotationY = 0f; this@ModelPreviewDialog.rotationZ = 0f
+                alignLargestFace = false
                 layFlat.isChecked = true
                 panel.findViewWithTag<TextView>("rotation_X")?.text = "Rotation X : 0°"
                 panel.findViewWithTag<TextView>("rotation_Y")?.text = "Rotation Y : 0°"
@@ -713,7 +730,7 @@ class ModelPreviewDialog(
         scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
             rotationX != 0f || rotationY != 0f || rotationZ != 0f ||
             offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
-            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1
+            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace
 
     private fun updateDimensionOverlay(model: PreviewMesh) {
         val b = model.bounds
@@ -723,7 +740,8 @@ class ModelPreviewDialog(
 
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
-        val transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+        var transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+        if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
         val displayed = transformed.duplicated(duplicateCount)
         preview.setModel(displayed)
         updateDimensionOverlay(displayed)
@@ -735,7 +753,8 @@ class ModelPreviewDialog(
 
     private fun createTransformedStl(): File {
         val model = originalModel ?: throw IOException("Modèle non chargé.")
-        val prepared = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+        var prepared = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+        if (alignLargestFace) prepared = prepared.alignedToLargestFace(offsetX, offsetY, offsetZ)
         val transformed = prepared.duplicated(duplicateCount)
         val points = transformed.triangles
         val file = File(activity.cacheDir, "modele_prepare_${System.currentTimeMillis()}.stl")
@@ -1089,6 +1108,60 @@ private data class PreviewMesh(
         }
         if (kept.isEmpty()) throw IOException("La réparation supprimerait tout le maillage.")
         return fromTriangles(kept.toFloatArray())
+    }
+
+    fun alignedToLargestFace(offsetX: Float, offsetY: Float, offsetZ: Float): PreviewMesh {
+        var bestArea = 0f
+        var nx = 0f; var ny = 0f; var nz = 1f
+        for (i in triangles.indices step 9) {
+            val ux = triangles[i + 3] - triangles[i]
+            val uy = triangles[i + 4] - triangles[i + 1]
+            val uz = triangles[i + 5] - triangles[i + 2]
+            val vx = triangles[i + 6] - triangles[i]
+            val vy = triangles[i + 7] - triangles[i + 1]
+            val vz = triangles[i + 8] - triangles[i + 2]
+            val tx = uy * vz - uz * vy
+            val ty = uz * vx - ux * vz
+            val tz = ux * vy - uy * vx
+            val area = sqrt(tx * tx + ty * ty + tz * tz)
+            if (area > bestArea) { bestArea = area; nx = tx / area; ny = ty / area; nz = tz / area }
+        }
+        if (bestArea <= 1e-8f) return this
+        if (nz < 0f) { nx = -nx; ny = -ny; nz = -nz }
+        var axisX = ny
+        var axisY = -nx
+        val axisZ = 0f
+        val axisLength = sqrt(axisX * axisX + axisY * axisY)
+        val angle = kotlin.math.acos(nz.coerceIn(-1f, 1f))
+        if (axisLength > 1e-6f) { axisX /= axisLength; axisY /= axisLength }
+        else { axisX = 1f; axisY = 0f }
+        val cosine = cos(angle)
+        val sine = sin(angle)
+        val cx = (bounds[0] + bounds[3]) * 0.5f
+        val cy = (bounds[1] + bounds[4]) * 0.5f
+        val cz = (bounds[2] + bounds[5]) * 0.5f
+        val rotated = triangles.copyOf()
+        for (i in rotated.indices step 3) {
+            val x = rotated[i] - cx; val y = rotated[i + 1] - cy; val z = rotated[i + 2] - cz
+            val dot = axisX * x + axisY * y
+            val crossX = axisY * z
+            val crossY = -axisX * z
+            val crossZ = axisX * y - axisY * x
+            rotated[i] = x * cosine + crossX * sine + axisX * dot * (1f - cosine)
+            rotated[i + 1] = y * cosine + crossY * sine + axisY * dot * (1f - cosine)
+            rotated[i + 2] = z * cosine + crossZ * sine
+        }
+        val rotatedMesh = fromTriangles(rotated)
+        val centerX = (rotatedMesh.bounds[0] + rotatedMesh.bounds[3]) * 0.5f
+        val centerY = (rotatedMesh.bounds[1] + rotatedMesh.bounds[4]) * 0.5f
+        val minZ = rotatedMesh.bounds[2]
+        val placed = rotatedMesh.triangles.copyOf()
+        for (i in placed.indices step 3) {
+            placed[i] = placed[i] - centerX + offsetX
+            placed[i + 1] = placed[i + 1] - centerY + offsetY
+            placed[i + 2] = placed[i + 2] - minZ + offsetZ
+        }
+        return fromTriangles(placed)
     }
 
     fun transformed(
