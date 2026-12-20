@@ -1713,7 +1713,7 @@ class MainActivity : Activity() {
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
-                        if (total > 5 * 1024 * 1024) return@use null
+                        if (total > 5 * 1024 * 1024) throw IOException("Vignette 3MF trop volumineuse.")
                         output.write(buffer, 0, count)
                     }
                     output.toByteArray()
