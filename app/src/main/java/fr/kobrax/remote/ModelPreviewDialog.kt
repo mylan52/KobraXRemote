@@ -2009,6 +2009,14 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
     @Volatile private var measurementCallback: ((FloatArray) -> Unit)? = null
     private var faceSelectionMode = false
     @Volatile private var faceSelectionCallback: ((FloatArray) -> Unit)? = null
+    @Volatile private var supportPaintMode = false
+    @Volatile private var supportPaintCallback: ((Int) -> Unit)? = null
+    @Volatile private var lastPickedTriangleIndex = -1
+    @Volatile private var paintedSupportStates: Map<Int, Int> = emptyMap()
+    private var paintEnforcerBufferId = 0
+    private var paintBlockerBufferId = 0
+    private var paintEnforcerVertexCount = 0
+    private var paintBlockerVertexCount = 0
     private val pickLock = Any()
     private val pickMvp = FloatArray(16)
     @Volatile private var pickWidth = 1
@@ -2077,7 +2085,19 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         faceSelectionCallback = if (enabled) callback else null
     }
 
+    fun setSupportPaintMode(enabled: Boolean, callback: ((Int) -> Unit)?) {
+        supportPaintMode = enabled
+        supportPaintCallback = if (enabled) callback else null
+    }
+
+    fun setPaintedSupportTriangles(states: Map<Int, Int>) {
+        paintedSupportStates = HashMap(states)
+        queueEvent { uploadPaintedSupportBuffers() }
+        requestRender()
+    }
+
     private fun pickNearestVertex(screenX: Float, screenY: Float): FloatArray? {
+        lastPickedTriangleIndex = -1
         val current = mesh ?: return null
         val matrix = FloatArray(16)
         val width: Int
@@ -2114,6 +2134,7 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
                 val normalize = 1.65f / extent
                 val coords = current.triangles
                 var bestT = Float.POSITIVE_INFINITY
+                var bestTriangleIndex = -1
                 var hitX = 0f; var hitY = 0f; var hitZ = 0f
                 for (i in coords.indices step 9) {
                     val ax=(coords[i]-centerX)*normalize; val ay=(coords[i+1]-centerY)*normalize; val az=(coords[i+2]-centerZ)*normalize
@@ -2136,11 +2157,15 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
                     val t=(e2x*qx+e2y*qy+e2z*qz)*invDet
                     if (t<=0f || t>=bestT) continue
                     bestT=t
+                    bestTriangleIndex = i / 9
                     hitX=(ax+u*e1x+v*e2x)/normalize+centerX
                     hitY=(ay+u*e1y+v*e2y)/normalize+centerY
                     hitZ=(az+u*e1z+v*e2z)/normalize+centerZ
                 }
-                if (bestT.isFinite()) return floatArrayOf(hitX, hitY, hitZ)
+                if (bestT.isFinite()) {
+                    lastPickedTriangleIndex = bestTriangleIndex
+                    return floatArrayOf(hitX, hitY, hitZ)
+                }
             }
         }
         val b = current.bounds
@@ -2191,6 +2216,11 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         return if (found && bestDistance <= threshold * threshold) {
             floatArrayOf(bestX, bestY, bestZ)
         } else null
+    }
+
+    private fun pickNearestTriangleIndex(screenX: Float, screenY: Float): Int? {
+        pickNearestVertex(screenX, screenY) ?: return null
+        return lastPickedTriangleIndex.takeIf { it >= 0 }
     }
 
     private fun pickNearestFaceNormal(screenX: Float, screenY: Float): FloatArray? {
