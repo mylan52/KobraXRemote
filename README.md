@@ -2,11 +2,11 @@
 
 Projet Android + Home Assistant pour préparer des fichiers d'impression destinés à l'Anycubic Kobra X, avec OrcaSlicer exécuté localement sur un Raspberry Pi 5.
 
-> **État actuel :** le tranchage et le téléchargement du G-code sont disponibles. L'envoi direct du G-code à l'imprimante et les commandes physiques depuis le module de tranchage ne sont pas implémentés. Les essais mécaniques sur une imprimante réelle restent distincts des tests logiciels CI.
+> **État actuel :** le tranchage et le téléchargement du G-code sont disponibles. L'application Android peut aussi envoyer un G-code déjà tranché à la Kobra X via l'API OctoPrint de l'intégration Anycubic dans Home Assistant. Le module OrcaSlicer du Raspberry Pi ne commande jamais directement l'imprimante par le protocole LAN Anycubic. Le premier lancement doit être surveillé physiquement.
 
 ## Architecture
 
-- **Application Android** : interface mobile pour accéder au service de tranchage et récupérer le G-code généré.
+- **Application Android** : contrôle Home Assistant, préparation des modèles, accès au service de tranchage, téléchargement et envoi sécurisé du G-code via Home Assistant.
 - **Add-on Home Assistant OS** (dossier `kobra_slicer/`) : API privée sur le port TCP 8098, moteur OrcaSlicer 2.5.4 et profils Anycubic, dont le profil Kobra X 0,4 mm.
 - **Réseau** : accès prévu via le réseau privé/Tailscale. Le port 8098 utilise HTTP ; ne pas l'exposer sur Internet et ne pas créer de redirection de port sur le routeur.
 
@@ -19,6 +19,7 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Tranchage avec OrcaSlicer sur le Raspberry Pi.
 - Consultation de l'état d'une tâche et de ses statistiques.
 - Téléchargement du G-code généré vers le téléphone, puis enregistrement local.
+- Envoi d'un fichier `.gcode` ou `.gco` déjà tranché via `POST /api/files/local` de l'API OctoPrint exposée par l'intégration Anycubic dans Home Assistant, avec sélection et démarrage après confirmation explicite.
 - Surveillance Home Assistant en arrière-plan via un service Android au premier plan : perte/rétablissement de connexion, fin d'impression, état d'erreur et capteur de fin de filament facultatif. Android 15 peut limiter la durée quotidienne d'un service de type synchronisation ; l'application signale son interruption.
 - Widget Android de statut/progression, thèmes sombre et clair, disposition tablette et icône dédiée.
 - Jusqu'à 12 profils de connexion multi-imprimantes. Chaque profil mémorise l'adresse Home Assistant, son jeton, l'URL du service slicer et son jeton API dans les préférences chiffrées Android. Chaque profil doit pointer vers un service slicer configuré pour son imprimante.
@@ -28,7 +29,7 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Réglages slicer courants : profils de qualité et filament, températures, hauteur de couche, remplissage/motif, parois, couches supérieures/inférieures, supports automatiques normaux/arborescents, angle, style, espacement et facteur de vitesse. Profils personnalisés, comparaison de remplissages et estimation de durée/filament/coût.
 - Authentification de l'API du slicer par jeton Bearer d'au moins 32 caractères aléatoires.
 
-Le G-code téléchargé doit être vérifié avant toute utilisation. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
+Pour autoriser l'envoi depuis l'application, activer « Allow slicer uploads » dans la configuration de l'intégration Anycubic. Seuls les fichiers `.gcode` et `.gco` sont acceptés. Le G-code doit être tranché pour la Kobra X. Vérifier le plateau, l'outil, les températures et les macros avant confirmation ; surveiller la première couche et ne jamais lancer une première impression sans surveillance. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
 
 ## Préparation et analyse locale des modèles
 
