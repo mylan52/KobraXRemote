@@ -432,11 +432,16 @@ class ModelPreviewDialog(
                 if (!cutEnabled) {
                     info.text = "Applique d'abord une découpe pour séparer le modèle."
                 } else {
-                    try {
-                        val files = exportSplitParts()
-                        info.text = "Deux fichiers créés : ${files.first().name} et ${files.last().name}. Sections ouvertes : vérifie-les dans le slicer."
-                    } catch (e: Exception) {
-                        info.text = "Export des parties impossible : ${e.message}"
+                    info.text = "Export des deux parties en cours…"
+                    thread {
+                        try {
+                            val files = exportSplitParts()
+                            activity.runOnUiThread {
+                                info.text = "Deux fichiers créés : ${files.first().name} et ${files.last().name}. Sections ouvertes : vérifie-les dans le slicer."
+                            }
+                        } catch (e: Exception) {
+                            activity.runOnUiThread { info.text = "Export des parties impossible : ${e.message}" }
+                        }
                     }
                 }
             }
