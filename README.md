@@ -23,6 +23,16 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 
 Le G-code téléchargé doit être vérifié avant toute utilisation. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
 
+## Préparation et analyse locale des modèles
+
+L'aperçu Android prend en charge les transformations suivantes avant l'envoi au slicer : redimensionnement uniforme ou par axe, dimensions en millimètres, rotations, décalages XYZ, symétries, duplication, mise à plat et sélection d'une face à poser. Les transformations sont exportées dans un STL temporaire ; le fichier source reste inchangé.
+
+L'outil de coupe horizontale permet de conserver la partie située au-dessus ou au-dessous d'un plan Z et d'exporter les deux parties dans la bibliothèque locale. **Les surfaces de coupe ne sont pas refermées automatiquement** : le maillage résultant peut être ouvert et doit être inspecté/réparé dans un outil adapté avant toute impression.
+
+L'analyse locale fournit les dimensions, le volume, la surface, les arêtes ouvertes, les arêtes non-manifold, les triangles dégénérés ou dupliqués et une estimation heuristique des surplombs/risques. Le nettoyage automatique ne supprime que les triangles dégénérés et dupliqués ; il ne rebouche pas les trous et ne corrige pas les auto-intersections.
+
+La bibliothèque locale conserve les STL, 3MF et G-code importés, avec recherche, filtres, historique et analyse/aperçu G-code. L'aperçu G-code est une visualisation passive : il ne transmet jamais les commandes à l'imprimante.
+
 ## Limites de sécurité concernant le LAN Anycubic
 
 Les endpoints de statut MQTT et d'identification LAN sont volontairement désactivés (HTTP 503) : le mécanisme de récupération initiale des identifiants Anycubic utilise actuellement un échange HTTP non chiffré. Le certificat client éventuellement importé ne protège pas cet échange initial.
