@@ -742,7 +742,7 @@ class MainActivity : Activity() {
             setTextColor(Color.DKGRAY)
         }
         panel.addView(supportsEnabled)
-        val supportTypes = listOf("normal(auto)", "tree(auto)", "normal(manual)", "tree(manual)")
+        val supportTypes = listOf("normal(auto)", "tree(auto)")
         val supportType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, supportTypes)
             setSelection(supportTypes.indexOf(prefs.getString("slicer_support_type", "normal(auto)")).coerceAtLeast(0))
@@ -1002,7 +1002,13 @@ class MainActivity : Activity() {
                 val cost = metrics.filamentGrams?.let { it / 1000.0 * pricePerKg }
                 runOnUiThread {
                     val stats = result.optJSONObject("statistics")
+                    val supportSummary = if (supportEnabled) {
+                        "Supports : activés · $supportTypeValue · $supportStyleValue · angle $supportAngleValue°" +
+                            (if (supportOnBedValue) " · plateau uniquement" else "") +
+                            " · espacement " + String.format(java.util.Locale.FRANCE, "%.1f", supportSpacingValue) + " mm\n"
+                    } else "Supports : désactivés\n"
                     val info = "Tranchage terminé.\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
+                        supportSummary +
                         "Durée estimée : ${metrics.durationText}\n" +
                         "Filament estimé : ${metrics.filamentText}\n" +
                         "Coût estimé : ${cost?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it) } ?: "Indisponible (poids absent du G-code)"}\n" +
