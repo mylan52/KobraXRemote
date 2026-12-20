@@ -735,6 +735,44 @@ class MainActivity : Activity() {
         panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
         val infill = SeekBar(this).apply { max = 100; progress = prefs.getInt("slicer_infill", 15) }
         panel.addView(infill)
+        panel.addView(label("Hauteur de couche (mm)", 13f, Color.DKGRAY, true))
+        val layerHeights = listOf("Profil par défaut", "0.08", "0.12", "0.16", "0.20", "0.24", "0.28", "0.32")
+        val layerHeight = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, layerHeights)
+            setSelection(layerHeights.indexOf(prefs.getString("slicer_layer_height", "Profil par défaut")).coerceAtLeast(0))
+        }
+        panel.addView(layerHeight)
+        panel.addView(label("Motif de remplissage", 13f, Color.DKGRAY, true))
+        val infillPatterns = listOf("rectilinear", "grid", "triangles", "stars", "cubic", "gyroid", "honeycomb", "3dhoneycomb", "adaptivecubic", "lightning")
+        val infillPattern = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, infillPatterns)
+            setSelection(infillPatterns.indexOf(prefs.getString("slicer_infill_pattern", "gyroid")).coerceAtLeast(0))
+        }
+        panel.addView(infillPattern)
+        val wallLoops = SeekBar(this).apply { max = 9; progress = (prefs.getInt("slicer_wall_loops", 2) - 1).coerceIn(0, 9) }
+        val wallLabel = label("Parois : " + (wallLoops.progress + 1), 12f, Color.DKGRAY)
+        wallLoops.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { wallLabel.text = "Parois : " + (value + 1) }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(label("Nombre de parois", 13f, Color.DKGRAY, true)); panel.addView(wallLabel); panel.addView(wallLoops)
+        val topLayers = SeekBar(this).apply { max = 20; progress = prefs.getInt("slicer_top_layers", 5).coerceIn(0, 20) }
+        val topLabel = label("Couches supérieures : " + topLayers.progress, 12f, Color.DKGRAY)
+        topLayers.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { topLabel.text = "Couches supérieures : " + value }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(label("Dessus", 13f, Color.DKGRAY, true)); panel.addView(topLabel); panel.addView(topLayers)
+        val bottomLayers = SeekBar(this).apply { max = 20; progress = prefs.getInt("slicer_bottom_layers", 4).coerceIn(0, 20) }
+        val bottomLabel = label("Couches inférieures : " + bottomLayers.progress, 12f, Color.DKGRAY)
+        bottomLayers.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { bottomLabel.text = "Couches inférieures : " + value }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(label("Dessous", 13f, Color.DKGRAY, true)); panel.addView(bottomLabel); panel.addView(bottomLayers)
         panel.addView(label("Supports", 13f, Color.DKGRAY, true))
         val supportsEnabled = CheckBox(this).apply {
             text = "Générer automatiquement des supports"
@@ -812,6 +850,11 @@ class MainActivity : Activity() {
                     .putString("slicer_process", process.selectedItem.toString())
                     .putString("slicer_filament", filament.selectedItem.toString())
                     .putInt("slicer_infill", infill.progress)
+                    .putString("slicer_layer_height", layerHeight.selectedItem.toString())
+                    .putString("slicer_infill_pattern", infillPattern.selectedItem.toString())
+                    .putInt("slicer_wall_loops", wallLoops.progress + 1)
+                    .putInt("slicer_top_layers", topLayers.progress)
+                    .putInt("slicer_bottom_layers", bottomLayers.progress)
                     .putBoolean("slicer_supports", supportsEnabled.isChecked)
                     .putString("slicer_support_type", supportType.selectedItem.toString())
                     .putString("slicer_support_style", supportStyle.selectedItem.toString())
@@ -972,6 +1015,11 @@ class MainActivity : Activity() {
                 val processName = prefs.getString("slicer_process", "0.20mm Standard") ?: "0.20mm Standard"
                 val filamentName = prefs.getString("slicer_filament", "Anycubic PLA") ?: "Anycubic PLA"
                 val infillValue = prefs.getInt("slicer_infill", 15)
+                val layerHeightValue = prefs.getString("slicer_layer_height", "Profil par défaut") ?: "Profil par défaut"
+                val infillPatternValue = prefs.getString("slicer_infill_pattern", "gyroid") ?: "gyroid"
+                val wallLoopsValue = prefs.getInt("slicer_wall_loops", 2)
+                val topLayersValue = prefs.getInt("slicer_top_layers", 5)
+                val bottomLayersValue = prefs.getInt("slicer_bottom_layers", 4)
                 val supportEnabled = prefs.getBoolean("slicer_supports", false)
                 val supportTypeValue = prefs.getString("slicer_support_type", "normal(auto)") ?: "normal(auto)"
                 val supportStyleValue = prefs.getString("slicer_support_style", "default") ?: "default"
@@ -980,6 +1028,11 @@ class MainActivity : Activity() {
                 val supportSpacingValue = prefs.getInt("slicer_support_spacing_tenths", 25) / 10.0
                 val options = JSONObject().put("process", processName).put("filament", filamentName)
                     .put("infill", infillValue).put("plate", 0)
+                    .put("layer_height", if (layerHeightValue == "Profil par défaut") JSONObject.NULL else layerHeightValue.toDouble())
+                    .put("infill_pattern", infillPatternValue)
+                    .put("wall_loops", wallLoopsValue)
+                    .put("top_shell_layers", topLayersValue)
+                    .put("bottom_shell_layers", bottomLayersValue)
                     .put("supports", supportEnabled).put("support_type", supportTypeValue)
                     .put("support_style", supportStyleValue)
                     .put("support_threshold_angle", supportAngleValue)
