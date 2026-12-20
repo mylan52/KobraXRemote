@@ -364,6 +364,91 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun toggleMonitoring() {
+        if (monitorActive) {
+            monitorActive = false
+            prefs.edit().putBoolean("monitor_enabled", false).apply()
+            monitorHandler.removeCallbacks(monitorTask)
+            message("Alertes automatiques désactivées.")
+            buildUi()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            return
+        }
+        enableMonitoring()
+    }
+
+    private fun enableMonitoring() {
+        monitorActive = true
+        prefs.edit().putBoolean("monitor_enabled", true).apply()
+        createNotificationChannel()
+        monitorHandler.removeCallbacks(monitorTask)
+        monitorHandler.post(monitorTask)
+        buildUi()
+        refresh()
+        message("Surveillance active tant que l’application reste ouverte. Vérification chaque minute.")
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) enableMonitoring()
+            else message("Permission de notification refusée : les alertes restent désactivées.")
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (monitorActive) {
+            monitorHandler.removeCallbacks(monitorTask)
+            monitorHandler.post(monitorTask)
+        }
+    }
+
+    override fun onPause() {
+        monitorHandler.removeCallbacks(monitorTask)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        monitorHandler.removeCallbacks(monitorTask)
+        super.onDestroy()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel("kobra_status", "Kobra X – alertes", NotificationManager.IMPORTANCE_DEFAULT)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun sendStatusNotification(title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val notification = Notification.Builder(this, "kobra_status")
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(7001, notification)
+    }
+
+    private fun handlePrinterState(state: String) {
+        if (!monitorActive) return
+        val previous = prefs.getString("monitor_last_state", null)?.lowercase().orEmpty()
+        val current = state.lowercase()
+        val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
+        val isFinished = current.contains("idle") || current.contains("finished") || current.contains("complete") || current.contains("terminé") || current.contains("ready")
+        if (wasPrinting && isFinished) sendStatusNotification("Impression terminée", "La Kobra X est revenue à l’état : $state.")
+        if (current.contains("error") || current.contains("failed") || current.contains("fault") || current.contains("anomal")) {
+            sendStatusNotification("Anomalie imprimante", "État signalé par Home Assistant : $state.")
+        }
+        prefs.edit().putString("monitor_last_state", state.take(120)).apply()
+    }
+
     private fun saveConfig() {
         host = hostInput.text.toString().trim().trimEnd('/')
 
