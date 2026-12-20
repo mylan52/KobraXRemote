@@ -597,7 +597,13 @@ class ModelPreviewDialog(
     }
 
     private fun resetScale() {
-        scaleX = 1f; scaleY = 1f    private fun evaluatePrintRisk() {
+        scaleX = 1f; scaleY = 1f; scaleZ = 1f
+        updateDimensionFields()
+        updateTransformedPreview()
+        originalModel?.let { info.text = "Dimensions d'origine restaurées · ${it.triangleCount} triangles" }
+    }
+
+    private fun evaluatePrintRisk() {
         val mesh = originalModel ?: return
         info.text = "Évaluation des risques du maillage…"
         thread {
@@ -648,31 +654,21 @@ class ModelPreviewDialog(
                     score >= 30 -> "MODÉRÉ"
                     else -> "FAIBLE"
                 }
-                val details = if (findings.isEmpty()) {
-                    "Aucune anomalie majeure détectée par les contrôles disponibles."
-                } else findings.joinToString("\n• ", prefix = "• ")
-                val message = "Risque estimé : $level ($score/100)\n\nDimensions : " +
+                val details = if (findings.isEmpty()) "Aucune anomalie majeure détectée par les contrôles disponibles."
+                    else findings.joinToString("\\n• ", prefix = "• ")
+                val message = "Risque estimé : $level ($score/100)\\n\\nDimensions : " +
                     String.format(java.util.Locale.FRANCE, "%.1f × %.1f × %.1f mm", dx, dy, dz) +
-                    "\nTriangles : ${mesh.triangleCount}\n\n$details\n\n" +
+                    "\\nTriangles : ${mesh.triangleCount}\\n\\n$details\\n\\n" +
                     "Indice heuristique basé sur le maillage uniquement. Il ne prédit pas avec certitude l'adhérence, la résistance, les collisions ou la réussite d'impression."
                 activity.runOnUiThread {
                     info.text = "Évaluation terminée · risque estimé $level ($score/100)"
-                    android.app.AlertDialog.Builder(activity)
-                        .setTitle("Diagnostic de préparation")
-                        .setMessage(message)
-                        .setPositiveButton("Fermer", null)
-                        .show()
+                    AlertDialog.Builder(activity).setTitle("Diagnostic de préparation")
+                        .setMessage(message).setPositiveButton("Fermer", null).show()
                 }
             } catch (e: Exception) {
                 activity.runOnUiThread { info.text = "Évaluation impossible : " + e.message }
             }
         }
-    }
-
-; scaleZ = 1f
-        updateDimensionFields()
-        updateTransformedPreview()
-        originalModel?.let { info.text = "Dimensions d'origine restaurées · ${it.triangleCount} triangles" }
     }
 
     private fun analyzeAndOfferRepair() {
