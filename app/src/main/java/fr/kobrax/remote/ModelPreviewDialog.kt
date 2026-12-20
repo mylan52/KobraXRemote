@@ -1327,12 +1327,11 @@ class ModelPreviewDialog(
         }
     }
 
-    private fun createPaintedSupport3mf(): File {
-        val mesh = lastPreparedMesh ?: throw IOException("Aperçu préparé indisponible.")
+    private fun createPaintedSupport3mf(mesh: PreviewMesh, supportPaints: Map<Int, Int>): File {
         if (mesh.triangleCount > 200_000) {
             throw IOException("La peinture 3MF est limitée à 200 000 triangles pour préserver la mémoire du téléphone.")
         }
-        val paints = supportPaintStates.filterKeys { it in 0 until mesh.triangleCount }
+        val paints = supportPaints.filterKeys { it in 0 until mesh.triangleCount }
         if (paints.isEmpty()) throw IOException("Aucune zone de support peinte.")
         val points = mesh.triangles
         val xml = StringBuilder(512 + mesh.triangleCount * 190)
@@ -1391,14 +1390,9 @@ class ModelPreviewDialog(
     }
 
     private fun createTransformedStl(): File {
-        if (supportPaintStates.isNotEmpty()) return createPaintedSupport3mf()
-        val model = originalModel ?: throw IOException("Modèle non chargé.")
-        var source = if (cutEnabled) clipModel(model, keepAboveCut) else model
-        textOperation?.let { source = applyTextToMesh(source, textContent, textDepth, it) }
-        var prepared = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
-        if (selectedFaceNormal != null) prepared = prepared.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
-        else if (alignLargestFace) prepared = prepared.alignedToLargestFace(offsetX, offsetY, offsetZ)
-        val transformed = prepared.duplicated(duplicateCount)
+        val transformed = lastPreparedMesh ?: throw IOException("Aperçu préparé indisponible.")
+        val paints = HashMap(supportPaintStates)
+        if (paints.isNotEmpty()) return createPaintedSupport3mf(transformed, paints)
         val points = transformed.triangles
         val file = File(activity.cacheDir, "modele_prepare_${System.currentTimeMillis()}.stl")
         DataOutputStream(file.outputStream().buffered()).use { out ->
