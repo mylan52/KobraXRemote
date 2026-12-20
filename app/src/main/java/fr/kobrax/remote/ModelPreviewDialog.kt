@@ -452,8 +452,8 @@ class ModelPreviewDialog(
             }
         })
 
-        panel.addView(TextView(activity).apply { text = "DÉCOUPE PLANAIRE (AXE X / Y / Z)"; textSize = 14f; setTextColor(Color.CYAN) })
-        panel.addView(TextView(activity).apply { text = "Coupe le maillage selon un plan parallèle à l'un des trois axes. La section créée reste ouverte : vérifie le résultat dans le slicer avant impression."; textSize = 11f; setTextColor(Color.LTGRAY) })
+        panel.addView(TextView(activity).apply { text = "DÉCOUPE PLANAIRE (AXES OU NORMALE LIBRE)"; textSize = 14f; setTextColor(Color.CYAN) })
+        panel.addView(TextView(activity).apply { text = "Coupe le maillage selon X/Y/Z ou selon un plan défini par sa normale et son décalage. La section créée reste ouverte : vérifie le résultat dans le slicer avant impression."; textSize = 11f; setTextColor(Color.LTGRAY) })
         cutAxisSpinner = android.widget.Spinner(activity).apply {
             adapter = android.widget.ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, listOf("Z · hauteur", "X · largeur", "Y · profondeur"))
             setSelection(0)
