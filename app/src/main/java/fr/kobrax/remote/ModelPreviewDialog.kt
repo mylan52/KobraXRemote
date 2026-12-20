@@ -417,7 +417,7 @@ class ModelPreviewDialog(
                     keepAboveCut = cutKeepAbove.isChecked
                     cutEnabled = true
                     updateTransformedPreview()
-                    info.text += " · découpe Z activée (section ouverte)."
+                    info.text = info.text.toString() + " · découpe Z activée (section ouverte)."
                 }
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
