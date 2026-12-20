@@ -947,16 +947,17 @@ class MainActivity : Activity() {
                 if (!name.lowercase().endsWith(".gcode") && !name.lowercase().endsWith(".gco")) {
                     throw IOException("Seuls les fichiers G-code (.gcode, .gco) sont acceptés.")
                 }
-                temp = File(cacheDir, name.replace(Regex("[^A-Za-z0-9._()+ -]"), "_"))
+                val tempFile = File(cacheDir, name.replace(Regex("[^A-Za-z0-9._()+ -]"), "_"))
+                temp = tempFile
                 val input = contentResolver.openInputStream(uri)
                     ?: throw IOException("Impossible de lire le fichier sélectionné.")
-                input.use { source -> temp.outputStream().use { output -> source.copyTo(output) } }
-                if (temp.length() == 0L || temp.length() > 100L * 1024 * 1024) {
+                input.use { source -> tempFile.outputStream().use { output -> source.copyTo(output) } }
+                if (tempFile.length() == 0L || tempFile.length() > 100L * 1024 * 1024) {
                     throw IOException("Fichier vide ou supérieur à 100 Mo.")
                 }
                 val multipart = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
-                    .addFormDataPart("file", temp.name, temp.asRequestBody("application/octet-stream".toMediaType()))
+                    .addFormDataPart("file", tempFile.name, tempFile.asRequestBody("application/octet-stream".toMediaType()))
                     .addFormDataPart("select", "true")
                     .addFormDataPart("print", "true")
                     .build()
