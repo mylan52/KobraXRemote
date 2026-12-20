@@ -581,7 +581,7 @@ class ModelPreviewDialog(
                                 main.requestLocalAiAdvice(metrics) { advice ->
                                     AlertDialog.Builder(activity)
                                         .setTitle("Conseils IA locale · Ollama")
-                                        .setMessage(advice + "\\n\\nConseils indicatifs fondés uniquement sur les métriques du maillage. Vérifie les réglages dans le slicer ; aucune commande n'est envoyée à l'imprimante.")
+                                        .setMessage(advice + "\n\nConseils indicatifs fondés uniquement sur les métriques du maillage. Vérifie les réglages dans le slicer ; aucune commande n'est envoyée à l'imprimante.")
                                         .setPositiveButton("Fermer", null)
                                         .show()
                                     info.text = "Conseils IA locale reçus."
