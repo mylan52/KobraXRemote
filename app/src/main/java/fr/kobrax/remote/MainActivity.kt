@@ -194,6 +194,8 @@ class MainActivity : Activity() {
             false
         ) { toggleMonitoring() })
 
+        root.addView(label("La surveillance utilise un service Android au premier plan et continue lorsque l’application est en arrière-plan. Android peut afficher une notification permanente ; désactive la surveillance ici pour l’arrêter.", 11f, Color.LTGRAY))
+
         progress = ProgressBar(
             this,
             null,
