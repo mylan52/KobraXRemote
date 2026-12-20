@@ -1110,6 +1110,42 @@ private data class PreviewMesh(
         return fromTriangles(kept.toFloatArray())
     }
 
+    fun alignedToNormal(normalX: Float, normalY: Float, normalZ: Float, offsetX: Float, offsetY: Float, offsetZ: Float): PreviewMesh {
+        var nx = normalX; var ny = normalY; var nz = normalZ
+        val length = sqrt(nx * nx + ny * ny + nz * nz)
+        if (length <= 1e-8f) return this
+        nx /= length; ny /= length; nz /= length
+        if (nz < 0f) { nx = -nx; ny = -ny; nz = -nz }
+        var axisX = ny; var axisY = -nx
+        val axisLength = sqrt(axisX * axisX + axisY * axisY)
+        val angle = kotlin.math.acos(nz.coerceIn(-1f, 1f))
+        if (axisLength > 1e-6f) { axisX /= axisLength; axisY /= axisLength } else { axisX = 1f; axisY = 0f }
+        val cosine = cos(angle); val sine = sin(angle)
+        val cx = (bounds[0] + bounds[3]) * 0.5f
+        val cy = (bounds[1] + bounds[4]) * 0.5f
+        val cz = (bounds[2] + bounds[5]) * 0.5f
+        val rotated = triangles.copyOf()
+        for (i in rotated.indices step 3) {
+            val x = rotated[i] - cx; val y = rotated[i + 1] - cy; val z = rotated[i + 2] - cz
+            val dot = axisX * x + axisY * y
+            val crossX = axisY * z; val crossY = -axisX * z; val crossZ = axisX * y - axisY * x
+            rotated[i] = x * cosine + crossX * sine + axisX * dot * (1f - cosine)
+            rotated[i + 1] = y * cosine + crossY * sine + axisY * dot * (1f - cosine)
+            rotated[i + 2] = z * cosine + crossZ * sine
+        }
+        val rotatedMesh = fromTriangles(rotated)
+        val centerX = (rotatedMesh.bounds[0] + rotatedMesh.bounds[3]) * 0.5f
+        val centerY = (rotatedMesh.bounds[1] + rotatedMesh.bounds[4]) * 0.5f
+        val minZ = rotatedMesh.bounds[2]
+        val placed = rotatedMesh.triangles.copyOf()
+        for (i in placed.indices step 3) {
+            placed[i] = placed[i] - centerX + offsetX
+            placed[i + 1] = placed[i + 1] - centerY + offsetY
+            placed[i + 2] = placed[i + 2] - minZ + offsetZ
+        }
+        return fromTriangles(placed)
+    }
+
     fun alignedToLargestFace(offsetX: Float, offsetY: Float, offsetZ: Float): PreviewMesh {
         var bestArea = 0f
         var nx = 0f; var ny = 0f; var nz = 1f
