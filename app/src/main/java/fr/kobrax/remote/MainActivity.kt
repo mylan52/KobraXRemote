@@ -2549,7 +2549,7 @@ class MainActivity : Activity() {
         message("Capture et analyse visuelle par l'IA locale…")
         thread {
             try {
-                val entity = "camera.anycubic_kobra_x_camera"
+                val entity = cameraEntity()
                 val response = http.newCall(request("/api/camera_proxy/$entity")).execute()
                 val bytes = response.body?.bytes() ?: throw IOException("Image caméra vide.")
                 if (!response.isSuccessful) throw IOException("Home Assistant ${response.code} : image indisponible.")
@@ -2626,7 +2626,7 @@ class MainActivity : Activity() {
         message("Capture de la caméra…")
         thread {
             try {
-                val entity = "camera.anycubic_kobra_x_camera"
+                val entity = cameraEntity()
                 val response = http.newCall(request("/api/camera_proxy/$entity")).execute()
                 val bytes = response.body?.bytes() ?: throw IOException("Image caméra vide.")
                 if (!response.isSuccessful) throw IOException("Home Assistant ${response.code} : image indisponible.")
@@ -2660,7 +2660,7 @@ class MainActivity : Activity() {
 
         thread {
             try {
-                val entity = "camera.anycubic_kobra_x_camera"
+                val entity = cameraEntity()
 
                 val response = http.newCall(
                     request("/api/states/$entity")
