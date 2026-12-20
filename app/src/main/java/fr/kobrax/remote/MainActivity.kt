@@ -1748,7 +1748,6 @@ class MainActivity : Activity() {
                 val expected = 84L + count.toLong() * 50L
                 if (count in 1..2_000_000 && expected == length) {
                     val stride = kotlin.math.ceil(count / 4000.0).toInt().coerceAtLeast(1)
-                    val floatBuffer = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                     fun readFloat(): Float {
                         val raw = input.readInt()
                         return java.lang.Float.intBitsToFloat(Integer.reverseBytes(raw))
@@ -1767,11 +1766,13 @@ class MainActivity : Activity() {
                     input.readFully(bytes)
                     val text = bytes.toString(Charsets.UTF_8)
                     val regex = Regex("^\\s*vertex\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)", RegexOption.IGNORE_CASE)
-                    var seen = 0
-                    val stride = 3
+                    var vertexIndex = 0
+                    val triangleStride = 3
                     for (line in text.lineSequence()) {
                         val match = regex.find(line) ?: continue
-                        if (seen++ % stride != 0) continue
+                        val keepTriangle = (vertexIndex / 3) % triangleStride == 0
+                        vertexIndex++
+                        if (!keepTriangle) continue
                         for (i in 1..3) vertices.add(match.groupValues[i].toFloat())
                         if (vertices.size >= 36_000) break
                     }
