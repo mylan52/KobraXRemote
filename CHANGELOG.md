@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 1.1.1 — intégration complète
+
+- Réunion de l'application Android avancée et de l'add-on Home Assistant OS / OrcaSlicer ARM64 dans la branche principale.
+- Conservation de la configuration Home Assistant sur le port 8123 et migration des anciennes adresses enregistrées sur le port 80.
+- Rétablissement de l'envoi d'un G-code déjà tranché via l'API OctoPrint de l'intégration Anycubic dans Home Assistant, avec confirmation explicite, contrôle d'extension et limite de taille.
+- L'envoi n'utilise pas les endpoints LAN Anycubic non sécurisés ; le module slicer du Pi reste incapable de commander directement les mouvements ou la chauffe.
+- Version Android 1.1.1 (versionCode 3).
+
 ## 1.1.0 — application Android
 
 - Aperçu STL/3MF OpenGL, transformations XYZ, miroir, duplication, orientation, alignement, dimensions, axes et transparence.
@@ -23,7 +31,7 @@
 ## Limites connues
 
 - Les coupes restent ouvertes : aucun bouchon polygonal n'est généré automatiquement.
-- La peinture manuelle marque des triangles entiers pour forcer ou bloquer les supports ; un pinceau à rayon et les structures de supports dessinées librement restent absents.
+- La peinture manuelle marque des triangles entiers pour forcer ou bloquer les supports ; un pinceau à rayon configurable est disponible, mais pas de structures de supports dessinées librement.
 - Les trous d'inserts sont verticaux depuis le dessus et exigent un maillage fermé/manifold ; les connecteurs géométriques automatiques entre deux parties ne sont pas pris en charge.
 - Le texte est rasterisé sur une face supérieure plane ; il ne remplace pas un outil de CAO vectoriel.
 - L'aperçu 3MF gère les maillages directs et les transformations des éléments de construction, mais pas toutes les hiérarchies de composants imbriqués.
