@@ -1697,6 +1697,32 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun load3mfThumbnail(file: File): android.graphics.Bitmap? {
+        return try {
+            java.util.zip.ZipFile(file).use { zip ->
+                val entry = zip.entries().asSequence().firstOrNull {
+                    val name = it.name.lowercase()
+                    name == "metadata/thumbnail.png" || name == "metadata/thumbnail.jpg" || name == "metadata/thumbnail.jpeg" ||
+                        name.endsWith("/thumbnail.png") || name.endsWith("/thumbnail.jpg")
+                } ?: return@use null
+                val bytes = zip.getInputStream(entry).use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 5 * 1024 * 1024) return@use null
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+        } catch (_: Exception) { null }
+    }
+
     private fun showLocalLibrary() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1760,6 +1786,18 @@ class MainActivity : Activity() {
                 val item = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(8, 10, 8, 10)
+                }
+                if (ext == "3MF") {
+                    val thumbnail = load3mfThumbnail(file)
+                    if (thumbnail != null) {
+                        val image = android.widget.ImageView(this).apply {
+                            setImageBitmap(thumbnail)
+                            adjustViewBounds = true
+                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                            maxHeight = (120 * resources.displayMetrics.density).toInt()
+                        }
+                        item.addView(image, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (120 * resources.displayMetrics.density).toInt()))
+                    }
                 }
                 item.addView(label(file.name, 14f, Color.WHITE, true))
                 item.addView(label("$category · ${file.length() / 1024} Ko · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}", 11f, Color.LTGRAY))
