@@ -477,6 +477,13 @@ class ModelPreviewDialog(
         panel.addView(normalInputs)
         val planeOffsetInput = positionInput("d · décalage en mm")
         planeOffsetInput.setText("0")
+        customCut.setOnCheckedChangeListener { _, checked ->
+            if (checked && planeOffsetInput.text.toString().trim() == "0") {
+                originalModel?.bounds?.let { bounds ->
+                    planeOffsetInput.setText(String.format(java.util.Locale.US, "%.2f", (bounds[2] + bounds[5]) * 0.5f))
+                }
+            }
+        }
         panel.addView(planeOffsetInput)
         cutKeepAbove = CheckBox(activity).apply { text = "Conserver le côté positif du plan"; isChecked = false; setTextColor(Color.WHITE) }
         panel.addView(cutKeepAbove)
