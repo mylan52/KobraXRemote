@@ -1162,7 +1162,7 @@ class ModelPreviewDialog(
 
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
-        var source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
+        var source = if (cutEnabled) clipModel(model, keepAboveCut) else model
         textOperation?.let { source = applyTextToMesh(source, textContent, textDepth, it) }
         var transformed = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
