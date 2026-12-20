@@ -1,12 +1,12 @@
 # Journal des modifications
 
-## 1.1.1 — intégration complète
+## 1.1.2 — intégration complète et envoi G-code
 
 - Réunion de l'application Android avancée et de l'add-on Home Assistant OS / OrcaSlicer ARM64 dans la branche principale.
 - Conservation de la configuration Home Assistant sur le port 8123 et migration des anciennes adresses enregistrées sur le port 80.
 - Rétablissement de l'envoi d'un G-code déjà tranché via l'API OctoPrint de l'intégration Anycubic dans Home Assistant, avec confirmation explicite, contrôle d'extension et limite de taille.
 - L'envoi n'utilise pas les endpoints LAN Anycubic non sécurisés ; le module slicer du Pi reste incapable de commander directement les mouvements ou la chauffe.
-- Version Android 1.1.1 (versionCode 3).
+- Version Android 1.1.2 (versionCode 4).
 
 ## 1.1.0 — application Android
 
