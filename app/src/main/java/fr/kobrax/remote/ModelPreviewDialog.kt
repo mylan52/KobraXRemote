@@ -1598,6 +1598,59 @@ private data class PreviewMesh(
         return fromTriangles(output.toFloatArray())
     }
 
+    fun clippedByPlane(nx: Float, ny: Float, nz: Float, offset: Float, keepPositive: Boolean): PreviewMesh {
+        val length = sqrt(nx * nx + ny * ny + nz * nz)
+        if (!length.isFinite() || length < 1e-6f || !offset.isFinite()) {
+            throw IOException("Normale ou décalage du plan personnalisé invalide.")
+        }
+        val ux = nx / length
+        val uy = ny / length
+        val uz = nz / length
+        val d = offset / length
+        data class P(val x: Float, val y: Float, val z: Float) {
+            fun distance() = ux * x + uy * y + uz * z - d
+        }
+        fun inside(point: P): Boolean {
+            val value = point.distance()
+            return if (keepPositive) value >= -1e-6f else value <= 1e-6f
+        }
+        fun intersect(a: P, b: P): P {
+            val da = a.distance()
+            val db = b.distance()
+            val denominator = da - db
+            val t = if (kotlin.math.abs(denominator) < 1e-9f) 0f else (da / denominator).coerceIn(0f, 1f)
+            return P(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
+        }
+        val output = ArrayList<Float>(triangles.size)
+        for (i in triangles.indices step 9) {
+            val polygon = listOf(
+                P(triangles[i], triangles[i + 1], triangles[i + 2]),
+                P(triangles[i + 3], triangles[i + 4], triangles[i + 5]),
+                P(triangles[i + 6], triangles[i + 7], triangles[i + 8])
+            )
+            val clipped = ArrayList<P>(4)
+            var previous = polygon.last()
+            var previousInside = inside(previous)
+            for (current in polygon) {
+                val currentInside = inside(current)
+                if (currentInside != previousInside) clipped.add(intersect(previous, current))
+                if (currentInside) clipped.add(current)
+                previous = current
+                previousInside = currentInside
+            }
+            if (clipped.size >= 3) {
+                for (j in 1 until clipped.size - 1) {
+                    val a = clipped[0]; val b = clipped[j]; val c = clipped[j + 1]
+                    output.add(a.x); output.add(a.y); output.add(a.z)
+                    output.add(b.x); output.add(b.y); output.add(b.z)
+                    output.add(c.x); output.add(c.y); output.add(c.z)
+                }
+            }
+        }
+        if (output.isEmpty()) throw IOException("Le plan personnalisé ne conserve aucun triangle.")
+        return fromTriangles(output.toFloatArray())
+    }
+
     fun duplicated(count: Int): PreviewMesh {
         if (count <= 1) return this
         if (count !in 1..5 || triangleCount.toLong() * count > 500_000L) {
