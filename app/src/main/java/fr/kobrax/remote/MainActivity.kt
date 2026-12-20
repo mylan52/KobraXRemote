@@ -818,6 +818,17 @@ class MainActivity : Activity() {
         })
         panel.addView(supportSpacingLabel)
         panel.addView(supportSpacing)
+        panel.addView(label("Vitesse globale (%)", 13f, Color.DKGRAY, true))
+        val speedPercent = SeekBar(this).apply { max = 150; progress = (prefs.getInt("slicer_speed_percent", 100) - 50).coerceIn(0, 150) }
+        val speedLabel = label("Vitesse : " + (speedPercent.progress + 50) + " %", 12f, Color.DKGRAY)
+        speedPercent.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { speedLabel.text = "Vitesse : " + (value + 50) + " %" }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(speedLabel)
+        panel.addView(speedPercent)
+        panel.addView(label("Facteur appliqué aux vitesses du profil (parois, remplissage, surface, déplacement).", 11f, Color.DKGRAY))
         panel.addView(label("Prix du filament (€/kg) — pour estimer le coût", 13f, Color.DKGRAY, true))
         val filamentPrice = EditText(this).apply {
             hint = "Ex. 25"
@@ -861,6 +872,7 @@ class MainActivity : Activity() {
                     .putInt("slicer_support_angle", supportAngle.progress)
                     .putBoolean("slicer_support_on_bed", supportOnBed.isChecked)
                     .putInt("slicer_support_spacing_tenths", supportSpacing.progress + 5)
+                    .putInt("slicer_speed_percent", speedPercent.progress + 50)
                     .putFloat("filament_price_per_kg", pricePerKg).apply()
                 // Certains fournisseurs Android n'indexent pas les fichiers 3MF
                 // sous les MIME types habituels. Le filtre MIME les masquait donc.
@@ -1038,6 +1050,7 @@ class MainActivity : Activity() {
                     .put("support_threshold_angle", supportAngleValue)
                     .put("support_on_build_plate_only", supportOnBedValue)
                     .put("support_base_pattern_spacing", supportSpacingValue)
+                    .put("speed_percent", prefs.getInt("slicer_speed_percent", 100))
                 val sliceBody = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                 val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute()
                 val sliceText = sliceResponse.body?.string().orEmpty()
