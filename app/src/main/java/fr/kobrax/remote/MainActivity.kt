@@ -260,6 +260,7 @@ class MainActivity : Activity() {
             }, weight())
         }
 
+        root.addView(action("Configurer l'entité caméra", false) { configureCameraEntity() })
         root.addView(action("Analyser la caméra avec l'IA locale", false) {
             analyzeCameraWithLocalAi()
         })
@@ -2481,7 +2482,7 @@ class MainActivity : Activity() {
             val frames = mutableListOf<android.graphics.Bitmap>()
             var output: File? = null
             try {
-                val entity = "camera.anycubic_kobra_x_camera"
+                val entity = cameraEntity()
                 repeat(12) { index ->
                     val response = http.newCall(request("/api/camera_proxy/$entity")).execute()
                     val bytes = response.body?.bytes() ?: throw IOException("Image caméra vide.")
@@ -2593,6 +2594,32 @@ class MainActivity : Activity() {
                 runOnUiThread { message("Analyse visuelle indisponible : ${e.message}") }
             }
         }
+    }
+
+    private fun cameraEntity(): String =
+        (prefs.getString("camera_entity", "camera.anycubic_kobra_x_camera") ?: "camera.anycubic_kobra_x_camera").trim()
+
+    private fun configureCameraEntity() {
+        val input = EditText(this).apply {
+            hint = "camera.nom_entite"
+            setSingleLine(true)
+            setText(cameraEntity())
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Entité caméra Home Assistant")
+            .setMessage("Indique l'identifiant exact de l'entité caméra de l'imprimante.")
+            .setView(input)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val entity = input.text.toString().trim()
+                if (!entity.matches(Regex("^camera\\\\.[a-zA-Z0-9_]+$"))) {
+                    message("Entité invalide. Format attendu : camera.nom_entite")
+                } else {
+                    prefs.edit().putString("camera_entity", entity).apply()
+                    message("Caméra configurée : $entity")
+                }
+            }
+            .show()
     }
 
     private fun cameraSnapshotImage() {
