@@ -124,13 +124,29 @@ jobs:
           python3 - <<'PY'
           import main
           from fastapi import HTTPException
+          from unittest import mock
           try:
               main.identify_printer()
               raise AssertionError("unencrypted printer identity endpoint was enabled")
           except HTTPException as exc:
               assert exc.status_code == 503
               assert "jeton LAN tournant" in str(exc.detail)
-          print("Unencrypted printer identity bootstrap is disabled.")
+          with mock.patch.object(main, "TOKEN", "ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+              with mock.patch.object(main.monitor, "connect_readonly") as connect:
+                  try:
+                      main.printer_status("Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                      raise AssertionError("printer status endpoint was enabled")
+                  except HTTPException as exc:
+                      assert exc.status_code == 503
+                      assert "HTTP non chiffré" in str(exc.detail)
+                  connect.assert_not_called()
+                  try:
+                      main.printer_identify("Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                      raise AssertionError("printer identify endpoint was enabled")
+                  except HTTPException as exc:
+                      assert exc.status_code == 503
+                      assert "jeton LAN tournant" in str(exc.detail)
+          print("Both LAN endpoints fail closed without contacting the printer.")
           PY
           uvicorn main:app --host 127.0.0.1 --port 8098 > /tmp/kobra-api.log 2>&1 &
           SERVER_PID=$!
