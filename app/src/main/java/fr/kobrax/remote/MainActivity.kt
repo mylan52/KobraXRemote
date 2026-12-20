@@ -1860,6 +1860,7 @@ class MainActivity : Activity() {
 
     private fun importIntoLibrary(uri: android.net.Uri) {
         thread {
+            var partialDestination: File? = null
             try {
                 val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                     val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
@@ -1874,10 +1875,12 @@ class MainActivity : Activity() {
                 val base = safeName.substringBeforeLast('.', safeName)
                 val suffix = safeName.substringAfterLast('.', "")
                 var destination = File(directory, safeName)
+                partialDestination = destination
                 var duplicateIndex = 1
                 while (destination.exists()) {
                     val candidate = if (suffix.isBlank()) "$base ($duplicateIndex)" else "$base ($duplicateIndex).$suffix"
                     destination = File(directory, candidate)
+                    partialDestination = destination
                     duplicateIndex++
                 }
                 val input = contentResolver.openInputStream(uri) ?: throw IOException("Fichier source illisible.")
@@ -1903,6 +1906,7 @@ class MainActivity : Activity() {
                     showLocalLibrary()
                 }
             } catch (e: Exception) {
+                try { partialDestination?.delete() } catch (_: Exception) {}
                 runOnUiThread { message("Import impossible : ${e.message}") }
             }
         }
