@@ -327,23 +327,35 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     filament_file = FILAMENT_DIR / FILAMENT_PRESETS[filament_name]
     data_dir = CONFIG / "orca-user"
 
+    # OrcaSlicer 2.5.4 does not expose every print setting as a CLI flag.
+    # Clone the selected process preset and apply validated overrides as JSON settings.
+    try:
+        process_settings = json.loads(process_file.read_text())
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, f"Profil de processus illisible : {exc}")
+    process_settings.update({
+        "fill_pattern": infill_pattern,
+        "wall_loops": str(wall_loops),
+        "top_shell_layers": str(top_layers),
+        "bottom_shell_layers": str(bottom_layers),
+    })
+    if layer_height is not None:
+        process_settings["layer_height"] = str(float(layer_height))
+    process_override_file = folder / "process_override.json"
+    process_override_file.write_text(json.dumps(process_settings))
+
     command = [
         "xvfb-run", "-a", str(ORCA), str(models[0]),
         "--slice", str(plate),
         "--outputdir", str(output_dir),
         "--datadir", str(data_dir),
-        "--load-settings", ";".join((str(process_file), str(machine_file))),
+        "--load-settings", ";".join((str(process_override_file), str(machine_file))),
         "--load-filaments", str(filament_file),
         "--load-defaultfila",
         "--allow-newer-file",
         "--arrange", "1",
         "--ensure-on-bed",
         f"--sparse-infill-density={infill}%",
-        f"--fill-pattern={infill_pattern}",
-        f"--wall-loops={wall_loops}",
-        f"--top-shell-layers={top_layers}",
-        f"--bottom-shell-layers={bottom_layers}",
-        *([f"--layer-height={float(layer_height):g}"] if layer_height is not None else []),
         f"--enable-support={1 if supports else 0}",
         f"--support-type={support_type}",
         f"--support-style={support_style}",
