@@ -1,4 +1,4 @@
-package fr.kobra.remote
+package fr.kobrax.remote
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
