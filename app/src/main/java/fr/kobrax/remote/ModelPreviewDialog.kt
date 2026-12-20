@@ -933,7 +933,7 @@ class ModelPreviewDialog(
 
     private fun createTransformedStl(): File {
         val model = originalModel ?: throw IOException("Modèle non chargé.")
-        val source = if (cutEnabled) model.clippedAtZ(cutHeight, keepAboveCut) else model
+        val source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
         var prepared = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         if (selectedFaceNormal != null) prepared = prepared.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
         else if (alignLargestFace) prepared = prepared.alignedToLargestFace(offsetX, offsetY, offsetZ)
