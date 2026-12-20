@@ -2325,7 +2325,9 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
             MotionEvent.ACTION_UP -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
                 if (!touchMoved) {
-                    if (faceSelectionMode) {
+                    if (supportPaintMode) {
+                        pickNearestTriangleIndex(event.x, event.y)?.let { supportPaintCallback?.invoke(it) }
+                    } else if (faceSelectionMode) {
                         pickNearestFaceNormal(event.x, event.y)?.let { faceSelectionCallback?.invoke(it) }
                     } else if (measurementMode) {
                         pickNearestVertex(event.x, event.y)?.let { measurementCallback?.invoke(it) }
