@@ -22,7 +22,7 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Surveillance Home Assistant en arrière-plan via un service Android au premier plan : perte/rétablissement de connexion, fin d'impression, état d'erreur et capteur de fin de filament facultatif. Android 15 peut limiter la durée quotidienne d'un service de type synchronisation ; l'application signale son interruption.
 - Widget Android de statut/progression, thèmes sombre et clair, disposition tablette et icône dédiée.
 - Jusqu'à 12 profils de connexion multi-imprimantes. Chaque profil mémorise l'adresse Home Assistant, son jeton, l'URL du service slicer et son jeton API dans les préférences chiffrées Android. Chaque profil doit pointer vers un service slicer configuré pour son imprimante.
-- Caméra HA en direct, instantané local, timelapse GIF et analyse visuelle ponctuelle par Ollama local compatible vision.
+- Caméra Home Assistant configurable par identifiant d'entité, aperçu en direct, instantané local, timelapse GIF et analyse visuelle ponctuelle par Ollama local compatible vision.
 - Bibliothèque privée STL/3MF/G-code avec import, recherche, filtres, miniatures, historique et assemblage côte à côte de plusieurs STL.
 - Aperçu G-code passif avec navigation par couche, simulation et affichage séparé des segments de supports.
 - Réglages slicer courants : profils de qualité et filament, températures, hauteur de couche, remplissage/motif, parois, couches supérieures/inférieures, supports automatiques normaux/arborescents, angle, style, espacement et facteur de vitesse. Profils personnalisés, comparaison de remplissages et estimation de durée/filament/coût.
