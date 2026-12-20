@@ -1390,6 +1390,10 @@ class ModelPreviewDialog(
             supportPaintStates.clear()
             preview.setPaintedSupportTriangles(emptyMap())
             preview.setSupportPaintMode(false, null)
+            if (insertHoles.isNotEmpty()) {
+                insertHoles.clear()
+                updateHoleStatus()
+            }
             lastTransformFingerprint = fingerprint
         }
     }
