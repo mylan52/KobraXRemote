@@ -71,6 +71,7 @@ class ModelPreviewDialog(
     private var mirrorZ = false
     private var duplicateCount = 1
     private var alignLargestFace = false
+    private var selectedFaceNormal: FloatArray? = null
     private lateinit var duplicateInput: EditText
     private lateinit var positionXInput: EditText
     private lateinit var positionYInput: EditText
@@ -331,7 +332,7 @@ class ModelPreviewDialog(
         fun alignButton(label: String, rx: Int, ry: Int, rz: Int) {
             alignRow.addView(Button(activity).apply {
                 text = label; isAllCaps = false
-                setOnClickListener { alignLargestFace = false; rotationX = rx.toFloat(); rotationY = ry.toFloat(); rotationZ = rz.toFloat(); updateTransformedPreview() }
+                setOnClickListener { alignLargestFace = false; selectedFaceNormal = null; rotationX = rx.toFloat(); rotationY = ry.toFloat(); rotationZ = rz.toFloat(); updateTransformedPreview() }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         alignButton("Dessus", 0, 0, 0)
@@ -354,6 +355,7 @@ class ModelPreviewDialog(
             isAllCaps = false
             setOnClickListener {
                 alignLargestFace = true
+                selectedFaceNormal = null
                 updateTransformedPreview()
                 info.text = "Alignement approximatif : normale du plus grand triangle placée vers le haut. Vérifie le résultat visuellement."
             }
@@ -393,6 +395,7 @@ class ModelPreviewDialog(
                 isAllCaps = false
                 setOnClickListener {
                     alignLargestFace = false
+                    selectedFaceNormal = null
                     change((current() + 90f) % 360f)
                     line.findViewWithTag<TextView>("rotation_$axis")?.text = "Rotation $axis : ${current()}°"
                     updateTransformedPreview()
@@ -403,6 +406,7 @@ class ModelPreviewDialog(
                 isAllCaps = false
                 setOnClickListener {
                     alignLargestFace = false
+                    selectedFaceNormal = null
                     change((current() + 270f) % 360f)
                     line.findViewWithTag<TextView>("rotation_$axis")?.text = "Rotation $axis : ${current()}°"
                     updateTransformedPreview()
@@ -419,6 +423,7 @@ class ModelPreviewDialog(
             setOnClickListener {
                 this@ModelPreviewDialog.rotationX = 0f; this@ModelPreviewDialog.rotationY = 0f; this@ModelPreviewDialog.rotationZ = 0f
                 alignLargestFace = false
+                selectedFaceNormal = null
                 layFlat.isChecked = true
                 panel.findViewWithTag<TextView>("rotation_X")?.text = "Rotation X : 0°"
                 panel.findViewWithTag<TextView>("rotation_Y")?.text = "Rotation Y : 0°"
@@ -730,7 +735,7 @@ class ModelPreviewDialog(
         scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
             rotationX != 0f || rotationY != 0f || rotationZ != 0f ||
             offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
-            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace
+            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace || selectedFaceNormal != null
 
     private fun updateDimensionOverlay(model: PreviewMesh) {
         val b = model.bounds
@@ -741,7 +746,8 @@ class ModelPreviewDialog(
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
         var transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
-        if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
+        if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
+        else if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
         val displayed = transformed.duplicated(duplicateCount)
         preview.setModel(displayed)
         updateDimensionOverlay(displayed)
@@ -754,7 +760,8 @@ class ModelPreviewDialog(
     private fun createTransformedStl(): File {
         val model = originalModel ?: throw IOException("Modèle non chargé.")
         var prepared = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
-        if (alignLargestFace) prepared = prepared.alignedToLargestFace(offsetX, offsetY, offsetZ)
+        if (selectedFaceNormal != null) prepared = prepared.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
+        else if (alignLargestFace) prepared = prepared.alignedToLargestFace(offsetX, offsetY, offsetZ)
         val transformed = prepared.duplicated(duplicateCount)
         val points = transformed.triangles
         val file = File(activity.cacheDir, "modele_prepare_${System.currentTimeMillis()}.stl")
