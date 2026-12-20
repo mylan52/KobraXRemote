@@ -101,7 +101,7 @@ class PrinterMonitorService : Service() {
             val host = uri.host.lowercase().trimEnd('.')
             if (host == "localhost" || host == "homeassistant" ||
                 host.endsWith(".local") || host.endsWith(".ts.net")) return true
-            if (!host.matches(Regex("^[0-9]{1,3}(\\\\.[0-9]{1,3}){3}$"))) return false
+            if (!host.matches(Regex("^[0-9]{1,3}([.][0-9]{1,3}){3}$"))) return false
             val address = java.net.InetAddress.getByName(host)
             if (address !is java.net.Inet4Address) return false
             val octets = address.address.map { it.toInt() and 0xff }
