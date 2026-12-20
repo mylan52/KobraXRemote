@@ -217,6 +217,10 @@ class MainActivity : Activity() {
                 cameraSnapshot()
             }, weight())
 
+            addView(action("Instantané", false) {
+                cameraSnapshotImage()
+            }, weight())
+
             addView(action("Lumière caméra", false) {
                 toggleLight(
                     "light.salle_a_manger_anycubic_kobra_x_camera_light"
@@ -1746,6 +1750,39 @@ class MainActivity : Activity() {
     }
 
     // Caméra en plein écran immersif.
+    private fun cameraSnapshotImage() {
+        message("Capture de la caméra…")
+        thread {
+            try {
+                val entity = "camera.anycubic_kobra_x_camera"
+                val response = http.newCall(request("/api/camera_proxy/$entity")).execute()
+                val bytes = response.body?.bytes() ?: throw IOException("Image caméra vide.")
+                if (!response.isSuccessful) throw IOException("Home Assistant ${response.code} : image indisponible.")
+                if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) throw IOException("Image vide ou trop volumineuse.")
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: throw IOException("Format d’image caméra non reconnu.")
+                val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES) ?: filesDir
+                if (!directory.exists() && !directory.mkdirs()) throw IOException("Dossier de capture inaccessible.")
+                val file = File(directory, "KobraX_" + System.currentTimeMillis() + ".jpg")
+                file.writeBytes(bytes)
+                runOnUiThread {
+                    val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 12, 12, 12) }
+                    val image = android.widget.ImageView(this).apply {
+                        setImageBitmap(bitmap)
+                        adjustViewBounds = true
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    }
+                    panel.addView(image, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                    panel.addView(label("Capture enregistrée dans les fichiers de l’application : " + file.name, 12f, Color.LTGRAY))
+                    android.app.AlertDialog.Builder(this).setTitle("Instantané Kobra X").setView(panel).setPositiveButton("Fermer", null).show()
+                    message("Instantané enregistré.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Instantané impossible : ${e.message}") }
+            }
+        }
+    }
+
     private fun cameraSnapshot() {
         message("Connexion au flux vidéo de la Kobra X…")
 
