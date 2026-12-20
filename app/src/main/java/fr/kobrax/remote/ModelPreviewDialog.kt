@@ -1178,36 +1178,48 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         val cz = (b[2] + b[5]) * 0.5f
         val extent = max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])).coerceAtLeast(0.001f)
         val normalize = 1.65f / extent
-        val point = FloatArray(4)
+        // Entrée et sortie distinctes : multiplyMV ne doit pas écraser le vecteur source.
+        val input = FloatArray(4)
+        val clip = FloatArray(4)
         var bestDistance = Float.MAX_VALUE
         var bestDepth = Float.MAX_VALUE
-        var best: FloatArray? = null
+        var bestX = 0f
+        var bestY = 0f
+        var bestZ = 0f
+        var found = false
         val coords = current.triangles
         for (i in coords.indices step 3) {
-            point[0] = (coords[i] - cx) * normalize
-            point[1] = (coords[i + 1] - cy) * normalize
-            point[2] = (coords[i + 2] - cz) * normalize
-            point[3] = 1f
-            Matrix.multiplyMV(point, 0, matrix, 0, point, 0)
-            val w = point[3]
+            input[0] = (coords[i] - cx) * normalize
+            input[1] = (coords[i + 1] - cy) * normalize
+            input[2] = (coords[i + 2] - cz) * normalize
+            input[3] = 1f
+            Matrix.multiplyMV(clip, 0, matrix, 0, input, 0)
+            val w = clip[3]
             if (w <= 0.0001f) continue
-            val ndcX = point[0] / w
-            val ndcY = point[1] / w
-            val ndcZ = point[2] / w
+            val ndcX = clip[0] / w
+            val ndcY = clip[1] / w
+            val ndcZ = clip[2] / w
             if (ndcZ !in -1f..1f) continue
             val px = (ndcX + 1f) * 0.5f * width
             val py = (1f - ndcY) * 0.5f * height
             val dx = px - screenX
             val dy = py - screenY
             val distance = dx * dx + dy * dy
-            if (distance < bestDistance || (distance <= bestDistance + 9f && ndcZ < bestDepth)) {
+            // Priorité au sommet le plus proche à l'écran ; la profondeur départage les quasi-égalités.
+            if (distance < bestDistance - 0.01f ||
+                (kotlin.math.abs(distance - bestDistance) <= 0.01f && ndcZ < bestDepth)) {
                 bestDistance = distance
                 bestDepth = ndcZ
-                best = floatArrayOf(coords[i], coords[i + 1], coords[i + 2])
+                bestX = coords[i]
+                bestY = coords[i + 1]
+                bestZ = coords[i + 2]
+                found = true
             }
         }
         val threshold = 36f * resources.displayMetrics.density
-        return best?.takeIf { bestDistance <= threshold * threshold }
+        return if (found && bestDistance <= threshold * threshold) {
+            floatArrayOf(bestX, bestY, bestZ)
+        } else null
     }
 
     fun setModel(value: PreviewMesh) {
