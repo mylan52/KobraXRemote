@@ -398,6 +398,35 @@ class ModelPreviewDialog(
             }
         })
 
+        panel.addView(TextView(activity).apply { text = "DÉCOUPE HORIZONTALE (PLAN Z)"; textSize = 14f; setTextColor(Color.CYAN) })
+        panel.addView(TextView(activity).apply { text = "Coupe le maillage à une hauteur Z. La section créée reste ouverte : vérifie le résultat dans le slicer avant impression."; textSize = 11f; setTextColor(Color.LTGRAY) })
+        cutHeightInput = positionInput("0.0")
+        cutKeepAbove = CheckBox(activity).apply { text = "Conserver la partie au-dessus du plan"; isChecked = false; setTextColor(Color.WHITE) }
+        panel.addView(cutHeightInput)
+        panel.addView(cutKeepAbove)
+        val cutRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        cutRow.addView(Button(activity).apply {
+            text = "Appliquer la découpe"; isAllCaps = false
+            setOnClickListener {
+                val value = cutHeightInput.text.toString().trim().replace(',', '.').toFloatOrNull()
+                val bounds = originalModel?.bounds
+                if (value == null || bounds == null || value <= bounds[2] || value >= bounds[5]) {
+                    info.text = "Hauteur Z invalide : elle doit être comprise dans les limites du modèle."
+                } else {
+                    cutHeight = value
+                    keepAboveCut = cutKeepAbove.isChecked
+                    cutEnabled = true
+                    updateTransformedPreview()
+                    info.text += " · découpe Z activée (section ouverte)."
+                }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        cutRow.addView(Button(activity).apply {
+            text = "Annuler la découpe"; isAllCaps = false
+            setOnClickListener { cutEnabled = false; updateTransformedPreview() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(cutRow)
+
         panel.addView(TextView(activity).apply {
             text = "ORIENTATION DU MODÈLE"
             textSize = 13f
@@ -768,7 +797,7 @@ class ModelPreviewDialog(
         scaleX != 1f || scaleY != 1f || scaleZ != 1f ||
             rotationX != 0f || rotationY != 0f || rotationZ != 0f ||
             offsetX != 0f || offsetY != 0f || offsetZ != 0f ||
-            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace || selectedFaceNormal != null
+            mirrorX || mirrorY || mirrorZ || layFlat.isChecked || duplicateCount > 1 || alignLargestFace || selectedFaceNormal != null || cutEnabled
 
     private fun updateDimensionOverlay(model: PreviewMesh) {
         val b = model.bounds
@@ -778,7 +807,8 @@ class ModelPreviewDialog(
 
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
-        var transformed = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+        val source = if (cutEnabled) model.clippedAtZ(cutHeight, keepAboveCut) else model
+        var transformed = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
         else if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
         val displayed = transformed.duplicated(duplicateCount)
@@ -792,7 +822,8 @@ class ModelPreviewDialog(
 
     private fun createTransformedStl(): File {
         val model = originalModel ?: throw IOException("Modèle non chargé.")
-        var prepared = model.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
+        val source = if (cutEnabled) model.clippedAtZ(cutHeight, keepAboveCut) else model
+        var prepared = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         if (selectedFaceNormal != null) prepared = prepared.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
         else if (alignLargestFace) prepared = prepared.alignedToLargestFace(offsetX, offsetY, offsetZ)
         val transformed = prepared.duplicated(duplicateCount)
