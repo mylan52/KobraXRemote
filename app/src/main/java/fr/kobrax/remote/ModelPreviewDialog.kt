@@ -513,6 +513,16 @@ class ModelPreviewDialog(
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         panel.addView(holeActionRow)
+        panel.addView(TextView(activity).apply {
+            text = "Le pion est une pièce séparée. Prévois le même perçage sur les deux morceaux, avec leurs faces de jonction orientées vers le haut."
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+        })
+        panel.addView(Button(activity).apply {
+            text = "Créer le pion de centrage correspondant"
+            isAllCaps = false
+            setOnClickListener { generateDowelForLastHole() }
+        })
 
         panel.addView(TextView(activity).apply {
             text = "SUPPORTS PEINTS / ZONES À ÉVITER"
@@ -1151,6 +1161,39 @@ class ModelPreviewDialog(
         updateHoleStatus()
         info.text = "Trou d'insert ajouté en X=" + String.format(java.util.Locale.FRANCE, "%.1f", x) +
             " · Y=" + String.format(java.util.Locale.FRANCE, "%.1f", y) + "."
+    }
+
+    private fun generateDowelForLastHole() {
+        val hole = insertHoles.lastOrNull() ?: run {
+            info.text = "Ajoute d'abord un trou d'insert."
+            return
+        }
+        val clearance = 0.2f
+        val radius = hole.diameter * 0.5f - clearance
+        val length = hole.depth * 2f - 0.4f
+        if (radius <= 0.5f || length < 1f) {
+            info.text = "Dimensions insuffisantes pour créer un pion avec jeu d'assemblage."
+            return
+        }
+        thread {
+            try {
+                val triangles = createCylinderTriangles(0f, 0f, radius, 0f, length)
+                val mesh = PreviewMesh.fromTriangles(triangles)
+                val root = activity.getExternalFilesDir(null) ?: activity.filesDir
+                val directory = File(root, "KobraLibrary").apply { mkdirs() }
+                val file = File(directory, "pion_centrage_${System.currentTimeMillis()}.stl")
+                writeMeshStl(mesh, file)
+                activity.runOnUiThread {
+                    if (file.exists() && file.length() > 84L) {
+                        info.text = "Pion créé dans la bibliothèque locale · Ø ${String.format(java.util.Locale.FRANCE, "%.1f", radius * 2f)} mm · longueur ${String.format(java.util.Locale.FRANCE, "%.1f", length)} mm · jeu radial 0,2 mm."
+                    } else {
+                        info.text = "Impossible de créer le pion de centrage."
+                    }
+                }
+            } catch (e: Exception) {
+                activity.runOnUiThread { info.text = "Création du pion impossible : ${e.message ?: "erreur inconnue"}" }
+            }
+        }
     }
 
     private fun updateHoleStatus() {
