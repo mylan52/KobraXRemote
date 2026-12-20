@@ -898,7 +898,7 @@ class ModelPreviewDialog(
         val directory = File(activity.getExternalFilesDir(null) ?: activity.filesDir, "KobraLibrary")
         if (!directory.exists() && !directory.mkdirs()) throw IOException("Bibliothèque locale inaccessible.")
         val outputs = ArrayList<File>(2)
-        for ((label, above) in listOf("bas" to false, "haut" to true)) {
+        for ((label, above) in listOf("cote_negatif" to false, "cote_positif" to true)) {
             var part = model.clippedAtAxis(cutAxis, cutHeight, above)
             part = part.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
             if (selectedFaceNormal != null) part = part.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
