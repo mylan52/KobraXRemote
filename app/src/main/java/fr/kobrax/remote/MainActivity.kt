@@ -1735,7 +1735,7 @@ class MainActivity : Activity() {
             setText(prefs.getString("local_ai_url", "http://192.168.1.30:11434"))
         }
         val model = EditText(this).apply {
-            hint = "Nom exact du modèle Ollama installé"
+            hint = "Nom exact du modèle Ollama installé (vision pour caméra)"
             setSingleLine(true)
             setText(prefs.getString("local_ai_model", ""))
         }
@@ -2322,7 +2322,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     android.app.AlertDialog.Builder(this)
                         .setTitle("Diagnostic visuel · IA locale")
-                        .setMessage(advice + "\\n\\nAnalyse expérimentale d'un seul cliché. Elle peut manquer un défaut ou produire un faux positif ; surveille physiquement l'impression. Aucune commande n'a été envoyée.")
+                        .setMessage(advice + "\n\nAnalyse expérimentale d'un seul cliché. Elle peut manquer un défaut ou produire un faux positif ; surveille physiquement l'impression. Aucune commande n'a été envoyée.")
                         .setPositiveButton("Fermer", null)
                         .show()
                     message("Analyse visuelle terminée.")
