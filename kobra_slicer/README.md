@@ -11,13 +11,15 @@ Installer le dossier comme add-on local :
 1. Copier le dossier complet `kobra_slicer` dans le dossier `/addons/` de Home Assistant, de façon à obtenir `/addons/kobra_slicer/config.yaml`, `Dockerfile`, `build.yaml`, `run.sh` et `server/main.py`.
 2. Dans Home Assistant, ouvrir **Paramètres → Add-ons → Boutique des add-ons**, puis utiliser le menu en haut à droite et **Recharger**.
 3. Ouvrir la section des add-ons locaux, sélectionner **Kobra X Slicer**, puis installer.
-4. Dans la configuration, définir un jeton API aléatoire long (au moins 32 caractères) et conserver exactement le même jeton dans l'application Android.
+4. Dans la configuration, définir un jeton API aléatoire d'au moins 32 caractères et conserver exactement le même jeton dans l'application Android.
 5. Démarrer l'add-on. La première construction de l'image peut prendre un certain temps sur le Raspberry Pi 5.
 6. Depuis le téléphone connecté à Tailscale, l'URL de l'API est `http://100.119.86.121:8098` si l'adresse Tailscale du Home Assistant n'a pas changé.
 
-Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HTTP et doit rester accessible uniquement depuis le réseau privé/Tailscale de confiance. Le point de santé `GET /health` est sans authentification ; toutes les routes `/api/*` exigent `Authorization: Bearer <api_token>`.
+Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HTTP et doit rester accessible uniquement depuis le réseau privé/Tailscale de confiance. Le point de santé `GET /health` est sans authentification ; toutes les routes `/api/*` exigent `Authorization: Bearer <api_token>` et le serveur refuse tout jeton de moins de 32 caractères.
 
 Les fichiers persistants sont conservés dans `/share/kobra_slicer`.
+
+L'application Android peut enregistrer jusqu'à 12 profils de connexion chiffrés. Pour plusieurs imprimantes, chaque profil doit pointer vers un service slicer distinct, configuré avec le bon hôte d'imprimante et son propre jeton API. Le module actuel ne gère qu'une imprimante configurée par instance d'add-on.
 
 ## Certificat client Anycubic — préparation facultative
 
