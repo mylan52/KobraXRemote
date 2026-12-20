@@ -32,6 +32,7 @@ class GcodePreviewDialog(
         val x1: Double, val y1: Double, val z1: Double,
         val x2: Double, val y2: Double, val z2: Double,
         val extrusion: Boolean,
+        val support: Boolean,
         val layer: Int
     )
 
@@ -47,6 +48,7 @@ class GcodePreviewDialog(
             var absoluteE = true
             var layer = 0
             var lastLayerZ = Double.NaN
+            var supportFeature = false
             val maxSegments = 160000
             BufferedReader(InputStreamReader(input)).use { reader ->
                 while (result.size < maxSegments) {
@@ -55,6 +57,14 @@ class GcodePreviewDialog(
                     if (line.isEmpty()) continue
                     val comment = line.substringAfter(';', "")
                     val upperComment = comment.uppercase()
+                    if (upperComment.contains("TYPE:SUPPORT") ||
+                        upperComment.contains("TYPE: SUPPORT") ||
+                        upperComment.contains("FEATURE: SUPPORT") ||
+                        upperComment.contains("FEATURE:SUPPORT")) {
+                        supportFeature = true
+                    } else if (upperComment.contains("TYPE:") || upperComment.contains("FEATURE:")) {
+                        supportFeature = false
+                    }
                     if (upperComment.contains("LAYER_CHANGE") ||
                         Regex("""^\s*LAYER\s*:\s*\d+""", RegexOption.IGNORE_CASE).containsMatchIn(comment) ||
                         upperComment.contains("LAYER_NUM:")) {
@@ -95,7 +105,7 @@ class GcodePreviewDialog(
                     }
                     if (nx.isFinite() && ny.isFinite() && nz.isFinite() &&
                         (nx != x || ny != y || nz != z)) {
-                        result.add(Segment(x, y, z, nx, ny, nz, ne > e + 1e-7, layer))
+                        result.add(Segment(x, y, z, nx, ny, nz, ne > e + 1e-7, supportFeature, layer))
                     }
                     x = nx; y = ny; z = nz; e = ne
                 }
@@ -112,6 +122,7 @@ class GcodePreviewDialog(
     private lateinit var layerLabel: TextView
     private lateinit var seek: SeekBar
     private lateinit var drawing: ToolpathView
+    private var showSupports = true
 
     fun show() {
         val root = LinearLayout(context).apply {
@@ -128,6 +139,15 @@ class GcodePreviewDialog(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
+        }
+        val supportToggle = android.widget.CheckBox(context).apply {
+            text = "Afficher les supports séparément"
+            isChecked = true
+            setTextColor(Color.DKGRAY)
+            setOnCheckedChangeListener { _, checked ->
+                showSupports = checked
+                drawing.setShowSupports(checked)
+            }
         }
         seek = SeekBar(context).apply {
             max = max(0, data.layerCount - 1)
@@ -171,6 +191,7 @@ class GcodePreviewDialog(
         controls.addView(next, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(layerLabel)
         root.addView(drawing)
+        root.addView(supportToggle)
         root.addView(seek)
         root.addView(controls)
         root.addView(TextView(context).apply {
@@ -227,6 +248,7 @@ class GcodePreviewDialog(
             strokeWidth = 1f * resources.displayMetrics.density
         }
         private var layer = 0
+        private var showSupports = true
         private val minX = segments.minOfOrNull { min(it.x1, it.x2) } ?: 0.0
         private val maxX = segments.maxOfOrNull { max(it.x1, it.x2) } ?: 1.0
         private val minY = segments.minOfOrNull { min(it.y1, it.y2) } ?: 0.0
@@ -235,6 +257,7 @@ class GcodePreviewDialog(
         private val maxZ = segments.maxOfOrNull { max(it.z1, it.z2) } ?: 1.0
 
         fun setLayer(value: Int) { layer = value; invalidate() }
+        fun setShowSupports(value: Boolean) { showSupports = value; invalidate() }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -267,10 +290,14 @@ class GcodePreviewDialog(
             val maxVisible = segments.size
             for (i in 0 until maxVisible) {
                 val s = segments[i]
-                if (s.layer > layer) continue
+                if (s.layer > layer || (!showSupports && s.support)) continue
                 val a = project(s.x1, s.y1, s.z1)
                 val b = project(s.x2, s.y2, s.z2)
-                paint.color = if (s.extrusion) Color.rgb(0, 125, 190) else Color.rgb(220, 145, 35)
+                paint.color = when {
+                    s.support && s.extrusion -> Color.rgb(170, 80, 190)
+                    s.extrusion -> Color.rgb(0, 125, 190)
+                    else -> Color.rgb(220, 145, 35)
+                }
                 paint.strokeWidth = if (s.extrusion) 2.4f * resources.displayMetrics.density else 1.2f * resources.displayMetrics.density
                 canvas.drawLine(a.first, a.second, b.first, b.second, paint)
             }
