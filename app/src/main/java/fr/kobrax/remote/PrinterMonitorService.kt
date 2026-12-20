@@ -132,12 +132,14 @@ class PrinterMonitorService : Service() {
 
                 val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
                 if (filamentEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
-                    val filament = state(filamentEntity, host, token).trim().lowercase()
-                    val wasDetected = prefs.getString("monitor_service_filament", "")?.lowercase().orEmpty()
-                        .let { it in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise") }
-                    val detected = filament in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
-                    if (detected && !wasDetected) showAlert("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
-                    prefs.edit().putString("monitor_service_filament", filament.take(80)).apply()
+                    val filament = try { state(filamentEntity, host, token).trim().lowercase() } catch (_: Exception) { null }
+                    if (filament != null) {
+                        val wasDetected = prefs.getString("monitor_service_filament", "")?.lowercase().orEmpty()
+                            .let { it in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise") }
+                        val detected = filament in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
+                        if (detected && !wasDetected) showAlert("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
+                        prefs.edit().putString("monitor_service_filament", filament.take(80)).apply()
+                    }
                 }
                 val progress = try {
                     state("sensor.anycubic_kobra_x_progress", host, token).toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
