@@ -728,8 +728,15 @@ class MainActivity : Activity() {
         }
         panel.addView(filament)
         panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
-        val infill = SeekBar(this).apply { max = 100; progress = 15 }
+        val infill = SeekBar(this).apply { max = 100; progress = prefs.getInt("slicer_infill", 15) }
         panel.addView(infill)
+        panel.addView(label("Prix du filament (€/kg) — pour estimer le coût", 13f, Color.DKGRAY, true))
+        val filamentPrice = EditText(this).apply {
+            hint = "Ex. 25"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(prefs.getFloat("filament_price_per_kg", 25f).toString())
+        }
+        panel.addView(filamentPrice)
         android.app.AlertDialog.Builder(this).setTitle("Slicer Kobra X – Raspberry Pi")
             .setView(panel).setNegativeButton("Annuler", null)
             .setPositiveButton("Choisir le modèle") { _, _ ->
@@ -739,10 +746,16 @@ class MainActivity : Activity() {
                     message("URL refusée : utilise une IPv4 privée ou Tailscale, sur le port 8098, sans chemin supplémentaire.");
                     return@setPositiveButton
                 }
+                val pricePerKg = filamentPrice.text.toString().trim().replace(',', '.').toFloatOrNull()
+                if (pricePerKg == null || pricePerKg !in 0f..1000f) {
+                    message("Prix du filament invalide. Indique une valeur entre 0 et 1000 €/kg.")
+                    return@setPositiveButton
+                }
                 prefs.edit().putString("slicer_url", base).putString("slicer_token", apiToken)
                     .putString("slicer_process", process.selectedItem.toString())
                     .putString("slicer_filament", filament.selectedItem.toString())
-                    .putInt("slicer_infill", infill.progress).apply()
+                    .putInt("slicer_infill", infill.progress)
+                    .putFloat("filament_price_per_kg", pricePerKg).apply()
                 // Certains fournisseurs Android n'indexent pas les fichiers 3MF
                 // sous les MIME types habituels. Le filtre MIME les masquait donc.
                 // On laisse le sélecteur afficher tous les fichiers, puis sliceModel()
@@ -840,11 +853,17 @@ class MainActivity : Activity() {
                     ?: throw IOException("Réponse G-code vide.")
                 if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
                 saveSliceHistory(name, processName, filamentName, infillValue, jobId)
+                val metrics = readSlicedGcodeMetrics(gcodeFile)
+                val pricePerKg = prefs.getFloat("filament_price_per_kg", 25f).toDouble()
+                val cost = metrics.filamentGrams?.let { it / 1000.0 * pricePerKg }
                 runOnUiThread {
                     val stats = result.optJSONObject("statistics")
                     val info = "Tranchage terminé.\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
-                        (if (stats != null) "Statistiques : $stats\n" else "") +
-                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nL'envoi direct à la Kobra X n'est pas disponible dans cette version. Enregistre le G-code sur ton téléphone."
+                        "Durée estimée : ${metrics.durationText}\n" +
+                        "Filament estimé : ${metrics.filamentText}\n" +
+                        "Coût estimé : ${cost?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it) } ?: "Indisponible (poids absent du G-code)"}\n" +
+                        (if (stats != null) "Statistiques slicer : $stats\n" else "") +
+                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé à partir du poids indiqué dans le G-code et du prix €/kg configuré. L'envoi direct à la Kobra X n'est pas disponible : enregistre le G-code sur ton téléphone."
                     android.app.AlertDialog.Builder(this).setTitle("G-code prêt").setMessage(info)
                         .setNegativeButton("Fermer", null)
                         .setPositiveButton("Enregistrer le G-code") { _, _ -> saveGcodeToDevice(gcodeFile) }
@@ -855,6 +874,57 @@ class MainActivity : Activity() {
                 runOnUiThread { message("Erreur slicer : ${e.message}") }
             } finally { temp?.delete() }
         }
+    }
+
+    private data class SlicedGcodeMetrics(
+        val durationText: String,
+        val filamentText: String,
+        val filamentGrams: Double?
+    )
+
+    private fun readSlicedGcodeMetrics(file: File): SlicedGcodeMetrics {
+        var seconds: Double? = null
+        var grams: Double? = null
+        var filamentMm: Double? = null
+        val number = Regex("""[-+]?(?:\\d+(?:[.,]\\d*)?|[.,]\\d+)""")
+        file.bufferedReader().useLines { lines ->
+            lines.forEach { raw ->
+                val line = raw.trim()
+                val upper = line.uppercase()
+                if (upper.startsWith(";TIME:")) {
+                    seconds = number.find(line.substringAfter(":"))?.value?.replace(',', '.')?.toDoubleOrNull() ?: seconds
+                }
+                if (upper.contains("ESTIMATED PRINTING TIME")) {
+                    val value = line.substringAfter("=", "").trim()
+                    val hms = Regex("""(?i)(?:(\\d+)\\s*h)?\\s*(?:(\\d+)\\s*m)?\\s*(?:(\\d+(?:[.,]\\d+)?)\\s*s)?""").matchEntire(value)
+                    if (hms != null) {
+                        val h = hms.groupValues[1].toDoubleOrNull() ?: 0.0
+                        val m = hms.groupValues[2].toDoubleOrNull() ?: 0.0
+                        val sec = hms.groupValues[3].replace(',', '.').toDoubleOrNull() ?: 0.0
+                        if (h + m + sec > 0) seconds = h * 3600 + m * 60 + sec
+                    }
+                }
+                if (upper.contains("FILAMENT USED [G]")) {
+                    grams = number.find(line.substringAfter("="))?.value?.replace(',', '.')?.toDoubleOrNull() ?: grams
+                }
+                if (upper.contains("FILAMENT USED [MM]")) {
+                    filamentMm = number.find(line.substringAfter("="))?.value?.replace(',', '.')?.toDoubleOrNull() ?: filamentMm
+                }
+            }
+        }
+        val durationText = seconds?.takeIf { it > 0 }?.let {
+            val total = it.toLong()
+            val h = total / 3600
+            val m = (total % 3600) / 60
+            val sec = total % 60
+            if (h > 0) "${h} h ${m} min" else "${m} min ${sec} s"
+        } ?: "Non indiquée"
+        val filamentText = when {
+            grams != null -> String.format(java.util.Locale.FRANCE, "%.1f g", grams)
+            filamentMm != null -> String.format(java.util.Locale.FRANCE, "%.1f m (poids non indiqué)", filamentMm!! / 1000.0)
+            else -> "Non indiqué"
+        }
+        return SlicedGcodeMetrics(durationText, filamentText, grams)
     }
 
     private fun saveSliceHistory(
