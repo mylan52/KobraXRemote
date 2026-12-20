@@ -100,7 +100,7 @@ Ces tests valident le comportement logiciel dans l'environnement CI ; ils ne rem
 Voir [le guide du module Home Assistant](kobra_slicer/README.md) pour les détails techniques et les limitations actuelles.
 
 
-## Correctifs de la version 1.1.1
+## Correctifs de la version 1.1.2
 
 - Port Home Assistant par défaut corrigé vers `8123`, avec migration automatique de l'ancienne valeur enregistrée.
 - Contrôles de configuration et sécurité des connexions renforcés.
