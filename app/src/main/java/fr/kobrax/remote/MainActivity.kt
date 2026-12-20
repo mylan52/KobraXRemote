@@ -1610,6 +1610,99 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun parseStlForAssembly(file: File): FloatArray {
+        if (file.length() > 200L * 1024L * 1024L) throw IOException("${file.name} dépasse 200 Mo.")
+        val values = ArrayList<Float>()
+        java.io.RandomAccessFile(file, "r").use { input ->
+            if (input.length() >= 84L) {
+                input.seek(80)
+                val count = Integer.reverseBytes(input.readInt())
+                if (count in 1..500_000 && 84L + count.toLong() * 50L == input.length()) {
+                    repeat(count) {
+                        repeat(3) { input.readUnsignedByte() }
+                        repeat(9) {
+                            val raw = Integer.reverseBytes(input.readInt())
+                            val value = java.lang.Float.intBitsToFloat(raw)
+                            if (!value.isFinite()) throw IOException("Coordonnée invalide dans ${file.name}.")
+                            values.add(value)
+                        }
+                        input.readUnsignedShort()
+                    }
+                    return values.toFloatArray()
+                }
+            }
+        }
+        val vertex = Regex("^\\s*vertex\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)", RegexOption.IGNORE_CASE)
+        file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.forEach { line ->
+                val match = vertex.find(line) ?: return@forEach
+                for (i in 1..3) {
+                    val value = match.groupValues[i].toFloatOrNull() ?: throw IOException("STL ASCII invalide : ${file.name}.")
+                    if (!value.isFinite()) throw IOException("Coordonnée invalide dans ${file.name}.")
+                    values.add(value)
+                }
+                if (values.size / 9 > 500_000) throw IOException("Trop de triangles pour l'assemblage.")
+            }
+        }
+        if (values.isEmpty() || values.size % 9 != 0) throw IOException("STL vide ou incomplet : ${file.name}.")
+        return values.toFloatArray()
+    }
+
+    private fun assembleStlFiles(files: List<File>): File {
+        if (files.size < 2) throw IOException("Sélectionne au moins deux fichiers STL.")
+        data class Part(val name: String, val vertices: FloatArray, val minX: Float, val maxX: Float, val minY: Float, val maxY: Float, val minZ: Float)
+        val parts = files.map { file ->
+            val vertices = parseStlForAssembly(file)
+            var minX=Float.POSITIVE_INFINITY; var maxX=Float.NEGATIVE_INFINITY
+            var minY=Float.POSITIVE_INFINITY; var maxY=Float.NEGATIVE_INFINITY
+            var minZ=Float.POSITIVE_INFINITY
+            for (i in vertices.indices step 3) {
+                minX=kotlin.math.min(minX,vertices[i]); maxX=kotlin.math.max(maxX,vertices[i])
+                minY=kotlin.math.min(minY,vertices[i+1]); maxY=kotlin.math.max(maxY,vertices[i+1])
+                minZ=kotlin.math.min(minZ,vertices[i+2])
+            }
+            Part(file.name,vertices,minX,maxX,minY,maxY,minZ)
+        }
+        val totalTriangles = parts.sumOf { it.vertices.size / 9 }
+        if (totalTriangles !in 1..500_000) throw IOException("L'assemblage est limité à 500 000 triangles.")
+        val directory = libraryDirectory()
+        val output = File(directory, "assemblage_${System.currentTimeMillis()}.stl")
+        java.io.DataOutputStream(java.io.BufferedOutputStream(output.outputStream())).use { out ->
+            val header = ByteArray(80)
+            "KobraXRemote multi-model assembly".toByteArray(Charsets.US_ASCII).copyInto(header)
+            out.write(header)
+            fun writeLEInt(value: Int) {
+                out.writeByte(value and 255); out.writeByte((value ushr 8) and 255)
+                out.writeByte((value ushr 16) and 255); out.writeByte((value ushr 24) and 255)
+            }
+            fun writeLEFloat(value: Float) = writeLEInt(java.lang.Float.floatToIntBits(value))
+            writeLEInt(totalTriangles)
+            var cursorX = 0f
+            for (part in parts) {
+                val shiftX = cursorX - part.minX
+                val shiftY = -(part.minY + part.maxY) * 0.5f
+                val shiftZ = -part.minZ
+                val v = part.vertices
+                for (i in v.indices step 9) {
+                    val ax=v[i]+shiftX; val ay=v[i+1]+shiftY; val az=v[i+2]+shiftZ
+                    val bx=v[i+3]+shiftX; val by=v[i+4]+shiftY; val bz=v[i+5]+shiftZ
+                    val cx=v[i+6]+shiftX; val cy=v[i+7]+shiftY; val cz=v[i+8]+shiftZ
+                    val ux=bx-ax; val uy=by-ay; val uz=bz-az
+                    val vx=cx-ax; val vy=cy-ay; val vz=cz-az
+                    val nx=uy*vz-uz*vy; val ny=uz*vx-ux*vz; val nz=ux*vy-uy*vx
+                    val norm=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(1e-12f)
+                    writeLEFloat(nx/norm); writeLEFloat(ny/norm); writeLEFloat(nz/norm)
+                    writeLEFloat(ax); writeLEFloat(ay); writeLEFloat(az)
+                    writeLEFloat(bx); writeLEFloat(by); writeLEFloat(bz)
+                    writeLEFloat(cx); writeLEFloat(cy); writeLEFloat(cz)
+                    out.writeByte(0); out.writeByte(0)
+                }
+                cursorX += (part.maxX - part.minX).coerceAtLeast(0.1f) + 5f
+            }
+        }
+        return output
+    }
+
     private fun libraryDirectory(): File {
         val dir = File(getExternalFilesDir(null) ?: filesDir, "KobraLibrary")
         if (!dir.exists() && !dir.mkdirs()) throw IOException("Impossible de créer la bibliothèque locale.")
@@ -1975,6 +2068,39 @@ class MainActivity : Activity() {
                 list.addView(divider)
             }
         }
+        panel.addView(action("Assembler plusieurs STL", false) {
+            val candidates = try {
+                libraryDirectory().listFiles()?.filter { it.isFile && it.extension.equals("stl", true) }?.sortedBy { it.name } ?: emptyList()
+            } catch (_: Exception) { emptyList() }
+            if (candidates.size < 2) {
+                message("Ajoute au moins deux fichiers STL dans la bibliothèque.")
+            } else {
+                val selected = BooleanArray(candidates.size)
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Choisir les modèles à assembler")
+                    .setMultiChoiceItems(candidates.map { it.name }.toTypedArray(), selected) { _, which, checked -> selected[which] = checked }
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Assembler") { _, _ ->
+                        val chosen = candidates.filterIndexed { index, _ -> selected[index] }
+                        if (chosen.size < 2) {
+                            message("Sélectionne au moins deux STL.")
+                        } else {
+                            message("Assemblage des modèles en cours…")
+                            thread {
+                                try {
+                                    val assembled = assembleStlFiles(chosen)
+                                    runOnUiThread {
+                                        message("Assemblage créé : ${assembled.name}")
+                                        refreshList(search.text.toString(), categoryFilter.selectedItem?.toString() ?: "Tous les fichiers")
+                                    }
+                                } catch (e: Exception) {
+                                    runOnUiThread { message("Assemblage impossible : ${e.message}") }
+                                }
+                            }
+                        }
+                    }.show()
+            }
+        })
         categoryFilter.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
