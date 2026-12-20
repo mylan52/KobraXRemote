@@ -1,0 +1,32 @@
+# Journal des modifications
+
+## 1.1.0 — application Android
+
+- Aperçu STL/3MF OpenGL, transformations XYZ, miroir, duplication, orientation, alignement, dimensions, axes et transparence.
+- Découpe selon X/Y/Z ou plan personnalisé, export des deux côtés et préparation de texte en relief/gravure sur face supérieure plane.
+- Analyse du maillage, réparation conservatrice, mesure de surface/distance, analyse des surplombs et estimation heuristique des risques.
+- Bibliothèque locale STL/3MF/G-code, miniatures, filtres, recherche, historique, assemblage STL et aperçu/simulation G-code.
+- Réglages OrcaSlicer courants, profils personnalisés, supports automatiques normaux/arborescents, comparaison de remplissages et statistiques de tranchage.
+- Caméra HA, instantanés, timelapse GIF, analyse visuelle ponctuelle Ollama et assistant local de préparation 3D.
+- Surveillance Android en arrière-plan, alertes, widget de statut, thèmes, disposition tablette et jusqu'à 12 profils de connexion chiffrés.
+- Validation des destinations réseau, suppression des redirections HTTP et durcissement des jetons API.
+- Les transformations et opérations de préparation sont exportées dans un STL temporaire avant tranchage ; le fichier source est conservé.
+
+## 0.5.0 — add-on Home Assistant OS
+
+- Dépendances Python centralisées et suivies.
+- Jeton Bearer d'au moins 32 caractères requis.
+- Tests API de refus du statut LAN sans aucun contact de l'imprimante.
+- Validation ARM64 d'intégration OrcaSlicer et téléchargement du G-code.
+- Le statut LAN Anycubic reste désactivé : le bootstrap actuel utilise HTTP non chiffré.
+
+## Limites connues
+
+- Les coupes restent ouvertes : aucun bouchon polygonal n'est généré automatiquement.
+- La peinture manuelle de supports et les zones d'exclusion ne sont pas prises en charge.
+- Les connecteurs géométriques automatiques et les trous booléens pour inserts ne sont pas pris en charge.
+- Le texte est rasterisé sur une face supérieure plane ; il ne remplace pas un outil de CAO vectoriel.
+- L'aperçu 3MF gère les maillages directs et les transformations des éléments de construction, mais pas toutes les hiérarchies de composants imbriqués.
+- L'interface expose les réglages slicer courants, pas l'intégralité des paramètres OrcaSlicer.
+- Les analyses IA et de risque sont indicatives ; aucun diagnostic ne garantit la réussite d'une impression.
+- Aucun test mécanique ou d'impression réelle n'est couvert par la CI.
