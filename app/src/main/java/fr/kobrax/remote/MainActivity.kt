@@ -410,6 +410,7 @@ class MainActivity : Activity() {
             monitorActive = false
             prefs.edit().putBoolean("monitor_enabled", false).apply()
             stopService(Intent(this, PrinterMonitorService::class.java))
+            KobraStatusWidget.updateWidgets(this, "Surveillance désactivée", 0)
             message("Alertes automatiques désactivées.")
             buildUi()
             return
@@ -425,6 +426,7 @@ class MainActivity : Activity() {
         monitorActive = true
         prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).remove("monitor_last_state").apply()
         createNotificationChannel()
+        KobraStatusWidget.updateWidgets(this, "Surveillance active · connexion en attente", 0)
         startMonitorService()
         buildUi()
         refresh()
