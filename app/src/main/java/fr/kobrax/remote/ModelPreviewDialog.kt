@@ -553,6 +553,48 @@ class ModelPreviewDialog(
             setOnClickListener { evaluatePrintRisk() }
         })
         panel.addView(Button(activity).apply {
+            text = "Conseils de préparation par IA locale"
+            isAllCaps = false
+            setOnClickListener {
+                val model = originalModel
+                val main = activity as? MainActivity
+                if (model == null || main == null) {
+                    info.text = "Assistant local indisponible dans ce contexte."
+                } else {
+                    info.text = "Analyse du maillage avant consultation de l'IA locale…"
+                    thread {
+                        try {
+                            val report = model.analyze()
+                            val b = model.bounds
+                            val metrics = org.json.JSONObject()
+                                .put("dimensions_mm", org.json.JSONArray(listOf(b[3]-b[0], b[4]-b[1], b[5]-b[2])))
+                                .put("triangles", model.triangleCount)
+                                .put("surface_mm2", report.surface)
+                                .put("volume_mm3", report.volume)
+                                .put("boundary_edges", report.boundaryEdges)
+                                .put("non_manifold_edges", report.nonManifoldEdges)
+                                .put("degenerate_triangles", report.degenerateTriangles)
+                                .put("duplicate_triangles", report.duplicateTriangles)
+                                .put("estimated_overhang_triangles", report.overhangTriangles)
+                            activity.runOnUiThread {
+                                info.text = "Consultation du modèle IA local…"
+                                main.requestLocalAiAdvice(metrics) { advice ->
+                                    AlertDialog.Builder(activity)
+                                        .setTitle("Conseils IA locale · Ollama")
+                                        .setMessage(advice + "\\n\\nConseils indicatifs fondés uniquement sur les métriques du maillage. Vérifie les réglages dans le slicer ; aucune commande n'est envoyée à l'imprimante.")
+                                        .setPositiveButton("Fermer", null)
+                                        .show()
+                                    info.text = "Conseils IA locale reçus."
+                                }
+                            }
+                        } catch (e: Exception) {
+                            activity.runOnUiThread { info.text = "Analyse impossible : ${e.message}" }
+                        }
+                    }
+                }
+            }
+        })
+        panel.addView(Button(activity).apply {
             text = "Analyser les défauts et proposer une réparation"
             isAllCaps = false
             setOnClickListener { analyzeAndOfferRepair() }
