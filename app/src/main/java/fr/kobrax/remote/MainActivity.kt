@@ -43,7 +43,7 @@ class MainActivity : Activity() {
     private lateinit var tokenInput: EditText
     private lateinit var feedback: TextView
 
-    private var host = "http://100.119.86.121:80"
+    private var host = "http://100.119.86.121:8123"
 
     private val ids = linkedMapOf(
         "État" to "sensor.anycubic_kobra_x_status",
@@ -319,6 +319,13 @@ class MainActivity : Activity() {
     ): Request {
         val token = prefs.getString("token", "") ?: ""
 
+        if (token.isBlank()) {
+            throw IOException("Jeton Home Assistant manquant. Enregistre la configuration.")
+        }
+        if (host.isBlank()) {
+            throw IOException("Adresse Home Assistant manquante.")
+        }
+
         val builder = Request.Builder()
             .url(host + path)
             .header("Authorization", "Bearer $token")
@@ -488,17 +495,18 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type = "*/*"
             addCategory(Intent.CATEGORY_OPENABLE)
-            putExtra(
-                Intent.EXTRA_MIME_TYPES,
-                arrayOf(
-                    ".gcode",
-                    ".3mf",
-                    "application/octet-stream"
-                )
-            )
         }
 
         startActivityForResult(intent, 41)
+    }
+
+    private fun selectedFileName(uri: android.net.Uri): String {
+        return contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(
+                android.provider.OpenableColumns.DISPLAY_NAME
+            )
+            if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
+        } ?: "print.gcode"
     }
 
     @Deprecated("Deprecated in Android SDK but supported for this simple document picker")
@@ -513,10 +521,18 @@ class MainActivity : Activity() {
             resultCode == Activity.RESULT_OK
         ) {
             data?.data?.let { uri ->
+                val name = selectedFileName(uri)
+                if (!name.lowercase().endsWith(".gcode") &&
+                    !name.lowercase().endsWith(".gco")
+                ) {
+                    message("Format non pris en charge : sélectionne un fichier G-code (.gcode ou .gco), pas un projet 3MF.")
+                    return
+                }
+
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Envoyer et démarrer ?")
                     .setMessage(
-                        "Vérifie que le plateau est libre et que le fichier est bien tranché pour la Kobra X."
+                        "Fichier : $name\nVérifie qu'il est tranché pour la Kobra X, que le plateau est libre et que l'imprimante est prête."
                     )
                     .setNegativeButton("Annuler", null)
                     .setPositiveButton("Envoyer / démarrer") { _, _ ->
@@ -534,23 +550,12 @@ class MainActivity : Activity() {
             var temp: File? = null
 
             try {
-                val name = contentResolver.query(
-                    uri,
-                    null,
-                    null,
-                    null,
-                    null
-                )?.use { cursor ->
-                    val index = cursor.getColumnIndex(
-                        android.provider.OpenableColumns.DISPLAY_NAME
-                    )
-
-                    if (cursor.moveToFirst() && index >= 0) {
-                        cursor.getString(index)
-                    } else {
-                        null
-                    }
-                } ?: "print.gcode"
+                val name = selectedFileName(uri)
+                if (!name.lowercase().endsWith(".gcode") &&
+                    !name.lowercase().endsWith(".gco")
+                ) {
+                    throw IOException("Seuls les fichiers G-code (.gcode, .gco) peuvent être envoyés à l'imprimante.")
+                }
 
                 temp = File(
                     cacheDir,
@@ -559,9 +564,11 @@ class MainActivity : Activity() {
                         "_"
                     )
                 ).also { file ->
-                    contentResolver.openInputStream(uri)!!.use { input ->
+                    val input = contentResolver.openInputStream(uri)
+                        ?: throw IOException("Impossible de lire le fichier sélectionné.")
+                    input.use {
                         file.outputStream().use { output ->
-                            input.copyTo(output)
+                            it.copyTo(output)
                         }
                     }
                 }
