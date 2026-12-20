@@ -19,8 +19,14 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Tranchage avec OrcaSlicer sur le Raspberry Pi.
 - Consultation de l'état d'une tâche et de ses statistiques.
 - Téléchargement du G-code généré vers le téléphone, puis enregistrement local.
-- Surveillance Home Assistant en arrière-plan via un service Android au premier plan : perte de connexion, fin d'impression, état d'erreur et capteur de fin de filament facultatif. Android 15 peut limiter la durée quotidienne d'un service de type synchronisation ; réactive la surveillance si le système l'interrompt.
-- Authentification de l'API du slicer par jeton Bearer.
+- Surveillance Home Assistant en arrière-plan via un service Android au premier plan : perte/rétablissement de connexion, fin d'impression, état d'erreur et capteur de fin de filament facultatif. Android 15 peut limiter la durée quotidienne d'un service de type synchronisation ; l'application signale son interruption.
+- Widget Android de statut/progression, thèmes sombre et clair, disposition tablette et icône dédiée.
+- Jusqu'à 12 profils de connexion multi-imprimantes. Chaque profil mémorise l'adresse Home Assistant, son jeton, l'URL du service slicer et son jeton API dans les préférences chiffrées Android. Chaque profil doit pointer vers un service slicer configuré pour son imprimante.
+- Caméra HA en direct, instantané local, timelapse GIF et analyse visuelle ponctuelle par Ollama local compatible vision.
+- Bibliothèque privée STL/3MF/G-code avec import, recherche, filtres, miniatures, historique et assemblage côte à côte de plusieurs STL.
+- Aperçu G-code passif avec navigation par couche, simulation et affichage séparé des segments de supports.
+- Réglages slicer courants : profils de qualité et filament, températures, hauteur de couche, remplissage/motif, parois, couches supérieures/inférieures, supports automatiques normaux/arborescents, angle, style, espacement et facteur de vitesse. Profils personnalisés, comparaison de remplissages et estimation de durée/filament/coût.
+- Authentification de l'API du slicer par jeton Bearer d'au moins 32 caractères aléatoires.
 
 Le G-code téléchargé doit être vérifié avant toute utilisation. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
 
@@ -28,7 +34,11 @@ Le G-code téléchargé doit être vérifié avant toute utilisation. Le trancha
 
 L'aperçu Android prend en charge les transformations suivantes avant l'envoi au slicer : redimensionnement uniforme ou par axe, dimensions en millimètres, rotations, décalages XYZ, symétries, duplication, mise à plat et sélection d'une face à poser. Les transformations sont exportées dans un STL temporaire ; le fichier source reste inchangé.
 
-L'outil de coupe planaire permet de conserver l'un ou l'autre côté d'un plan parallèle aux axes X, Y ou Z et d'exporter les deux parties dans la bibliothèque locale. **Les surfaces de coupe ne sont pas refermées automatiquement** : le maillage résultant peut être ouvert et doit être inspecté/réparé dans un outil adapté avant toute impression.
+L'outil de coupe planaire permet de conserver l'un ou l'autre côté d'un plan parallèle aux axes X, Y ou Z et d'exporter les deux parties dans la bibliothèque locale. **Les surfaces de coupe ne sont pas refermées automatiquement** : le maillage résultant peut être ouvert et doit être inspecté/réparé dans un outil adapté avant toute impression. L'export STL respecte le même axe et le même côté que l'aperçu.
+
+Le texte peut être ajouté en relief ou gravé sur une face supérieure plane. Le relief est construit à partir d'une grille de petits volumes ; la gravure remplace les triangles coplanaires sélectionnés par un fond et des parois. Ce traitement est volontairement limité à la face supérieure plane et ne remplace pas un outil de CAO vectoriel.
+
+Le lecteur 3MF regroupe les maillages directs des objets construits et applique les transformations de placement des éléments de construction. Les assemblages 3MF qui ne contiennent que des références de composants imbriqués peuvent rester partiellement représentés dans l'aperçu ; le fichier 3MF original est conservé pour le tranchage tant qu'aucune transformation n'est demandée.
 
 L'analyse locale fournit les dimensions, le volume, la surface, les arêtes ouvertes, les arêtes non-manifold, les triangles dégénérés ou dupliqués et une estimation heuristique des surplombs/risques. Le nettoyage automatique ne supprime que les triangles dégénérés et dupliqués ; il ne rebouche pas les trous et ne corrige pas les auto-intersections.
 
@@ -44,7 +54,17 @@ En conséquence :
 - le module ne propose aucune route pour démarrer, mettre en pause, reprendre ou annuler une impression, chauffer ou déplacer la machine ;
 - l'import facultatif du certificat ne réactive pas ces fonctions.
 
-Ne jamais publier les jetons API, certificats privés ou clés privées. Utiliser un jeton API long et unique, le conserver uniquement dans la configuration locale et l'application, et le renouveler immédiatement s'il a été exposé.
+Ne jamais publier les jetons API, certificats privés ou clés privées. Utiliser un jeton API aléatoire d'au moins 32 caractères, le conserver uniquement dans la configuration locale et l'application, et le renouveler immédiatement s'il a été exposé.
+
+L'application refuse les URL HTTP publiques pour Home Assistant et limite l'URL Ollama aux adresses privées, localhost, noms .local ou Tailscale. Les redirections HTTP sont désactivées pour les requêtes HA, slicer et Ollama afin d'éviter de transmettre des jetons ou des clichés vers une autre destination. Home Assistant peut utiliser HTTPS sur un domaine public de confiance.
+
+## Limites fonctionnelles connues
+
+- Le tranchage expose les réglages courants listés plus haut, pas l'intégralité des centaines de paramètres de l'interface OrcaSlicer.
+- La peinture manuelle de supports, les zones d'exclusion de supports, les volumes négatifs pour trous d'inserts et les connecteurs géométriques automatiques ne sont pas encore pris en charge.
+- La découpe produit des surfaces ouvertes ; elle ne calcule pas de bouchons polygonaux ni de connecteurs d'assemblage.
+- L'analyse de risques et les diagnostics IA sont indicatifs. L'IA ne surveille pas automatiquement chaque image en continu et ne commande jamais l'imprimante.
+- Le statut LAN Anycubic direct reste désactivé tant que le bootstrap HTTP non chiffré n'est pas remplacé par un échange authentifié et chiffré.
 
 ## Compilation Android
 
