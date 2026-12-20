@@ -113,6 +113,7 @@ class MainActivity : Activity() {
         createNotificationChannel()
 
         buildUi()
+        if (monitorActive) startMonitorService()
         refresh()
     }
 
@@ -410,6 +411,7 @@ class MainActivity : Activity() {
             monitorActive = false
             prefs.edit().putBoolean("monitor_enabled", false).apply()
             monitorHandler.removeCallbacks(monitorTask)
+            stopService(Intent(this, PrinterMonitorService::class.java))
             message("Alertes automatiques désactivées.")
             buildUi()
             return
@@ -426,10 +428,16 @@ class MainActivity : Activity() {
         prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).remove("monitor_last_state").apply()
         createNotificationChannel()
         monitorHandler.removeCallbacks(monitorTask)
-        monitorHandler.post(monitorTask)
+        startMonitorService()
         buildUi()
         refresh()
-        message("Surveillance active tant que l’application reste ouverte. Vérification chaque minute.")
+        message("Surveillance en arrière-plan activée. Vérification Home Assistant chaque minute.")
+    }
+
+    private fun startMonitorService() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val intent = Intent(this, PrinterMonitorService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -442,14 +450,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (monitorActive) {
-            monitorHandler.removeCallbacks(monitorTask)
-            monitorHandler.post(monitorTask)
-        }
+        if (monitorActive) startMonitorService()
     }
 
     override fun onPause() {
-        monitorHandler.removeCallbacks(monitorTask)
         super.onPause()
     }
 
