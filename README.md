@@ -1,43 +1,105 @@
-# Kobra X Remote — projet Android natif
+# KobraXRemote
 
-Application Android native pour piloter une Anycubic Kobra X via Home Assistant et le VPN Tailscale.
+Projet Android + Home Assistant pour préparer des fichiers d'impression destinés à l'Anycubic Kobra X, avec OrcaSlicer exécuté localement sur un Raspberry Pi 5.
 
-## Compilation en ligne avec GitHub Actions
+> **État actuel :** le tranchage et le téléchargement du G-code sont disponibles. L'envoi direct du G-code à l'imprimante et les commandes physiques depuis le module de tranchage ne sont pas implémentés. Les essais mécaniques sur une imprimante réelle restent distincts des tests logiciels CI.
 
-Aucun Android Studio ni SDK Android à installer sur le PC.
+## Architecture
 
-1. Crée un dépôt GitHub vide : https://github.com/new
-2. Choisis un nom, par exemple `KobraXRemote`. Pour éviter de publier le code, choisis **Private**.
-3. Dans le dépôt, clique sur **Add file → Upload files**.
-4. Décompresse cette archive sur ton PC, ouvre le dossier `KobraXRemote`, puis glisse-dépose **tout son contenu** dans GitHub. Il faut notamment conserver le dossier caché `.github` et son fichier `workflows/android-apk.yml`.
-5. Clique sur **Commit changes**.
-6. Ouvre l'onglet **Actions** du dépôt. Le workflow **Build Kobra X Remote APK** démarre automatiquement. Sinon, ouvre-le et clique sur **Run workflow**.
-7. Attends que l'exécution affiche une coche verte. Ouvre l'exécution, puis récupère `KobraXRemote-debug-apk` dans **Artifacts**.
-8. Décompresse l'artefact téléchargé : tu trouveras `app-debug.apk`. Transfère-le sur ton Redmi A2 et installe-le. Android peut demander d'autoriser l'installation depuis cette source.
+- **Application Android** : interface mobile pour accéder au service de tranchage et récupérer le G-code généré.
+- **Add-on Home Assistant OS** (dossier `kobra_slicer/`) : API privée sur le port TCP 8098, moteur OrcaSlicer 2.5.4 et profils Anycubic, dont le profil Kobra X 0,4 mm.
+- **Réseau** : accès prévu via le réseau privé/Tailscale. Le port 8098 utilise HTTP ; ne pas l'exposer sur Internet et ne pas créer de redirection de port sur le routeur.
 
-La compilation est effectuée sur GitHub Actions avec Java 17, Gradle 8.9 et Android SDK 35. L'APK généré est une version **debug**, adaptée aux essais et non publiée sur le Play Store. Version actuelle du code : **1.1.1**.
+Le guide d'installation, la configuration, les routes API et les limites de sécurité du module sont décrits dans [kobra_slicer/README.md](kobra_slicer/README.md).
 
-## Configuration de l'application
+## Fonctions disponibles
 
-1. Installer et connecter Tailscale sur le téléphone.
-2. Dans l'application, vérifier l'adresse Home Assistant préremplie : `http://100.119.86.121:8123` (port HTTP standard de Home Assistant ; remplacer l'adresse IP si l'adresse Tailscale du Pi a changé). Le trafic HTTP reste protégé par le tunnel chiffré Tailscale : ne pas exposer ce port directement sur Internet.
-3. Saisir un jeton d'accès longue durée Home Assistant créé pour cette application. Ne jamais le partager.
-4. Appuyer sur **Enregistrer**, puis **Tester / actualiser**.
+- Import de modèles STL et 3MF dans le service.
+- Sélection des profils de processus et de filament disponibles.
+- Tranchage avec OrcaSlicer sur le Raspberry Pi.
+- Consultation de l'état d'une tâche et de ses statistiques.
+- Téléchargement du G-code généré vers le téléphone, puis enregistrement local.
+- Surveillance Home Assistant en arrière-plan via un service Android au premier plan : perte/rétablissement de connexion, fin d'impression, état d'erreur et capteur de fin de filament facultatif. Android 15 peut limiter la durée quotidienne d'un service de type synchronisation ; l'application signale son interruption.
+- Widget Android de statut/progression, thèmes sombre et clair, disposition tablette et icône dédiée.
+- Jusqu'à 12 profils de connexion multi-imprimantes. Chaque profil mémorise l'adresse Home Assistant, son jeton, l'URL du service slicer et son jeton API dans les préférences chiffrées Android. Chaque profil doit pointer vers un service slicer configuré pour son imprimante.
+- Caméra Home Assistant configurable par identifiant d'entité, aperçu en direct, instantané local, timelapse GIF et analyse visuelle ponctuelle par Ollama local compatible vision.
+- Bibliothèque privée STL/3MF/G-code avec import, recherche, filtres, miniatures, historique et assemblage côte à côte de plusieurs STL.
+- Aperçu G-code passif avec navigation par couche, simulation et affichage séparé des segments de supports.
+- Réglages slicer courants : profils de qualité et filament, températures, hauteur de couche, remplissage/motif, parois, couches supérieures/inférieures, supports automatiques normaux/arborescents, angle, style, espacement et facteur de vitesse. Profils personnalisés, comparaison de remplissages et estimation de durée/filament/coût.
+- Authentification de l'API du slicer par jeton Bearer d'au moins 32 caractères aléatoires.
 
-## Fonctions présentes dans cette première version
+Le G-code téléchargé doit être vérifié avant toute utilisation. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
 
-- Connexion Home Assistant par API REST avec jeton Bearer.
-- Stockage chiffré du jeton sur l'appareil (AndroidX Security / Android Keystore).
-- Lecture des états principaux de la Kobra X.
-- Pause, reprise, arrêt avec confirmation.
-- Contrôle vitesse, lumières, températures cibles et ventilateurs.
-- Sélection et validation des fichiers G-code (.gcode/.gco), puis envoi via l'API OctoPrint exposée par l'intégration Anycubic. Les projets 3MF doivent être tranchés dans le slicer avant envoi.
-- Tentative d'affichage d'un instantané caméra Home Assistant.
+## Préparation et analyse locale des modèles
 
-## Important avant le premier lancement d'impression
+L'aperçu Android prend en charge les transformations suivantes avant l'envoi au slicer : redimensionnement uniforme ou par axe, dimensions en millimètres, rotations, décalages XYZ, symétries, duplication, mise à plat et sélection d'une face à poser. Les transformations géométriques sont exportées dans un STL temporaire ; les peintures de supports et trous d'inserts utilisent un 3MF OrcaSlicer avec volumes négatifs lorsque nécessaire. Le fichier source reste inchangé.
 
-Le fichier doit déjà être tranché pour la Kobra X. L'envoi utilise l'API OctoPrint compatible de l'intégration, route `POST /api/files/local`, avec `select=true` et `print=true`. L'option « Allow slicer uploads » doit être activée dans la configuration de l'intégration. Le démarrage de l'impression depuis ce client reste à valider sur l'imprimante réelle : faire le premier essai sous surveillance et vérifier le comportement avant toute impression longue.
+L'outil de coupe planaire permet de conserver l'un ou l'autre côté d'un plan parallèle aux axes X, Y ou Z, ou d'un plan personnalisé défini par une normale et un décalage, puis d'exporter les deux parties dans la bibliothèque locale. **Les surfaces de coupe ne sont pas refermées automatiquement** : le maillage résultant peut être ouvert et doit être inspecté/réparé dans un outil adapté avant toute impression. L'export STL respecte le même axe et le même côté que l'aperçu.
 
-## Limites de cette archive
+La peinture des supports utilise les attributs de triangle `paint_supports` reconnus par OrcaSlicer : vert pour forcer un support, rouge pour l'interdire. Chaque tap marque un triangle entier. L'export est un 3MF simplifié reconstruit à partir du maillage préparé ; les métadonnées de projet/couleurs d'un 3MF source ne sont donc pas conservées lorsque cette peinture est utilisée.
 
-Le dépôt contient le **code source et le workflow de compilation**. Chaque commit sur `main` déclenche une nouvelle compilation ; l'APK est disponible dans les artefacts GitHub Actions pendant 14 jours. Le workflow n'utilise aucun secret GitHub et ne nécessite pas d'y enregistrer le jeton Home Assistant : le jeton est saisi directement dans l'application sur le téléphone.
+Les trous d'inserts peuvent être ajoutés depuis la face supérieure : jusqu'à 12 cylindres verticaux, diamètre 1 à 30 mm et profondeur réglable. Ils sont exportés comme volumes négatifs 3MF OrcaSlicer et soustraits au tranchage ; le maillage de base doit être fermé et manifold. L'aperçu Android affiche les paramètres, mais ne calcule pas la soustraction booléenne en temps réel.
+
+Le texte peut être ajouté en relief ou gravé sur une face supérieure plane. Le relief est construit à partir d'une grille de petits volumes ; la gravure remplace les triangles coplanaires sélectionnés par un fond et des parois. Ce traitement est volontairement limité à la face supérieure plane et ne remplace pas un outil de CAO vectoriel.
+
+Le lecteur 3MF regroupe les maillages directs des objets construits et applique les transformations de placement des éléments de construction. Les assemblages 3MF qui ne contiennent que des références de composants imbriqués peuvent rester partiellement représentés dans l'aperçu ; le fichier 3MF original est conservé pour le tranchage tant qu'aucune transformation n'est demandée.
+
+L'analyse locale fournit les dimensions, le volume, la surface, les arêtes ouvertes, les arêtes non-manifold, les triangles dégénérés ou dupliqués et une estimation heuristique des surplombs/risques. Le nettoyage automatique ne supprime que les triangles dégénérés et dupliqués ; il ne rebouche pas les trous et ne corrige pas les auto-intersections.
+
+La bibliothèque locale conserve les STL, 3MF et G-code importés, avec recherche, filtres, historique, miniatures 3MF intégrées et miniatures STL isométriques générées en arrière-plan puis mises en cache. Elle permet aussi d'assembler plusieurs STL côte à côte dans un nouveau maillage (limite de 500 000 triangles). La mesure à deux points utilise désormais une intersection rayon/triangle pour viser la surface réelle du maillage, avec accrochage au sommet en secours. L'assistant de préparation peut interroger un serveur Ollama local configuré dans l'application. Seules les mesures et statistiques du maillage sont transmises ; le fichier 3D n'est pas envoyé au modèle IA. Le diagnostic visuel ponctuel de la caméra transmet un cliché au même serveur et nécessite un modèle Ollama compatible vision. Ces conseils sont expérimentaux, ne déclenchent aucune action et ne remplacent pas la surveillance de l'impression. Le service et le modèle doivent déjà être installés et accessibles sur le réseau local. Un timelapse capture 12 images sur environ deux minutes et les assemble en GIF exportable. L'aperçu G-code est une visualisation passive : il ne transmet jamais les commandes à l'imprimante.
+
+## Limites de sécurité concernant le LAN Anycubic
+
+Les endpoints de statut MQTT et d'identification LAN sont volontairement désactivés (HTTP 503) : le mécanisme de récupération initiale des identifiants Anycubic utilise actuellement un échange HTTP non chiffré. Le certificat client éventuellement importé ne protège pas cet échange initial.
+
+En conséquence :
+- aucune récupération du jeton LAN tournant n'est effectuée ;
+- aucune connexion MQTT n'est établie ;
+- le module ne propose aucune route pour démarrer, mettre en pause, reprendre ou annuler une impression, chauffer ou déplacer la machine ;
+- l'import facultatif du certificat ne réactive pas ces fonctions.
+
+Ne jamais publier les jetons API, certificats privés ou clés privées. Utiliser un jeton API aléatoire d'au moins 32 caractères, le conserver uniquement dans la configuration locale et l'application, et le renouveler immédiatement s'il a été exposé.
+
+L'application refuse les URL HTTP publiques pour Home Assistant et limite l'URL Ollama aux adresses privées, localhost, noms .local ou Tailscale. Les redirections HTTP sont désactivées pour les requêtes HA, slicer et Ollama afin d'éviter de transmettre des jetons ou des clichés vers une autre destination. Home Assistant peut utiliser HTTPS sur un domaine public de confiance.
+
+## Limites fonctionnelles connues
+
+- Le tranchage expose les réglages courants listés plus haut, pas l'intégralité des centaines de paramètres de l'interface OrcaSlicer.
+- La peinture manuelle force/bloque des triangles entiers via les attributs 3MF OrcaSlicer ; elle nécessite d'activer les supports automatiques. Elle n'offre pas encore de pinceau à rayon ni de structures de supports dessinées librement.
+- La découpe produit des surfaces ouvertes ; elle ne calcule pas de bouchons polygonaux ni de connecteurs d'assemblage. Les trous d'inserts sont limités à des perçages verticaux depuis le dessus ; les connecteurs géométriques automatiques entre deux parties restent absents.
+- L'analyse de risques et les diagnostics IA sont indicatifs. L'IA ne surveille pas automatiquement chaque image en continu et ne commande jamais l'imprimante.
+- Le statut LAN Anycubic direct reste désactivé tant que le bootstrap HTTP non chiffré n'est pas remplacé par un échange authentifié et chiffré.
+
+## Compilation Android
+
+Le workflow [Build Kobra X Remote APK](.github/workflows/android-apk.yml) compile l'APK debug avec Java 17, Gradle 8.9 et Android SDK 35. Il est déclenché par les changements pertinents sur les branches configurées ou manuellement depuis GitHub Actions.
+
+Après une exécution réussie, télécharger l'artefact **KobraXRemote-debug-apk** depuis la page de l'exécution. L'APK debug est destiné aux essais ; ce n'est pas une publication Play Store.
+
+## Tests du module ARM64
+
+Le workflow [Kobra X Slicer ARM64](.github/workflows/kobra-slicer-arm64.yml) construit l'image Linux ARM64 et exécute des tests d'intégration : démarrage de l'API, authentification, import STL, tranchage avec OrcaSlicer et téléchargement du G-code. Les tests de sécurité et d'import de certificat sont également exécutés.
+
+Ces tests valident le comportement logiciel dans l'environnement CI ; ils ne remplacent pas un essai sur le Raspberry Pi et l'imprimante réels.
+
+## Arborescence principale
+
+- `app/` : application Android.
+- `kobra_slicer/` : add-on Home Assistant OS, serveur API et moteur OrcaSlicer.
+- `tools/windows/` : outils Windows facultatifs, dont le script d'import du certificat.
+- `.github/workflows/` : compilation Android, intégration ARM64 et contrôles associés.
+
+## Procédure avant une impression réelle
+
+1. Vérifier le G-code, le profil machine, le filament, le plateau, les températures et les macros propres au firmware.
+2. Transférer le fichier par une méthode prise en charge par l'imprimante, indépendamment de ce module.
+3. Effectuer le premier essai sous surveillance et rester à proximité de l'arrêt d'urgence.
+4. Ne pas considérer une réussite CI ou un tranchage réussi comme une validation de sécurité mécanique.
+
+Voir [le guide du module Home Assistant](kobra_slicer/README.md) pour les détails techniques et les limitations actuelles.
+
+
+## Correctifs de la version 1.1.1
+
+- Port Home Assistant par défaut corrigé vers `8123`, avec migration automatique de l'ancienne valeur enregistrée.
+- Contrôles de configuration et sécurité des connexions renforcés.
