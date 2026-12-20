@@ -957,6 +957,146 @@ class ModelPreviewDialog(
         }
     }
 
+    private fun applyTextToMesh(mesh: PreviewMesh, text: String, depth: Float, operation: String): PreviewMesh {
+        if (operation != "emboss" && operation != "engrave") throw IOException("Opération de texte inconnue.")
+        val modelWidth = mesh.bounds[3] - mesh.bounds[0]
+        val modelDepth = mesh.bounds[4] - mesh.bounds[1]
+        if (modelWidth < 2f || modelDepth < 2f) throw IOException("La face supérieure est trop petite pour ajouter du texte.")
+        val bitmapWidth = 160
+        val bitmapHeight = 40
+        val bitmap = android.graphics.Bitmap.createBitmap(bitmapWidth, bitmapHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawColor(Color.BLACK)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 30f
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                textAlign = android.graphics.Paint.Align.CENTER
+                val width = measureText(text)
+                if (width > bitmapWidth - 8) textSize *= (bitmapWidth - 8).toFloat() / width
+            }
+            val metrics = paint.fontMetrics
+            canvas.drawText(text, bitmapWidth * 0.5f, bitmapHeight * 0.5f - (metrics.ascent + metrics.descent) * 0.5f, paint)
+            fun ink(px: Int, py: Int): Boolean {
+                val color = bitmap.getPixel(px.coerceIn(0, bitmapWidth - 1), py.coerceIn(0, bitmapHeight - 1))
+                return android.graphics.Color.red(color) > 100
+            }
+
+            val textWidth = min(modelWidth * 0.72f, 60f).coerceAtLeast(1.5f)
+            val textHeight = min(modelDepth * 0.42f, 15f).coerceAtLeast(1.5f)
+            val centerX = (mesh.bounds[0] + mesh.bounds[3]) * 0.5f
+            val centerY = (mesh.bounds[1] + mesh.bounds[4]) * 0.5f
+            val left = centerX - textWidth * 0.5f
+            val top = centerY + textHeight * 0.5f
+            val maxZ = mesh.bounds[5]
+            val points = ArrayList<Float>(mesh.triangles.size + 160_000)
+            fun tri(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float) {
+                points.add(ax); points.add(ay); points.add(az)
+                points.add(bx); points.add(by); points.add(bz)
+                points.add(cx); points.add(cy); points.add(cz)
+            }
+
+            if (operation == "emboss") {
+                val pxWidth = textWidth / bitmapWidth
+                val pxHeight = textHeight / bitmapHeight
+                val estimatedInk = (0 until bitmapHeight).sumOf { y ->
+                    (0 until bitmapWidth).count { x -> ink(x, y) }
+                }
+                if (estimatedInk == 0) throw IOException("Le texte ne contient aucun caractère imprimable.")
+                if (mesh.triangleCount + estimatedInk * 12 > 500_000) {
+                    throw IOException("Le texte ajouterait trop de triangles (limite totale : 500 000).")
+                }
+                for (py in 0 until bitmapHeight) for (px in 0 until bitmapWidth) {
+                    if (!ink(px, py)) continue
+                    val x0 = left + px * pxWidth
+                    val x1 = x0 + pxWidth
+                    val y1 = top - py * pxHeight
+                    val y0 = y1 - pxHeight
+                    val z0 = maxZ
+                    val z1 = maxZ + depth
+                    // Bottom (-Z), top (+Z), then the four outward-facing sides.
+                    tri(x0,y0,z0, x0,y1,z0, x1,y1,z0); tri(x0,y0,z0, x1,y1,z0, x1,y0,z0)
+                    tri(x0,y0,z1, x1,y0,z1, x1,y1,z1); tri(x0,y0,z1, x1,y1,z1, x0,y1,z1)
+                    tri(x0,y0,z0, x0,y0,z1, x0,y1,z1); tri(x0,y0,z0, x0,y1,z1, x0,y1,z0)
+                    tri(x1,y0,z0, x1,y1,z0, x1,y1,z1); tri(x1,y0,z0, x1,y1,z1, x1,y0,z1)
+                    tri(x0,y0,z0, x1,y0,z0, x1,y0,z1); tri(x0,y0,z0, x1,y0,z1, x0,y0,z1)
+                    tri(x0,y1,z0, x0,y1,z1, x1,y1,z1); tri(x0,y1,z0, x1,y1,z1, x1,y1,z0)
+                }
+                for (i in mesh.triangles.indices) points.add(mesh.triangles[i])
+                return PreviewMesh.fromTriangles(points.toFloatArray())
+            }
+
+            data class EdgeData(val a: FloatArray, val b: FloatArray)
+            val edgeCounts = HashMap<String, Int>()
+            val edgeData = HashMap<String, EdgeData>()
+            fun edgeKey(a: FloatArray, b: FloatArray): String {
+                fun key(p: FloatArray) = "\${(p[0] * 1000f).toInt()},\${(p[1] * 1000f).toInt()},\${(p[2] * 1000f).toInt()}"
+                val ka = key(a); val kb = key(b)
+                return if (ka < kb) "$ka|$kb" else "$kb|$ka"
+            }
+            val removed = BooleanArray(mesh.triangleCount)
+            var topTriangleCount = 0
+            var removedCount = 0
+            for (triangle in 0 until mesh.triangleCount) {
+                val i = triangle * 9
+                val ax = mesh.triangles[i]; val ay = mesh.triangles[i + 1]; val az = mesh.triangles[i + 2]
+                val bx = mesh.triangles[i + 3]; val by = mesh.triangles[i + 4]; val bz = mesh.triangles[i + 5]
+                val cx = mesh.triangles[i + 6]; val cy = mesh.triangles[i + 7]; val cz = mesh.triangles[i + 8]
+                if (az < maxZ - 0.02f || bz < maxZ - 0.02f || cz < maxZ - 0.02f) continue
+                topTriangleCount++
+                val centroidX = (ax + bx + cx) / 3f
+                val centroidY = (ay + by + cy) / 3f
+                val px = (((centroidX - left) / textWidth) * bitmapWidth).toInt()
+                val py = (((top - centroidY) / textHeight) * bitmapHeight).toInt()
+                if (px !in 0 until bitmapWidth || py !in 0 until bitmapHeight || !ink(px, py)) continue
+                removed[triangle] = true
+                removedCount++
+                val a = floatArrayOf(ax, ay, maxZ)
+                var b = floatArrayOf(bx, by, maxZ)
+                var c = floatArrayOf(cx, cy, maxZ)
+                val normalZ = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+                if (normalZ < 0f) { val swap = b; b = c; c = swap }
+                for ((p1, p2) in listOf(a to b, b to c, c to a)) {
+                    val key = edgeKey(p1, p2)
+                    edgeCounts[key] = (edgeCounts[key] ?: 0) + 1
+                    edgeData[key] = EdgeData(p1, p2)
+                }
+            }
+            if (topTriangleCount == 0) throw IOException("Aucune face supérieure plane détectée : l'engravure est indisponible.")
+            if (removedCount == 0) throw IOException("Le texte ne recouvre aucun triangle de la face supérieure. Essaie un texte plus grand.")
+            if (removedCount >= topTriangleCount) throw IOException("L'engravure recouvrirait toute la face supérieure.")
+            if (mesh.triangleCount + removedCount * 3 + edgeCounts.size * 2 > 500_000) {
+                throw IOException("L'engravure dépasserait la limite de 500 000 triangles.")
+            }
+            for (triangle in 0 until mesh.triangleCount) {
+                val i = triangle * 9
+                if (!removed[triangle]) {
+                    for (j in 0..8) points.add(mesh.triangles[i + j])
+                } else {
+                    val ax = mesh.triangles[i]; val ay = mesh.triangles[i + 1]
+                    var bx = mesh.triangles[i + 3]; var by = mesh.triangles[i + 4]
+                    var cx = mesh.triangles[i + 6]; var cy = mesh.triangles[i + 7]
+                    val orientation = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+                    if (orientation < 0f) { val tx = bx; val ty = by; bx = cx; by = cy; cx = tx; cy = ty }
+                    val floorZ = maxZ - depth
+                    tri(ax, ay, floorZ, cx, cy, floorZ, bx, by, floorZ)
+                }
+            }
+            for ((key, count) in edgeCounts) {
+                if (count != 1) continue
+                val edge = edgeData[key] ?: continue
+                val a = edge.a; val b = edge.b
+                val floorZ = maxZ - depth
+                tri(a[0],a[1],maxZ, b[0],b[1],maxZ, b[0],b[1],floorZ)
+                tri(a[0],a[1],maxZ, b[0],b[1],floorZ, a[0],a[1],floorZ)
+            }
+            return PreviewMesh.fromTriangles(points.toFloatArray())
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
         val source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
