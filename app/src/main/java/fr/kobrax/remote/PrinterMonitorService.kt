@@ -127,8 +127,14 @@ class PrinterMonitorService : Service() {
                 if (anomaly && previous != normalized) {
                     showAlert("Anomalie imprimante", "État signalé par Home Assistant : $current.")
                 }
+                val hadConnectionBefore = prefs.getBoolean("monitor_service_seen_connection", false)
+                val wasConnected = prefs.getBoolean("monitor_service_connected", false)
+                if (hadConnectionBefore && !wasConnected) {
+                    showAlert("Connexion rétablie", "Home Assistant répond de nouveau.")
+                }
                 prefs.edit().putString("monitor_service_last_state", current.take(120))
-                    .putBoolean("monitor_service_connected", true).apply()
+                    .putBoolean("monitor_service_connected", true)
+                    .putBoolean("monitor_service_seen_connection", true).apply()
 
                 val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
                 if (filamentEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
