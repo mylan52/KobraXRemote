@@ -993,7 +993,7 @@ class ModelPreviewDialog(
         }
         val model = originalModel ?: return
         try {
-            val source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
+            val source = if (cutEnabled) clipModel(model, keepAboveCut) else model
             val previewText = applyTextToMesh(source, text, depth, operation)
             textOperation = operation
             textContent = text
@@ -1152,6 +1152,14 @@ class ModelPreviewDialog(
         }
     }
 
+    private fun clipModel(model: PreviewMesh, keepPositive: Boolean): PreviewMesh {
+        return if (cutCustomPlane) {
+            model.clippedByPlane(cutNormalX, cutNormalY, cutNormalZ, cutPlaneOffset, keepPositive)
+        } else {
+            model.clippedAtAxis(cutAxis, cutHeight, keepPositive)
+        }
+    }
+
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
         var source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
@@ -1174,7 +1182,7 @@ class ModelPreviewDialog(
         if (!directory.exists() && !directory.mkdirs()) throw IOException("Bibliothèque locale inaccessible.")
         val outputs = ArrayList<File>(2)
         for ((label, above) in listOf("cote_negatif" to false, "cote_positif" to true)) {
-            var part = model.clippedAtAxis(cutAxis, cutHeight, above)
+            var part = clipModel(model, above)
             textOperation?.let { part = applyTextToMesh(part, textContent, textDepth, it) }
             part = part.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
             if (selectedFaceNormal != null) part = part.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
