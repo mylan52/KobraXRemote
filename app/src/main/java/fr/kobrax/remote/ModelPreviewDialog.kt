@@ -1446,9 +1446,8 @@ class ModelPreviewDialog(
                     originalModel = model
                     modelReady = true
                     updateDimensionFields()
-                    preview.setModel(model)
-                    updateDimensionOverlay(model)
-                    val b = model.bounds
+                    updateTransformedPreview()
+                    val b = (lastPreparedMesh ?: model).bounds
                     info.text = String.format(
                         java.util.Locale.FRANCE,
                         "Dimensions : %.1f × %.1f × %.1f mm\nTriangles : %,d\nGlisse pour faire pivoter · Pince pour zoomer",
