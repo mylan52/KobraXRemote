@@ -858,6 +858,21 @@ class MainActivity : Activity() {
                 ))
         }
         panel.addView(filament)
+        panel.addView(label("Température de buse (°C)", 13f, Color.DKGRAY, true))
+        val nozzleTemperatureOptions = listOf("Profil par défaut") + (180..260 step 5).map { it.toString() }
+        val nozzleTemperature = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, nozzleTemperatureOptions)
+            setSelection(nozzleTemperatureOptions.indexOf(prefs.getString("slicer_nozzle_temperature", "Profil par défaut")).coerceAtLeast(0))
+        }
+        panel.addView(nozzleTemperature)
+        panel.addView(label("Température du plateau (°C)", 13f, Color.DKGRAY, true))
+        val bedTemperatureOptions = listOf("Profil par défaut") + (0..110 step 5).map { it.toString() }
+        val bedTemperature = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, bedTemperatureOptions)
+            setSelection(bedTemperatureOptions.indexOf(prefs.getString("slicer_bed_temperature", "Profil par défaut")).coerceAtLeast(0))
+        }
+        panel.addView(bedTemperature)
+        panel.addView(label("Les valeurs remplacent temporairement celles du filament pour ce tranchage uniquement.", 11f, Color.DKGRAY))
         panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
         val infill = SeekBar(this).apply { max = 100; progress = prefs.getInt("slicer_infill", 15) }
         panel.addView(infill)
@@ -978,6 +993,8 @@ class MainActivity : Activity() {
                     .put("name", name)
                     .put("process", process.selectedItem.toString())
                     .put("filament", filament.selectedItem.toString())
+                    .put("nozzle_temperature", nozzleTemperature.selectedItem.toString())
+                    .put("bed_temperature", bedTemperature.selectedItem.toString())
                     .put("infill", infill.progress)
                     .put("layer_height", layerHeight.selectedItem.toString())
                     .put("infill_pattern", infillPattern.selectedItem.toString())
@@ -1013,6 +1030,8 @@ class MainActivity : Activity() {
                 fun select(spinner: Spinner, value: String) { for (i in 0 until spinner.count) if (spinner.getItemAtPosition(i).toString() == value) { spinner.setSelection(i); return } }
                 select(process, selected.optString("process", process.selectedItem.toString()))
                 select(filament, selected.optString("filament", filament.selectedItem.toString()))
+                select(nozzleTemperature, selected.optString("nozzle_temperature", nozzleTemperature.selectedItem.toString()))
+                select(bedTemperature, selected.optString("bed_temperature", bedTemperature.selectedItem.toString()))
                 infill.progress = selected.optInt("infill", infill.progress)
                 select(layerHeight, selected.optString("layer_height", layerHeight.selectedItem.toString()))
                 select(infillPattern, selected.optString("infill_pattern", infillPattern.selectedItem.toString()))
@@ -1053,6 +1072,8 @@ class MainActivity : Activity() {
                 prefs.edit().putString("slicer_url", base).putString("slicer_token", apiToken)
                     .putString("slicer_process", process.selectedItem.toString())
                     .putString("slicer_filament", filament.selectedItem.toString())
+                    .putString("slicer_nozzle_temperature", nozzleTemperature.selectedItem.toString())
+                    .putString("slicer_bed_temperature", bedTemperature.selectedItem.toString())
                     .putInt("slicer_infill", infill.progress)
                     .putString("slicer_layer_height", layerHeight.selectedItem.toString())
                     .putString("slicer_infill_pattern", infillPattern.selectedItem.toString())
@@ -1233,6 +1254,8 @@ class MainActivity : Activity() {
                 val supportSpacingValue = prefs.getInt("slicer_support_spacing_tenths", 25) / 10.0
                 val options = JSONObject().put("process", processName).put("filament", filamentName)
                     .put("infill", infillValue).put("plate", 0)
+                    .put("nozzle_temperature", if (nozzleTemperature.selectedItem.toString() == "Profil par défaut") JSONObject.NULL else nozzleTemperature.selectedItem.toString().toInt())
+                    .put("bed_temperature", if (bedTemperature.selectedItem.toString() == "Profil par défaut") JSONObject.NULL else bedTemperature.selectedItem.toString().toInt())
                     .put("layer_height", if (layerHeightValue == "Profil par défaut") JSONObject.NULL else layerHeightValue.toDouble())
                     .put("infill_pattern", infillPatternValue)
                     .put("wall_loops", wallLoopsValue)
