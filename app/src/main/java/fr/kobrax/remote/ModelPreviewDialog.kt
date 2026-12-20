@@ -2483,6 +2483,62 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         vertexCount = triangleCount * 3
     }
 
+    private fun uploadPaintedSupportBuffers() {
+        if (program == 0) return
+        if (paintEnforcerBufferId != 0) GLES20.glDeleteBuffers(1, intArrayOf(paintEnforcerBufferId), 0)
+        if (paintBlockerBufferId != 0) GLES20.glDeleteBuffers(1, intArrayOf(paintBlockerBufferId), 0)
+        paintEnforcerBufferId = 0
+        paintBlockerBufferId = 0
+        paintEnforcerVertexCount = 0
+        paintBlockerVertexCount = 0
+        val current = mesh ?: return
+        val points = current.triangles
+        val bounds = current.bounds
+        val cx = (bounds[0] + bounds[3]) * 0.5f
+        val cy = (bounds[1] + bounds[4]) * 0.5f
+        val cz = (bounds[2] + bounds[5]) * 0.5f
+        val extent = max(bounds[3] - bounds[0], max(bounds[4] - bounds[1], bounds[5] - bounds[2])).coerceAtLeast(0.001f)
+        val normalize = 1.65f / extent
+        fun upload(state: Int): Pair<Int, Int> {
+            val selected = paintedSupportStates.keys.filter { it in 0 until current.triangleCount && paintedSupportStates[it] == state }
+            if (selected.isEmpty()) return 0 to 0
+            val data = ByteBuffer.allocateDirect(selected.size * 3 * 6 * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+            for (triangle in selected) {
+                val i = triangle * 9
+                val ax = points[i]; val ay = points[i + 1]; val az = points[i + 2]
+                val bx = points[i + 3]; val by = points[i + 4]; val bz = points[i + 5]
+                val cxv = points[i + 6]; val cyv = points[i + 7]; val czv = points[i + 8]
+                val ux = bx - ax; val uy = by - ay; val uz = bz - az
+                val vx = cxv - ax; val vy = cyv - ay; val vz = czv - az
+                var nx = uy * vz - uz * vy
+                var ny = uz * vx - ux * vz
+                var nz = ux * vy - uy * vx
+                val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.000001f)
+                nx /= length; ny /= length; nz /= length
+                for (v in 0..2) {
+                    data.put((points[i + v * 3] - cx) * normalize)
+                    data.put((points[i + v * 3 + 1] - cy) * normalize)
+                    data.put((points[i + v * 3 + 2] - cz) * normalize)
+                    data.put(nx); data.put(ny); data.put(nz)
+                }
+            }
+            data.position(0)
+            val ids = IntArray(1)
+            GLES20.glGenBuffers(1, ids, 0)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.capacity() * 4, data, GLES20.GL_STATIC_DRAW)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            return ids[0] to selected.size * 3
+        }
+        val enforcer = upload(1)
+        paintEnforcerBufferId = enforcer.first
+        paintEnforcerVertexCount = enforcer.second
+        val blocker = upload(2)
+        paintBlockerBufferId = blocker.first
+        paintBlockerVertexCount = blocker.second
+    }
+
     override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
         pickWidth = width
@@ -2526,6 +2582,31 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(normalHandle)
+
+        if (paintEnforcerBufferId != 0 && paintEnforcerVertexCount > 0) {
+            GLES20.glUniform1f(alphaHandle, 1f)
+            GLES20.glUniform3f(colorHandle, 0.12f, 0.95f, 0.32f)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, paintEnforcerBufferId)
+            GLES20.glEnableVertexAttribArray(positionHandle)
+            GLES20.glEnableVertexAttribArray(normalHandle)
+            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 24, 0)
+            GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, 12)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, paintEnforcerVertexCount)
+            GLES20.glDisableVertexAttribArray(positionHandle)
+            GLES20.glDisableVertexAttribArray(normalHandle)
+        }
+        if (paintBlockerBufferId != 0 && paintBlockerVertexCount > 0) {
+            GLES20.glUniform1f(alphaHandle, 1f)
+            GLES20.glUniform3f(colorHandle, 1f, 0.22f, 0.18f)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, paintBlockerBufferId)
+            GLES20.glEnableVertexAttribArray(positionHandle)
+            GLES20.glEnableVertexAttribArray(normalHandle)
+            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 24, 0)
+            GLES20.glVertexAttribPointer(normalHandle, 3, GLES20.GL_FLOAT, false, 24, 12)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, paintBlockerVertexCount)
+            GLES20.glDisableVertexAttribArray(positionHandle)
+            GLES20.glDisableVertexAttribArray(normalHandle)
+        }
 
         if (axesVisible && axesBufferId != 0) {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, axesBufferId)
