@@ -1723,6 +1723,126 @@ class MainActivity : Activity() {
         } catch (_: Exception) { null }
     }
 
+    private fun stlThumbnailCacheFile(file: File): File {
+        val key = file.canonicalPath + "|" + file.length() + "|" + file.lastModified()
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val cache = File(libraryDirectory(), ".thumbnails")
+        if (!cache.exists() && !cache.mkdirs()) throw IOException("Impossible de créer le cache des vignettes.")
+        return File(cache, "$digest.png")
+    }
+
+    private fun loadOrCreateStlThumbnail(file: File): android.graphics.Bitmap? {
+        return try {
+            val cached = stlThumbnailCacheFile(file)
+            if (cached.isFile && cached.length() > 0) {
+                android.graphics.BitmapFactory.decodeFile(cached.absolutePath)?.let { return it }
+            }
+            val vertices = ArrayList<Float>(36_000)
+            java.io.RandomAccessFile(file, "r").use { input ->
+                val length = input.length()
+                if (length < 84) throw IOException("STL trop court.")
+                input.seek(80)
+                val count = Integer.reverseBytes(input.readInt())
+                val expected = 84L + count.toLong() * 50L
+                if (count in 1..2_000_000 && expected == length) {
+                    val stride = kotlin.math.ceil(count / 4000.0).toInt().coerceAtLeast(1)
+                    val floatBuffer = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    fun readFloat(): Float {
+                        val raw = input.readInt()
+                        return java.lang.Float.intBitsToFloat(Integer.reverseBytes(raw))
+                    }
+                    for (triangle in 0 until count step stride) {
+                        input.seek(84L + triangle.toLong() * 50L + 12L)
+                        repeat(9) {
+                            val value = readFloat()
+                            if (!value.isFinite()) throw IOException("Coordonnée STL invalide.")
+                            vertices.add(value)
+                        }
+                    }
+                } else {
+                    val bytes = ByteArray(minOf(length, 8L * 1024L * 1024L).toInt())
+                    input.seek(0)
+                    input.readFully(bytes)
+                    val text = bytes.toString(Charsets.UTF_8)
+                    val regex = Regex("^\\s*vertex\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)", RegexOption.IGNORE_CASE)
+                    var seen = 0
+                    val stride = 3
+                    for (line in text.lineSequence()) {
+                        val match = regex.find(line) ?: continue
+                        if (seen++ % stride != 0) continue
+                        for (i in 1..3) vertices.add(match.groupValues[i].toFloat())
+                        if (vertices.size >= 36_000) break
+                    }
+                }
+            }
+            if (vertices.size < 9 || vertices.size % 9 != 0) return null
+            val points = vertices.toFloatArray()
+            var minX = Float.POSITIVE_INFINITY; var minY = minX; var minZ = minX
+            var maxX = Float.NEGATIVE_INFINITY; var maxY = maxX; var maxZ = maxX
+            for (i in points.indices step 3) {
+                minX = kotlin.math.min(minX, points[i]); maxX = kotlin.math.max(maxX, points[i])
+                minY = kotlin.math.min(minY, points[i + 1]); maxY = kotlin.math.max(maxY, points[i + 1])
+                minZ = kotlin.math.min(minZ, points[i + 2]); maxZ = kotlin.math.max(maxZ, points[i + 2])
+            }
+            val cx = (minX + maxX) * 0.5f; val cy = (minY + maxY) * 0.5f; val cz = (minZ + maxZ) * 0.5f
+            data class Face(val xy: FloatArray, val depth: Float, val shade: Float)
+            val faces = ArrayList<Face>(points.size / 9)
+            var minU = Float.POSITIVE_INFINITY; var maxU = Float.NEGATIVE_INFINITY
+            var minV = Float.POSITIVE_INFINITY; var maxV = Float.NEGATIVE_INFINITY
+            for (i in points.indices step 9) {
+                val projected = FloatArray(6)
+                var depth = 0f
+                for (v in 0..2) {
+                    val x = points[i + v * 3] - cx
+                    val y = points[i + v * 3 + 1] - cy
+                    val z = points[i + v * 3 + 2] - cz
+                    val u = (x - y) * 0.7071068f
+                    val w = (x + y) * 0.4082483f - z * 0.8164966f
+                    projected[v * 2] = u; projected[v * 2 + 1] = w
+                    minU = kotlin.math.min(minU, u); maxU = kotlin.math.max(maxU, u)
+                    minV = kotlin.math.min(minV, w); maxV = kotlin.math.max(maxV, w)
+                    depth += x + y + z
+                }
+                val ax=points[i]; val ay=points[i+1]; val az=points[i+2]
+                val bx=points[i+3]; val by=points[i+4]; val bz=points[i+5]
+                val dx=points[i+6]; val dy=points[i+7]; val dz=points[i+8]
+                val nx=(by-ay)*(dz-az)-(bz-az)*(dy-ay)
+                val ny=(bz-az)*(dx-ax)-(bx-ax)*(dz-az)
+                val nz=(bx-ax)*(dy-ay)-(by-ay)*(dx-ax)
+                val norm=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(1e-6f)
+                val light=((nx*0.25f + ny*(-0.35f) + nz*0.9f)/norm).coerceIn(-1f,1f)
+                faces.add(Face(projected, depth, (0.58f + 0.32f * light).coerceIn(0.25f,0.95f)))
+            }
+            val bitmap = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawColor(android.graphics.Color.rgb(24, 31, 43))
+            val spanU = (maxU - minU).coerceAtLeast(0.001f)
+            val spanV = (maxV - minV).coerceAtLeast(0.001f)
+            val scale = minOf(270f / spanU, 142f / spanV)
+            val offsetX = 160f - (minU + maxU) * 0.5f * scale
+            val offsetY = 90f + (minV + maxV) * 0.5f * scale
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.FILL
+            }
+            faces.sortedBy { it.depth }.forEach { face ->
+                val path = android.graphics.Path()
+                path.moveTo(offsetX + face.xy[0] * scale, offsetY - face.xy[1] * scale)
+                path.lineTo(offsetX + face.xy[2] * scale, offsetY - face.xy[3] * scale)
+                path.lineTo(offsetX + face.xy[4] * scale, offsetY - face.xy[5] * scale)
+                path.close()
+                val shade = (face.shade * 255).toInt().coerceIn(0,255)
+                paint.color = android.graphics.Color.rgb((shade * 0.32f).toInt(), (shade * 0.72f).toInt(), shade)
+                canvas.drawPath(path, paint)
+            }
+            try {
+                cached.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            } catch (_: Exception) { /* La vignette reste utilisable même si le cache échoue. */ }
+            bitmap
+        } catch (_: Exception) { null }
+    }
+
     private fun showLocalLibrary() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1787,17 +1907,32 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.VERTICAL
                     setPadding(8, 10, 8, 10)
                 }
-                if (ext == "3MF") {
-                    val thumbnail = load3mfThumbnail(file)
-                    if (thumbnail != null) {
-                        val image = android.widget.ImageView(this).apply {
-                            setImageBitmap(thumbnail)
-                            adjustViewBounds = true
-                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                            maxHeight = (120 * resources.displayMetrics.density).toInt()
-                        }
-                        item.addView(image, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (120 * resources.displayMetrics.density).toInt()))
+                if (ext == "STL" || ext == "3MF") {
+                    val image = android.widget.ImageView(this).apply {
+                        adjustViewBounds = true
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        setBackgroundColor(Color.rgb(24, 31, 43))
+                        contentDescription = "Aperçu de ${file.name}"
                     }
+                    val thumbHeight = (120 * resources.displayMetrics.density).toInt()
+                    item.addView(image, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, thumbHeight))
+                    if (ext == "3MF") {
+                        load3mfThumbnail(file)?.let { image.setImageBitmap(it) }
+                    } else {
+                        image.setImageDrawable(null)
+                        image.tag = file.canonicalPath
+                        thread {
+                            val thumbnail = loadOrCreateStlThumbnail(file)
+                            runOnUiThread {
+                                if (image.tag == file.canonicalPath && thumbnail != null) image.setImageBitmap(thumbnail)
+                            }
+                        }
+                    }
+                } else {
+                    val preview = label("▤  G-CODE", 18f, Color.CYAN, true)
+                    preview.gravity = Gravity.CENTER
+                    preview.setBackgroundColor(Color.rgb(24, 31, 43))
+                    item.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (64 * resources.displayMetrics.density).toInt()))
                 }
                 item.addView(label(file.name, 14f, Color.WHITE, true))
                 item.addView(label("$category · ${file.length() / 1024} Ko · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}", 11f, Color.LTGRAY))
