@@ -276,18 +276,12 @@ class MainActivity : Activity() {
         root.addView(gap(12))
         root.addView(label("IMPRESSION", 15f, Color.CYAN, true))
 
-        root.addView(
-            action(
-                "Envoi direct d’un G-code — indisponible",
-                false
-            ) {
-                message("L’envoi direct à la Kobra X n’est pas encore activé. Aucun transfert ni démarrage n’a été effectué.")
-            }
-        )
-
+        root.addView(action("Envoyer un G-code à la Kobra X", true) {
+            chooseFile()
+        })
         root.addView(
             label(
-                "L’envoi direct à l’imprimante n’est pas disponible. Le G-code est généré sur le Raspberry Pi et enregistré sur le téléphone.",
+                "Envoi via l’API OctoPrint de l’intégration Anycubic dans Home Assistant. Le fichier doit être déjà tranché pour la Kobra X.",
                 12f,
                 Color.LTGRAY
             )
@@ -547,6 +541,12 @@ class MainActivity : Activity() {
         contentType: String? = null
     ): Request {
         val token = prefs.getString("token", "") ?: ""
+        if (token.isBlank()) {
+            throw IOException("Jeton Home Assistant manquant. Enregistre la configuration.")
+        }
+        if (host.isBlank()) {
+            throw IOException("Adresse Home Assistant manquante.")
+        }
         if (!isAllowedHomeAssistantUrl(host)) {
             throw IOException("Adresse Home Assistant invalide ou non autorisée.")
         }
@@ -841,6 +841,23 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
+        if (requestCode == 41 && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { uri ->
+                val name = selectedFileName(uri)
+                if (!name.lowercase().endsWith(".gcode") && !name.lowercase().endsWith(".gco")) {
+                    message("Seuls les fichiers G-code (.gcode, .gco) peuvent être envoyés à l'imprimante.")
+                    return
+                }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Envoyer et démarrer ?")
+                    .setMessage("Fichier : $name\\nVérifie qu'il est tranché pour la Kobra X, que le plateau est libre et que l'imprimante est prête.")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Envoyer / démarrer") { _, _ -> upload(uri) }
+                    .show()
+            }
+            return
+        }
+
         if (requestCode == 42 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { uri ->
                 ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
@@ -902,6 +919,58 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     message("Enregistrement impossible : ${e.message}")
                 }
+            }
+        }
+    }
+
+    private fun chooseFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "*/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        startActivityForResult(intent, 41)
+    }
+
+    private fun selectedFileName(uri: android.net.Uri): String {
+        return contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
+        } ?: "print.gcode"
+    }
+
+    private fun upload(uri: android.net.Uri) {
+        message("Préparation du fichier G-code…")
+        thread {
+            var temp: File? = null
+            try {
+                val name = selectedFileName(uri)
+                if (!name.lowercase().endsWith(".gcode") && !name.lowercase().endsWith(".gco")) {
+                    throw IOException("Seuls les fichiers G-code (.gcode, .gco) sont acceptés.")
+                }
+                temp = File(cacheDir, name.replace(Regex("[^A-Za-z0-9._()+ -]"), "_"))
+                val input = contentResolver.openInputStream(uri)
+                    ?: throw IOException("Impossible de lire le fichier sélectionné.")
+                input.use { source -> temp.outputStream().use { output -> source.copyTo(output) } }
+                if (temp.length() == 0L || temp.length() > 100L * 1024 * 1024) {
+                    throw IOException("Fichier vide ou supérieur à 100 Mo.")
+                }
+                val multipart = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("file", temp.name, temp.asRequestBody("application/octet-stream".toMediaType()))
+                    .addFormDataPart("select", "true")
+                    .addFormDataPart("print", "true")
+                    .build()
+                val response = http.newCall(request("/api/files/local", "POST", multipart)).execute()
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IOException("Envoi refusé (HTTP ${response.code}) : $raw")
+                runOnUiThread {
+                    message("G-code envoyé. Vérifie l'écran de l'imprimante et surveille la première couche.")
+                    refresh()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Échec de l'envoi : ${e.message}") }
+            } finally {
+                temp?.delete()
             }
         }
     }
