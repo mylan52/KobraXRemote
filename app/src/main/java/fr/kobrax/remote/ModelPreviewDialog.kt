@@ -83,6 +83,9 @@ class ModelPreviewDialog(
     private var textContent = ""
     private var textDepth = 0.6f
     private val supportPaintStates = LinkedHashMap<Int, Int>()
+    private data class InsertHole(val x: Float, val y: Float, val diameter: Float, val depth: Float)
+    private val insertHoles = ArrayList<InsertHole>()
+    private lateinit var holeStatus: TextView
     private var lastPreparedMesh: PreviewMesh? = null
     private var lastTransformFingerprint = ""
     private lateinit var cutAxisSpinner: android.widget.Spinner
@@ -454,6 +457,59 @@ class ModelPreviewDialog(
                 info.text = info.text.toString() + "\nTexte retiré."
             }
         })
+
+        panel.addView(TextView(activity).apply {
+            text = "TROUS VERTICAUX POUR INSERTS"
+            textSize = 14f
+            setTextColor(Color.CYAN)
+            setPadding(0, 10, 0, 3)
+        })
+        panel.addView(TextView(activity).apply {
+            text = "Ajoute jusqu'à 12 perçages cylindriques depuis la face supérieure. Les soustractions sont exportées dans un projet 3MF OrcaSlicer ; vérifie le résultat dans le slicer. Les coordonnées X/Y sont celles du modèle préparé affiché."
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+        })
+        val holePositionRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val holeXInput = positionInput("Centre X mm")
+        val holeYInput = positionInput("Centre Y mm")
+        holePositionRow.addView(holeXInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        holePositionRow.addView(holeYInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(holePositionRow)
+        val holeSizeRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val holeDiameterInput = positionInput("Diamètre mm")
+        holeDiameterInput.setText("5.0")
+        val holeDepthInput = positionInput("Profondeur mm")
+        holeDepthInput.setText("8.0")
+        holeSizeRow.addView(holeDiameterInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        holeSizeRow.addView(holeDepthInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(holeSizeRow)
+        holeStatus = TextView(activity).apply {
+            text = "Aucun trou d'insert."
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+        }
+        panel.addView(holeStatus)
+        val holeActionRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        holeActionRow.addView(Button(activity).apply {
+            text = "Ajouter le trou"
+            isAllCaps = false
+            setOnClickListener {
+                addInsertHole(
+                    holeXInput.text.toString(), holeYInput.text.toString(),
+                    holeDiameterInput.text.toString(), holeDepthInput.text.toString()
+                )
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        holeActionRow.addView(Button(activity).apply {
+            text = "Tout effacer"
+            isAllCaps = false
+            setOnClickListener {
+                insertHoles.clear()
+                updateHoleStatus()
+                info.text = "Tous les trous d'insert ont été retirés."
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(holeActionRow)
 
         panel.addView(TextView(activity).apply {
             text = "SUPPORTS PEINTS / ZONES À ÉVITER"
