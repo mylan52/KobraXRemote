@@ -444,6 +444,11 @@ class ModelPreviewDialog(
             textSize = 13f; setTextColor(Color.CYAN); setPadding(0, 8, 0, 2)
         })
         panel.addView(Button(activity).apply {
+            text = "Évaluer les risques d'impression"
+            isAllCaps = false
+            setOnClickListener { evaluatePrintRisk() }
+        })
+        panel.addView(Button(activity).apply {
             text = "Analyser les défauts et proposer une réparation"
             isAllCaps = false
             setOnClickListener { analyzeAndOfferRepair() }
@@ -592,7 +597,79 @@ class ModelPreviewDialog(
     }
 
     private fun resetScale() {
-        scaleX = 1f; scaleY = 1f; scaleZ = 1f
+        scaleX = 1f; scaleY = 1f    private fun evaluatePrintRisk() {
+        val mesh = originalModel ?: return
+        info.text = "Évaluation des risques du maillage…"
+        thread {
+            try {
+                val report = mesh.analyze()
+                val b = mesh.bounds
+                val dx = b[3] - b[0]
+                val dy = b[4] - b[1]
+                val dz = b[5] - b[2]
+                val smallest = min(dx, min(dy, dz))
+                val overhangRatio = report.overhangTriangles.toDouble() / mesh.triangleCount.coerceAtLeast(1)
+                var score = 0
+                val findings = ArrayList<String>()
+                if (report.boundaryEdges > 0) {
+                    score += if (report.boundaryEdges > 100) 35 else 20
+                    findings.add("Maillage ouvert : ${report.boundaryEdges} arête(s) de bord. Vérifier l'étanchéité.")
+                }
+                if (report.nonManifoldEdges > 0) {
+                    score += 30
+                    findings.add("Topologie non-manifold : ${report.nonManifoldEdges} arête(s) partagée(s) par trop de faces.")
+                }
+                if (report.degenerateTriangles > 0) {
+                    score += 10
+                    findings.add("${report.degenerateTriangles} triangle(s) dégénéré(s). Un nettoyage est conseillé.")
+                }
+                if (report.duplicateTriangles > 0) {
+                    score += 8
+                    findings.add("${report.duplicateTriangles} triangle(s) dupliqué(s).")
+                }
+                if (overhangRatio > 0.30) {
+                    score += 20
+                    findings.add("Nombreux triangles orientés vers le bas (${String.format(java.util.Locale.FRANCE, "%.1f", overhangRatio * 100)} %). Prévoir une vérification des supports.")
+                } else if (overhangRatio > 0.10) {
+                    score += 10
+                    findings.add("Surplombs potentiels : vérifier l'orientation et les supports.")
+                }
+                if (smallest < 0.5f) {
+                    score += 10
+                    findings.add("Une dimension est inférieure à 0,5 mm : vérifier les parois et détails fins.")
+                }
+                if (report.volume <= 1e-6) {
+                    score += 20
+                    findings.add("Volume fermé non mesurable : géométrie potentiellement ouverte ou incohérente.")
+                }
+                score = score.coerceAtMost(100)
+                val level = when {
+                    score >= 60 -> "ÉLEVÉ"
+                    score >= 30 -> "MODÉRÉ"
+                    else -> "FAIBLE"
+                }
+                val details = if (findings.isEmpty()) {
+                    "Aucune anomalie majeure détectée par les contrôles disponibles."
+                } else findings.joinToString("\n• ", prefix = "• ")
+                val message = "Risque estimé : $level ($score/100)\n\nDimensions : " +
+                    String.format(java.util.Locale.FRANCE, "%.1f × %.1f × %.1f mm", dx, dy, dz) +
+                    "\nTriangles : ${mesh.triangleCount}\n\n$details\n\n" +
+                    "Indice heuristique basé sur le maillage uniquement. Il ne prédit pas avec certitude l'adhérence, la résistance, les collisions ou la réussite d'impression."
+                activity.runOnUiThread {
+                    info.text = "Évaluation terminée · risque estimé $level ($score/100)"
+                    android.app.AlertDialog.Builder(activity)
+                        .setTitle("Diagnostic de préparation")
+                        .setMessage(message)
+                        .setPositiveButton("Fermer", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                activity.runOnUiThread { info.text = "Évaluation impossible : " + e.message }
+            }
+        }
+    }
+
+; scaleZ = 1f
         updateDimensionFields()
         updateTransformedPreview()
         originalModel?.let { info.text = "Dimensions d'origine restaurées · ${it.triangleCount} triangles" }
