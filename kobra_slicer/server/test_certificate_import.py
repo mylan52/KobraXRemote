@@ -50,6 +50,16 @@ class CertificateImportTests(unittest.TestCase):
         self.assertIn("jeton LAN tournant", str(err.exception))
         urlopen.assert_not_called()
 
+    def test_printer_status_fails_closed_without_contacting_printer(self):
+        with mock.patch.object(main, "TOKEN", "expected"), \
+             mock.patch.object(main.monitor, "connect_readonly",
+                               side_effect=AssertionError("Printer must not be contacted")) as connect:
+            with self.assertRaises(main.HTTPException) as err:
+                main.printer_status("Bearer expected")
+        self.assertEqual(err.exception.status_code, 503)
+        self.assertIn("HTTP non chiffré", str(err.exception))
+        connect.assert_not_called()
+
     def test_requires_api_token(self):
         request = make_request({})
         with mock.patch.object(main, "TOKEN", "expected"):
