@@ -440,7 +440,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (monitorActive) startMonitorService()
+        if (monitorActive) {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            } else startMonitorService()
+        }
     }
 
     override fun onPause() {
