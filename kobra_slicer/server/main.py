@@ -284,6 +284,11 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     filament_name = options.get("filament", "Anycubic PLA")
     infill = int(options.get("infill", 15))
     plate = int(options.get("plate", 0))
+    layer_height = options.get("layer_height")
+    infill_pattern = options.get("infill_pattern", "gyroid")
+    wall_loops = int(options.get("wall_loops", 2))
+    top_layers = int(options.get("top_shell_layers", 5))
+    bottom_layers = int(options.get("bottom_shell_layers", 4))
     supports = options.get("supports", False)
     support_type = options.get("support_type", "normal(auto)")
     support_style = options.get("support_style", "default")
@@ -304,6 +309,12 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         raise HTTPException(400, "Profil filament indisponible.")
     if not 0 <= infill <= 100 or plate != 0:
         raise HTTPException(400, "Paramètres de tranchage invalides.")
+    if layer_height is not None and (isinstance(layer_height, bool) or not isinstance(layer_height, (int, float)) or not 0.05 <= float(layer_height) <= 0.4):
+        raise HTTPException(400, "Hauteur de couche invalide.")
+    if infill_pattern not in {"rectilinear", "grid", "triangles", "stars", "cubic", "gyroid", "honeycomb", "3dhoneycomb", "adaptivecubic", "lightning"}:
+        raise HTTPException(400, "Motif de remplissage invalide.")
+    if not 1 <= wall_loops <= 10 or not 0 <= top_layers <= 20 or not 0 <= bottom_layers <= 20:
+        raise HTTPException(400, "Nombre de parois ou de couches supérieur/inférieur invalide.")
 
     models = [p for p in folder.iterdir() if p.suffix.lower() in (".stl", ".3mf")]
     if len(models) != 1:
@@ -328,6 +339,11 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "--arrange", "1",
         "--ensure-on-bed",
         f"--sparse-infill-density={infill}%",
+        f"--fill-pattern={infill_pattern}",
+        f"--wall-loops={wall_loops}",
+        f"--top-shell-layers={top_layers}",
+        f"--bottom-shell-layers={bottom_layers}",
+        *([f"--layer-height={float(layer_height):g}"] if layer_height is not None else []),
         f"--enable-support={1 if supports else 0}",
         f"--support-type={support_type}",
         f"--support-style={support_style}",
@@ -364,7 +380,9 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "id": job_id, "status": "sliced", "filename": gcode.name,
         "gcode": gcode.name, "size": gcode.stat().st_size,
         "process": process_name, "filament": filament_name,
-        "infill": infill, "supports": supports, "support_type": support_type,
+        "infill": infill, "layer_height": layer_height, "infill_pattern": infill_pattern,
+        "wall_loops": wall_loops, "top_shell_layers": top_layers, "bottom_shell_layers": bottom_layers,
+        "supports": supports, "support_type": support_type,
         "support_style": support_style, "support_threshold_angle": support_angle,
         "support_on_build_plate_only": support_on_bed,
         "support_base_pattern_spacing": support_spacing, "statistics": stats,
