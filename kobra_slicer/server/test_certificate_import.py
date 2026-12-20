@@ -60,6 +60,13 @@ class CertificateImportTests(unittest.TestCase):
         self.assertIn("HTTP non chiffré", str(err.exception))
         connect.assert_not_called()
 
+    def test_rejects_short_api_token(self):
+        with mock.patch.object(main, "TOKEN", "too-short"):
+            with self.assertRaises(main.HTTPException) as err:
+                main.authorize("Bearer too-short")
+        self.assertEqual(err.exception.status_code, 503)
+        self.assertIn("32 caractères", str(err.exception))
+
     def test_requires_api_token(self):
         request = make_request({})
         with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
