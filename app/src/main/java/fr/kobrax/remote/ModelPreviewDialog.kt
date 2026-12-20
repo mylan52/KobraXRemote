@@ -356,6 +356,7 @@ class ModelPreviewDialog(
             setOnClickListener {
                 alignLargestFace = true
                 selectedFaceNormal = null
+                preview.setFaceSelectionMode(false) {}
                 updateTransformedPreview()
                 info.text = "Alignement approximatif : normale du plus grand triangle placée vers le haut. Vérifie le résultat visuellement."
             }
@@ -363,6 +364,33 @@ class ModelPreviewDialog(
         panel.addView(TextView(activity).apply {
             text = "Cette fonction aligne le triangle de plus grande aire ; elle ne détecte pas les faces planes connectées."
             textSize = 11f; setTextColor(Color.LTGRAY)
+        })
+
+        val faceStatus = TextView(activity).apply {
+            text = "Tu peux sélectionner une face précise dans l’aperçu."
+            textSize = 11f; setTextColor(Color.LTGRAY)
+        }
+        panel.addView(faceStatus)
+        panel.addView(Button(activity).apply {
+            text = "Sélectionner une face précise"
+            isAllCaps = false
+            setOnClickListener {
+                val enabled = !preview.isFaceSelectionMode()
+                if (enabled) {
+                    preview.setMeasureMode(false) {}
+                    measureStatus.text = "Mesure désactivée pendant la sélection de face."
+                }
+                preview.setFaceSelectionMode(enabled) { normal ->
+                    activity.runOnUiThread {
+                        selectedFaceNormal = normal
+                        alignLargestFace = false
+                        updateTransformedPreview()
+                        faceStatus.text = String.format(java.util.Locale.FRANCE, "Face sélectionnée · normale (%.2f, %.2f, %.2f) · posée sur le plateau.", normal[0], normal[1], normal[2])
+                    }
+                }
+                text = if (enabled) "Terminer la sélection de face" else "Sélectionner une face précise"
+                if (enabled) faceStatus.text = "Touche le centre de la face à poser sur le plateau."
+            }
         })
 
         panel.addView(TextView(activity).apply {
