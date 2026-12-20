@@ -2336,10 +2336,11 @@ class MainActivity : Activity() {
                     runOnUiThread { message("Timelapse : capture ${index + 1}/12.") }
                     if (index < 11) Thread.sleep(10_000L)
                 }
-                output = File(cacheDir, "kobra_timelapse_${System.currentTimeMillis()}.gif")
-                TimelapseGif.encode(frames, output, 20)
+                val generated = File(cacheDir, "kobra_timelapse_${System.currentTimeMillis()}.gif")
+                output = generated
+                TimelapseGif.encode(frames, generated, 20)
                 runOnUiThread {
-                    pendingTimelapseFile = output
+                    pendingTimelapseFile = generated
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "image/gif"
