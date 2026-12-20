@@ -3,6 +3,7 @@ name: Certificate import validation
 on:
   push:
     branches:
+      - main
       - feature/pi-orcaslicer
     paths:
       - "kobra_slicer/server/**"
