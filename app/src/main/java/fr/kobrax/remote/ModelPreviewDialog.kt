@@ -1327,7 +1327,71 @@ class ModelPreviewDialog(
         }
     }
 
+    private fun createPaintedSupport3mf(): File {
+        val mesh = lastPreparedMesh ?: throw IOException("Aperçu préparé indisponible.")
+        if (mesh.triangleCount > 200_000) {
+            throw IOException("La peinture 3MF est limitée à 200 000 triangles pour préserver la mémoire du téléphone.")
+        }
+        val paints = supportPaintStates.filterKeys { it in 0 until mesh.triangleCount }
+        if (paints.isEmpty()) throw IOException("Aucune zone de support peinte.")
+        val points = mesh.triangles
+        val xml = StringBuilder(512 + mesh.triangleCount * 190)
+        xml.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+        xml.append("<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">")
+        xml.append("<metadata name=\"Application\">KobraXRemote-1.1.0</metadata>")
+        xml.append("<resources><object id=\"1\" type=\"model\"><mesh><vertices>")
+        for (i in 0 until mesh.triangleCount) {
+            val p = i * 9
+            for (v in 0..2) {
+                xml.append("<vertex x=\"").append(points[p + v * 3])
+                    .append("\" y=\"").append(points[p + v * 3 + 1])
+                    .append("\" z=\"").append(points[p + v * 3 + 2]).append("\"/>")
+            }
+        }
+        xml.append("</vertices><triangles>")
+        for (i in 0 until mesh.triangleCount) {
+            val base = i * 3
+            xml.append("<triangle v1=\"").append(base)
+                .append("\" v2=\"").append(base + 1)
+                .append("\" v3=\"").append(base + 2).append("\"")
+            when (paints[i]) {
+                1 -> xml.append(" paint_supports=\"4\"")
+                2 -> xml.append(" paint_supports=\"8\"")
+            }
+            xml.append("/>")
+        }
+        xml.append("</triangles></mesh></object></resources>")
+        xml.append("<build><item objectid=\"1\" transform=\"1 0 0 0 1 0 0 0 1 0 0 0\"/></build></model>")
+
+        val contentTypes = """<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+ <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+ <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+</Types>"""
+        val relationships = """<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>"""
+        val file = File(cacheDir, "modele_supports_${System.currentTimeMillis()}.3mf")
+        java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
+            fun entry(name: String, value: String) {
+                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                zip.write(value.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            entry("[Content_Types].xml", contentTypes)
+            entry("_rels/.rels", relationships)
+            entry("3D/3dmodel.model", xml.toString())
+        }
+        if (file.length() == 0L || file.length() > 200L * 1024 * 1024) {
+            file.delete()
+            throw IOException("Projet 3MF peint vide ou supérieur à 200 Mo.")
+        }
+        return file
+    }
+
     private fun createTransformedStl(): File {
+        if (supportPaintStates.isNotEmpty()) return createPaintedSupport3mf()
         val model = originalModel ?: throw IOException("Modèle non chargé.")
         var source = if (cutEnabled) clipModel(model, keepAboveCut) else model
         textOperation?.let { source = applyTextToMesh(source, textContent, textDepth, it) }
