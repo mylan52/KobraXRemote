@@ -15,7 +15,7 @@ Aucun Android Studio ni SDK Android à installer sur le PC.
 7. Attends que l'exécution affiche une coche verte. Ouvre l'exécution, puis récupère `KobraXRemote-debug-apk` dans **Artifacts**.
 8. Décompresse l'artefact téléchargé : tu trouveras `app-debug.apk`. Transfère-le sur ton Redmi A2 et installe-le. Android peut demander d'autoriser l'installation depuis cette source.
 
-La compilation est effectuée sur GitHub Actions avec Java 17, Gradle 8.9 et Android SDK 35. L'APK généré est une version **debug**, adaptée aux essais et non publiée sur le Play Store. Version actuelle du code : **1.1.0**.
+La compilation est effectuée sur GitHub Actions avec Java 17, Gradle 8.9 et Android SDK 35. L'APK généré est une version **debug**, adaptée aux essais et non publiée sur le Play Store. Version actuelle du code : **1.1.1**.
 
 ## Configuration de l'application
 
