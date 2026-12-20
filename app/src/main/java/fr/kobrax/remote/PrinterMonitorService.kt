@@ -139,7 +139,11 @@ class PrinterMonitorService : Service() {
                     if (detected && !wasDetected) showAlert("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
                     prefs.edit().putString("monitor_service_filament", filament.take(80)).apply()
                 }
-                updateForeground("État : $current")
+                val progress = try {
+                    state("sensor.anycubic_kobra_x_progress", host, token).toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
+                } catch (_: Exception) { 0 }
+                KobraStatusWidget.updateWidgets(this, "État : $current · $progress %", progress)
+                updateForeground("État : $current · $progress %")
                 handler.postDelayed(pollTask, POLL_INTERVAL)
             } catch (e: Exception) {
                 val wasConnected = prefs.getBoolean("monitor_service_connected", false)
