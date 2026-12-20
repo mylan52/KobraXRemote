@@ -131,7 +131,18 @@ jobs:
           except HTTPException as exc:
               assert exc.status_code == 503
               assert "jeton LAN tournant" in str(exc.detail)
+          with mock.patch.object(main, "TOKEN", "too-short"):
+              try:
+                  main.authorize("Bearer too-short")
+                  raise AssertionError("short API token was accepted")
+              except HTTPException as exc:
+                  assert exc.status_code == 503
           with mock.patch.object(main, "TOKEN", "ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+              try:
+                  main.authorize("Bearer incorrect-token")
+                  raise AssertionError("invalid API token was accepted")
+              except HTTPException as exc:
+                  assert exc.status_code == 401
               with mock.patch.object(main.monitor, "connect_readonly") as connect:
                   try:
                       main.printer_status("Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
