@@ -1289,6 +1289,8 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
     @Volatile private var axesVisible = true
     @Volatile private var measurementMode = false
     @Volatile private var measurementCallback: ((FloatArray) -> Unit)? = null
+    private var faceSelectionMode = false
+    @Volatile private var faceSelectionCallback: ((FloatArray) -> Unit)? = null
     private val pickLock = Any()
     private val pickMvp = FloatArray(16)
     @Volatile private var pickWidth = 1
@@ -1348,6 +1350,13 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
     fun setMeasureMode(enabled: Boolean, callback: (FloatArray) -> Unit) {
         measurementMode = enabled
         measurementCallback = if (enabled) callback else null
+    }
+
+    fun isFaceSelectionMode(): Boolean = faceSelectionMode
+
+    fun setFaceSelectionMode(enabled: Boolean, callback: (FloatArray) -> Unit) {
+        faceSelectionMode = enabled
+        faceSelectionCallback = if (enabled) callback else null
     }
 
     private fun pickNearestVertex(screenX: Float, screenY: Float): FloatArray? {
@@ -1455,8 +1464,12 @@ private class ModelPreviewView(activity: Activity) : GLSurfaceView(activity), GL
             }
             MotionEvent.ACTION_UP -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
-                if (measurementMode && !touchMoved) {
-                    pickNearestVertex(event.x, event.y)?.let { measurementCallback?.invoke(it) }
+                if (!touchMoved) {
+                    if (faceSelectionMode) {
+                        pickNearestFaceNormal(event.x, event.y)?.let { faceSelectionCallback?.invoke(it) }
+                    } else if (measurementMode) {
+                        pickNearestVertex(event.x, event.y)?.let { measurementCallback?.invoke(it) }
+                    }
                 }
                 performClick()
             }
