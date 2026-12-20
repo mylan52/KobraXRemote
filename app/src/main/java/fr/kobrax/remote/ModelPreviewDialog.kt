@@ -71,6 +71,11 @@ class ModelPreviewDialog(
     private var mirrorZ = false
     private var duplicateCount = 1
     private var cutEnabled = false
+    private var cutCustomPlane = false
+    private var cutNormalX = 0f
+    private var cutNormalY = 0f
+    private var cutNormalZ = 1f
+    private var cutPlaneOffset = 0f
     private var cutHeight = 0f
     private var cutAxis = 2
     private var keepAboveCut = false
@@ -455,27 +460,77 @@ class ModelPreviewDialog(
         }
         panel.addView(cutAxisSpinner)
         cutHeightInput = positionInput("Coordonnée du plan en mm")
-        cutKeepAbove = CheckBox(activity).apply { text = "Conserver le côté positif de l'axe"; isChecked = false; setTextColor(Color.WHITE) }
         panel.addView(cutHeightInput)
+        val customCut = CheckBox(activity).apply {
+            text = "Utiliser un plan personnalisé (nx·x + ny·y + nz·z = d)"
+            isChecked = false
+            setTextColor(Color.WHITE)
+        }
+        panel.addView(customCut)
+        val normalInputs = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val normalXInput = positionInput("nx"); normalXInput.setText("0")
+        val normalYInput = positionInput("ny"); normalYInput.setText("0")
+        val normalZInput = positionInput("nz"); normalZInput.setText("1")
+        normalInputs.addView(normalXInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        normalInputs.addView(normalYInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        normalInputs.addView(normalZInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(normalInputs)
+        val planeOffsetInput = positionInput("d · décalage en mm")
+        planeOffsetInput.setText("0")
+        panel.addView(planeOffsetInput)
+        cutKeepAbove = CheckBox(activity).apply { text = "Conserver le côté positif du plan"; isChecked = false; setTextColor(Color.WHITE) }
         panel.addView(cutKeepAbove)
         val cutRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         cutRow.addView(Button(activity).apply {
             text = "Appliquer la découpe"; isAllCaps = false
             setOnClickListener {
-                val value = cutHeightInput.text.toString().trim().replace(',', '.').toFloatOrNull()
                 val axis = listOf(2, 0, 1)[cutAxisSpinner.selectedItemPosition.coerceIn(0, 2)]
                 val bounds = originalModel?.bounds
-                val minIndex = axis
-                val maxIndex = axis + 3
-                if (value == null || bounds == null || value <= bounds[minIndex] || value >= bounds[maxIndex]) {
-                    info.text = "Coordonnée invalide : elle doit être comprise dans les limites du modèle sur cet axe."
+                val custom = customCut.isChecked
+                if (bounds == null) {
+                    info.text = "Modèle non chargé."
+                } else if (custom) {
+                    val nx = normalXInput.text.toString().trim().replace(',', '.').toFloatOrNull()
+                    val ny = normalYInput.text.toString().trim().replace(',', '.').toFloatOrNull()
+                    val nz = normalZInput.text.toString().trim().replace(',', '.').toFloatOrNull()
+                    val offset = planeOffsetInput.text.toString().trim().replace(',', '.').toFloatOrNull()
+                    val length = if (nx != null && ny != null && nz != null) kotlin.math.sqrt(nx * nx + ny * ny + nz * nz) else 0f
+                    if (nx == null || ny == null || nz == null || offset == null || !length.isFinite() || length < 1e-6f) {
+                        info.text = "Plan invalide : indique une normale non nulle et un décalage numérique."
+                    } else {
+                        val ux = nx / length; val uy = ny / length; val uz = nz / length
+                        val distances = ArrayList<Float>(8)
+                        for (x in listOf(bounds[0], bounds[3])) for (y in listOf(bounds[1], bounds[4])) for (z in listOf(bounds[2], bounds[5])) {
+                            distances.add(ux * x + uy * y + uz * z)
+                        }
+                        val normalizedOffset = offset / length
+                        if (normalizedOffset <= distances.minOrNull()!! || normalizedOffset >= distances.maxOrNull()!!) {
+                            info.text = "Le plan personnalisé doit traverser le volume du modèle."
+                        } else {
+                            cutCustomPlane = true
+                            cutNormalX = ux; cutNormalY = uy; cutNormalZ = uz
+                            cutPlaneOffset = normalizedOffset
+                            keepAboveCut = cutKeepAbove.isChecked
+                            cutEnabled = true
+                            updateTransformedPreview()
+                            info.text = info.text.toString() + " · plan personnalisé activé (section ouverte)."
+                        }
+                    }
                 } else {
-                    cutAxis = axis
-                    cutHeight = value
-                    keepAboveCut = cutKeepAbove.isChecked
-                    cutEnabled = true
-                    updateTransformedPreview()
-                    info.text = info.text.toString() + " · découpe " + listOf("X", "Y", "Z")[axis] + " activée (section ouverte)."
+                    val value = cutHeightInput.text.toString().trim().replace(',', '.').toFloatOrNull()
+                    val minIndex = axis
+                    val maxIndex = axis + 3
+                    if (value == null || value <= bounds[minIndex] || value >= bounds[maxIndex]) {
+                        info.text = "Coordonnée invalide : elle doit être comprise dans les limites du modèle sur cet axe."
+                    } else {
+                        cutCustomPlane = false
+                        cutAxis = axis
+                        cutHeight = value
+                        keepAboveCut = cutKeepAbove.isChecked
+                        cutEnabled = true
+                        updateTransformedPreview()
+                        info.text = info.text.toString() + " · découpe " + listOf("X", "Y", "Z")[axis] + " activée (section ouverte)."
+                    }
                 }
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
