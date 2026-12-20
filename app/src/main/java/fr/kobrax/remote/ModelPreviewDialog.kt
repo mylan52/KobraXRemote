@@ -1062,13 +1062,16 @@ class ModelPreviewDialog(
             textOperation = operation
             textContent = text
             textDepth = depth
+            syncSupportPaintTransform()
             var transformed = previewText.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ,
                 layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
             if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(
                 selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ
             ) else if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
             val displayed = transformed.duplicated(duplicateCount)
+            lastPreparedMesh = displayed
             preview.setModel(displayed)
+            preview.setPaintedSupportTriangles(supportPaintStates)
             updateDimensionOverlay(displayed)
             info.text = "Texte " + (if (operation == "emboss") "en relief" else "gravé") + " appliqué · " + text + " · " + String.format(java.util.Locale.FRANCE, "%.1f", depth) + " mm · " + displayed.triangleCount + " triangles."
         } catch (e: Exception) {
@@ -1216,6 +1219,48 @@ class ModelPreviewDialog(
         }
     }
 
+    private fun startSupportPainting(state: Int) {
+        if (state !in 1..2 || lastPreparedMesh == null) {
+            info.text = "Le modèle n'est pas prêt pour la peinture des supports."
+            return
+        }
+        preview.setSupportPaintMode(true) { triangleIndex ->
+            val current = lastPreparedMesh
+            if (current != null && triangleIndex in 0 until current.triangleCount) {
+                supportPaintStates[triangleIndex] = state
+                preview.setPaintedSupportTriangles(supportPaintStates)
+                val label = if (state == 1) "support forcé" else "support bloqué"
+                info.text = "$label sur le triangle ${triangleIndex + 1} · ${supportPaintStates.size} triangles marqués."
+            }
+        }
+        info.text = if (state == 1) {
+            "Peinture active : touche les triangles où tu veux forcer des supports."
+        } else {
+            "Peinture active : touche les triangles où tu veux empêcher les supports."
+        }
+    }
+
+    private fun currentTransformFingerprint(): String {
+        return listOf(
+            scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ,
+            offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ,
+            duplicateCount, cutEnabled, cutCustomPlane, cutAxis, cutHeight,
+            cutNormalX, cutNormalY, cutNormalZ, cutPlaneOffset, keepAboveCut,
+            textOperation, textContent, textDepth, layFlat.isChecked,
+            alignLargestFace, selectedFaceNormal?.joinToString(",") ?: "none"
+        ).joinToString("|")
+    }
+
+    private fun syncSupportPaintTransform() {
+        val fingerprint = currentTransformFingerprint()
+        if (fingerprint != lastTransformFingerprint) {
+            supportPaintStates.clear()
+            preview.setPaintedSupportTriangles(emptyMap())
+            preview.setSupportPaintMode(false, null)
+            lastTransformFingerprint = fingerprint
+        }
+    }
+
     private fun clipModel(model: PreviewMesh, keepPositive: Boolean): PreviewMesh {
         return if (cutCustomPlane) {
             model.clippedByPlane(cutNormalX, cutNormalY, cutNormalZ, cutPlaneOffset, keepPositive)
@@ -1226,13 +1271,16 @@ class ModelPreviewDialog(
 
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
+        syncSupportPaintTransform()
         var source = if (cutEnabled) clipModel(model, keepAboveCut) else model
         textOperation?.let { source = applyTextToMesh(source, textContent, textDepth, it) }
         var transformed = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
         else if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
         val displayed = transformed.duplicated(duplicateCount)
+        lastPreparedMesh = displayed
         preview.setModel(displayed)
+        preview.setPaintedSupportTriangles(supportPaintStates)
         updateDimensionOverlay(displayed)
         val b = displayed.bounds
         info.text = String.format(java.util.Locale.FRANCE,
