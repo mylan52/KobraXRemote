@@ -5,6 +5,7 @@ ARG ORCA_VERSION=2.5.4
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
+COPY requirements.txt /app/requirements.txt
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pip python3-venv curl ca-certificates git squashfs-tools file \
@@ -17,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-RUN pip install --no-cache-dir fastapi uvicorn python-multipart paho-mqtt==2.1.0 pycryptodome==3.23.0
+RUN pip install --no-cache-dir -r /app/requirements.txt
 
 RUN case "${BUILD_ARCH}" in \
       aarch64) ORCA_FILE="OrcaSlicer_Linux_AppImage_Ubuntu2404_aarch64_V${ORCA_VERSION}.AppImage" ;; \
