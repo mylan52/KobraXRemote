@@ -1,0 +1,183 @@
+package fr.kobrax.remote
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/**
+ * Foreground, read-only Home Assistant polling. This service never calls printer-control endpoints.
+ */
+class PrinterMonitorService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(18, TimeUnit.SECONDS)
+        .build()
+    private var polling = false
+    private lateinit var prefs: android.content.SharedPreferences
+
+    private val pollTask = object : Runnable {
+        override fun run() {
+            if (!polling) return
+            pollHomeAssistant()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            val master = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+            prefs = EncryptedSharedPreferences.create(
+                this, "kobra_secure", master,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+            createChannel()
+        } catch (_: Exception) {
+            stopSelf()
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val notification = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("Kobra X · surveillance active")
+            .setContentText("Surveillance Home Assistant en lecture seule.")
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        polling = true
+        handler.removeCallbacks(pollTask)
+        handler.post(pollTask)
+        return START_STICKY
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Kobra X · surveillance en arrière-plan", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    private fun state(entity: String, host: String, token: String): String {
+        val request = Request.Builder()
+            .url("$host/api/states/$entity")
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("Home Assistant ${response.code}")
+            return JSONObject(raw).optString("state", "—")
+        }
+    }
+
+    private fun pollHomeAssistant() {
+        if (polling.not()) return
+        val host = (prefs.getString("host", "") ?: "").trim().trimEnd('/')
+        val token = prefs.getString("token", "") ?: ""
+        if (host.isBlank() || token.isBlank()) {
+            showAlert("Surveillance interrompue", "La configuration Home Assistant est absente.")
+            stopSelf()
+            return
+        }
+        thread {
+            try {
+                val current = state("sensor.anycubic_kobra_x_status", host, token)
+                val previous = prefs.getString("monitor_service_last_state", "")?.lowercase().orEmpty()
+                val normalized = current.lowercase()
+                val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
+                val finished = normalized.contains("idle") || normalized.contains("finished") ||
+                    normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
+                if (wasPrinting && finished) {
+                    showAlert("Impression terminée", "La Kobra X est revenue à l'état : $current.")
+                }
+                val anomaly = normalized.contains("error") || normalized.contains("failed") ||
+                    normalized.contains("fault") || normalized.contains("anomal")
+                if (anomaly && previous != normalized) {
+                    showAlert("Anomalie imprimante", "État signalé par Home Assistant : $current.")
+                }
+                prefs.edit().putString("monitor_service_last_state", current.take(120))
+                    .putBoolean("monitor_service_connected", true).apply()
+
+                val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
+                if (filamentEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
+                    val filament = state(filamentEntity, host, token).trim().lowercase()
+                    val wasDetected = prefs.getString("monitor_service_filament", "")?.lowercase().orEmpty()
+                        .let { it in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise") }
+                    val detected = filament in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
+                    if (detected && !wasDetected) showAlert("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
+                    prefs.edit().putString("monitor_service_filament", filament.take(80)).apply()
+                }
+                updateForeground("État : $current")
+                handler.postDelayed(pollTask, POLL_INTERVAL)
+            } catch (e: Exception) {
+                val wasConnected = prefs.getBoolean("monitor_service_connected", false)
+                if (wasConnected) showAlert("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
+                prefs.edit().putBoolean("monitor_service_connected", false).apply()
+                updateForeground("Connexion Home Assistant indisponible")
+                handler.postDelayed(pollTask, POLL_INTERVAL)
+            }
+        }
+    }
+
+    private fun updateForeground(text: String) {
+        val notification = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("Kobra X · surveillance active")
+            .setContentText(text)
+            .setOngoing(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+    }
+
+    private fun showAlert(title: String, text: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        val notification = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .build()
+        manager.notify(ALERT_ID, notification)
+    }
+
+    override fun onDestroy() {
+        polling = false
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val CHANNEL = "kobra_monitor_background"
+        private const val NOTIFICATION_ID = 7100
+        private const val ALERT_ID = 7101
+        private const val POLL_INTERVAL = 60_000L
+    }
+}
