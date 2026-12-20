@@ -1099,7 +1099,8 @@ class ModelPreviewDialog(
 
     private fun updateTransformedPreview() {
         val model = originalModel ?: return
-        val source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
+        var source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
+        textOperation?.let { source = applyTextToMesh(source, textContent, textDepth, it) }
         var transformed = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
         else if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
@@ -1119,6 +1120,7 @@ class ModelPreviewDialog(
         val outputs = ArrayList<File>(2)
         for ((label, above) in listOf("cote_negatif" to false, "cote_positif" to true)) {
             var part = model.clippedAtAxis(cutAxis, cutHeight, above)
+            textOperation?.let { part = applyTextToMesh(part, textContent, textDepth, it) }
             part = part.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
             if (selectedFaceNormal != null) part = part.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
             else if (alignLargestFace) part = part.alignedToLargestFace(offsetX, offsetY, offsetZ)
@@ -1152,7 +1154,8 @@ class ModelPreviewDialog(
 
     private fun createTransformedStl(): File {
         val model = originalModel ?: throw IOException("Modèle non chargé.")
-        val source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
+        var source = if (cutEnabled) model.clippedAtAxis(cutAxis, cutHeight, keepAboveCut) else model
+        textOperation?.let { source = applyTextToMesh(source, textContent, textDepth, it) }
         var prepared = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         if (selectedFaceNormal != null) prepared = prepared.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
         else if (alignLargestFace) prepared = prepared.alignedToLargestFace(offsetX, offsetY, offsetZ)
