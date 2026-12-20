@@ -55,6 +55,10 @@ class PrinterMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!::prefs.isInitialized || !prefs.getBoolean("monitor_enabled", false)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Kobra X · surveillance active")
