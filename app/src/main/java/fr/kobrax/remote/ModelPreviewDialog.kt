@@ -806,14 +806,38 @@ class ModelPreviewDialog(
                     info.text = "Attends que le modèle soit chargé avant de lancer le tranchage."
                     return@setOnClickListener
                 }
-                val transformed = if (hasTransform()) {
-                    try { createTransformedStl() } catch (e: Exception) {
-                        info.text = "Impossible de préparer le modèle transformé : ${e.message}"
-                        return@setOnClickListener
+                if (!hasTransform()) {
+                    dialog?.dismiss()
+                    onSlice(null)
+                    return@setOnClickListener
+                }
+                setViewTreeEnabled(panel, false)
+                cancel.isEnabled = true
+                isEnabled = false
+                loading.visibility = View.VISIBLE
+                info.text = "Préparation du maillage et du fichier de tranchage…"
+                thread {
+                    val result = try {
+                        Result.success(createTransformedStl())
+                    } catch (e: Exception) {
+                        Result.failure<File>(e)
                     }
-                } else null
-                dialog?.dismiss()
-                onSlice(transformed)
+                    activity.runOnUiThread {
+                        val prepared = result.getOrNull()
+                        if (dialog?.isShowing != true) {
+                            prepared?.delete()
+                            return@runOnUiThread
+                        }
+                        setViewTreeEnabled(panel, true)
+                        loading.visibility = View.GONE
+                        if (prepared == null) {
+                            info.text = "Impossible de préparer le modèle : " + (result.exceptionOrNull()?.message ?: "erreur inconnue")
+                        } else {
+                            dialog?.dismiss()
+                            onSlice(prepared)
+                        }
+                    }
+                }
             }
         }
         actions.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -1216,6 +1240,13 @@ class ModelPreviewDialog(
             return PreviewMesh.fromTriangles(points.toFloatArray())
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    private fun setViewTreeEnabled(view: View, enabled: Boolean) {
+        view.isEnabled = enabled
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) setViewTreeEnabled(view.getChildAt(index), enabled)
         }
     }
 
