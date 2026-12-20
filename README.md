@@ -15,12 +15,12 @@ Aucun Android Studio ni SDK Android à installer sur le PC.
 7. Attends que l'exécution affiche une coche verte. Ouvre l'exécution, puis récupère `KobraXRemote-debug-apk` dans **Artifacts**.
 8. Décompresse l'artefact téléchargé : tu trouveras `app-debug.apk`. Transfère-le sur ton Redmi A2 et installe-le. Android peut demander d'autoriser l'installation depuis cette source.
 
-La compilation est effectuée sur GitHub Actions avec Java 17, Gradle 8.9 et Android SDK 35. L'APK généré est une version **debug**, adaptée aux essais et non publiée sur le Play Store.
+La compilation est effectuée sur GitHub Actions avec Java 17, Gradle 8.9 et Android SDK 35. L'APK généré est une version **debug**, adaptée aux essais et non publiée sur le Play Store. Version actuelle du code : **1.1.0**.
 
 ## Configuration de l'application
 
 1. Installer et connecter Tailscale sur le téléphone.
-2. Dans l'application, vérifier l'adresse Home Assistant préremplie : `http://100.119.86.121:8123` (la remplacer si l'adresse Tailscale du Pi a changé).
+2. Dans l'application, vérifier l'adresse Home Assistant préremplie : `http://100.119.86.121:8123` (port HTTP standard de Home Assistant ; remplacer l'adresse IP si l'adresse Tailscale du Pi a changé). Le trafic HTTP reste protégé par le tunnel chiffré Tailscale : ne pas exposer ce port directement sur Internet.
 3. Saisir un jeton d'accès longue durée Home Assistant créé pour cette application. Ne jamais le partager.
 4. Appuyer sur **Enregistrer**, puis **Tester / actualiser**.
 
@@ -31,7 +31,7 @@ La compilation est effectuée sur GitHub Actions avec Java 17, Gradle 8.9 et And
 - Lecture des états principaux de la Kobra X.
 - Pause, reprise, arrêt avec confirmation.
 - Contrôle vitesse, lumières, températures cibles et ventilateurs.
-- Sélection d'un G-code/3MF puis envoi via l'API OctoPrint exposée par l'intégration Anycubic.
+- Sélection et validation des fichiers G-code (.gcode/.gco), puis envoi via l'API OctoPrint exposée par l'intégration Anycubic. Les projets 3MF doivent être tranchés dans le slicer avant envoi.
 - Tentative d'affichage d'un instantané caméra Home Assistant.
 
 ## Important avant le premier lancement d'impression
@@ -40,4 +40,4 @@ Le fichier doit déjà être tranché pour la Kobra X. L'envoi utilise l'API Oct
 
 ## Limites de cette archive
 
-Cette archive contient le **code source et le workflow de compilation**, pas un APK déjà compilé. La compilation GitHub doit réussir avant qu'un APK puisse être téléchargé. Le workflow n'utilise aucun secret GitHub et ne nécessite pas d'y enregistrer le jeton Home Assistant : le jeton est saisi directement dans l'application sur le téléphone.
+Le dépôt contient le **code source et le workflow de compilation**. Chaque commit sur `main` déclenche une nouvelle compilation ; l'APK est disponible dans les artefacts GitHub Actions pendant 14 jours. Le workflow n'utilise aucun secret GitHub et ne nécessite pas d'y enregistrer le jeton Home Assistant : le jeton est saisi directement dans l'application sur le téléphone.
