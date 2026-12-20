@@ -441,7 +441,7 @@ class MainActivity : Activity() {
 
     private fun handleFilamentState(state: String) {
         if (!monitorActive || state == "—" || state == "Indisponible") return
-        val previous = prefs.getString("monitor_filament_state", null)?.lowercase()
+        val previous = prefs.getString("monitor_filament_state", null)?.lowercase().orEmpty()
         val current = state.trim().lowercase()
         val detected = current in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
         val wasDetected = previous in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
