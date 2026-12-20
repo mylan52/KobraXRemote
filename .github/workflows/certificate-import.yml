@@ -44,7 +44,7 @@ jobs:
       - name: Install API dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install fastapi uvicorn python-multipart paho-mqtt==2.1.0 pycryptodome==3.23.0
+          python -m pip install -r kobra_slicer/requirements.txt
       - name: Compile Python sources
         working-directory: kobra_slicer/server
         run: python -m compileall -q .
