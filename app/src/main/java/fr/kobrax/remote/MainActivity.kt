@@ -735,6 +735,51 @@ class MainActivity : Activity() {
         panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
         val infill = SeekBar(this).apply { max = 100; progress = prefs.getInt("slicer_infill", 15) }
         panel.addView(infill)
+        panel.addView(label("Supports", 13f, Color.DKGRAY, true))
+        val supportsEnabled = CheckBox(this).apply {
+            text = "Générer automatiquement des supports"
+            isChecked = prefs.getBoolean("slicer_supports", false)
+            setTextColor(Color.DKGRAY)
+        }
+        panel.addView(supportsEnabled)
+        val supportTypes = listOf("normal(auto)", "tree(auto)", "normal(manual)", "tree(manual)")
+        val supportType = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, supportTypes)
+            setSelection(supportTypes.indexOf(prefs.getString("slicer_support_type", "normal(auto)")).coerceAtLeast(0))
+        }
+        panel.addView(label("Type de support", 12f, Color.DKGRAY))
+        panel.addView(supportType)
+        val supportStyles = listOf("default", "grid", "snug", "organic", "tree_slim", "tree_strong", "tree_hybrid")
+        val supportStyle = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, supportStyles)
+            setSelection(supportStyles.indexOf(prefs.getString("slicer_support_style", "default")).coerceAtLeast(0))
+        }
+        panel.addView(label("Style (Grid / Snug / Organic / Tree)", 12f, Color.DKGRAY))
+        panel.addView(supportStyle)
+        val supportAngle = SeekBar(this).apply { max = 90; progress = prefs.getInt("slicer_support_angle", 30) }
+        val supportAngleLabel = label("Angle de déclenchement : " + supportAngle.progress + "°", 12f, Color.DKGRAY)
+        supportAngle.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { supportAngleLabel.text = "Angle de déclenchement : " + value + "°" }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(supportAngleLabel)
+        panel.addView(supportAngle)
+        val supportOnBed = CheckBox(this).apply {
+            text = "Supports uniquement depuis le plateau"
+            isChecked = prefs.getBoolean("slicer_support_on_bed", false)
+            setTextColor(Color.DKGRAY)
+        }
+        panel.addView(supportOnBed)
+        val supportSpacing = SeekBar(this).apply { max = 95; progress = (prefs.getInt("slicer_support_spacing_tenths", 25) - 5).coerceIn(0, 95) }
+        val supportSpacingLabel = label("Espacement de base des supports : " + String.format(java.util.Locale.US, "%.1f", (supportSpacing.progress + 5) / 10f) + " mm", 12f, Color.DKGRAY)
+        supportSpacing.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { supportSpacingLabel.text = "Espacement de base des supports : " + String.format(java.util.Locale.US, "%.1f", (value + 5) / 10f) + " mm" }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        panel.addView(supportSpacingLabel)
+        panel.addView(supportSpacing)
         panel.addView(label("Prix du filament (€/kg) — pour estimer le coût", 13f, Color.DKGRAY, true))
         val filamentPrice = EditText(this).apply {
             hint = "Ex. 25"
@@ -767,6 +812,12 @@ class MainActivity : Activity() {
                     .putString("slicer_process", process.selectedItem.toString())
                     .putString("slicer_filament", filament.selectedItem.toString())
                     .putInt("slicer_infill", infill.progress)
+                    .putBoolean("slicer_supports", supportsEnabled.isChecked)
+                    .putString("slicer_support_type", supportType.selectedItem.toString())
+                    .putString("slicer_support_style", supportStyle.selectedItem.toString())
+                    .putInt("slicer_support_angle", supportAngle.progress)
+                    .putBoolean("slicer_support_on_bed", supportOnBed.isChecked)
+                    .putInt("slicer_support_spacing_tenths", supportSpacing.progress + 5)
                     .putFloat("filament_price_per_kg", pricePerKg).apply()
                 // Certains fournisseurs Android n'indexent pas les fichiers 3MF
                 // sous les MIME types habituels. Le filtre MIME les masquait donc.
@@ -921,8 +972,19 @@ class MainActivity : Activity() {
                 val processName = prefs.getString("slicer_process", "0.20mm Standard") ?: "0.20mm Standard"
                 val filamentName = prefs.getString("slicer_filament", "Anycubic PLA") ?: "Anycubic PLA"
                 val infillValue = prefs.getInt("slicer_infill", 15)
+                val supportEnabled = prefs.getBoolean("slicer_supports", false)
+                val supportTypeValue = prefs.getString("slicer_support_type", "normal(auto)") ?: "normal(auto)"
+                val supportStyleValue = prefs.getString("slicer_support_style", "default") ?: "default"
+                val supportAngleValue = prefs.getInt("slicer_support_angle", 30)
+                val supportOnBedValue = prefs.getBoolean("slicer_support_on_bed", false)
+                val supportSpacingValue = prefs.getInt("slicer_support_spacing_tenths", 25) / 10.0
                 val options = JSONObject().put("process", processName).put("filament", filamentName)
                     .put("infill", infillValue).put("plate", 0)
+                    .put("supports", supportEnabled).put("support_type", supportTypeValue)
+                    .put("support_style", supportStyleValue)
+                    .put("support_threshold_angle", supportAngleValue)
+                    .put("support_on_build_plate_only", supportOnBedValue)
+                    .put("support_base_pattern_spacing", supportSpacingValue)
                 val sliceBody = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                 val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute()
                 val sliceText = sliceResponse.body?.string().orEmpty()
