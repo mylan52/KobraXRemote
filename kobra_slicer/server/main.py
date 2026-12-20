@@ -341,7 +341,8 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     })
     if layer_height is not None:
         process_settings["layer_height"] = str(float(layer_height))
-    process_override_file = folder / "process_override.json"
+    # Keep the exact preset filename: OrcaSlicer resolves loaded process presets by filename/name.
+    process_override_file = folder / PROCESS_PRESETS[process_name]
     process_override_file.write_text(json.dumps(process_settings))
 
     command = [
