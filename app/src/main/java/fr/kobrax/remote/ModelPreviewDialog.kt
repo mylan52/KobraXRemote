@@ -1615,7 +1615,8 @@ class ModelPreviewDialog(
     private fun createTransformedStl(): File {
         val transformed = lastPreparedMesh ?: throw IOException("Aperçu préparé indisponible.")
         val paints = HashMap(supportPaintStates)
-        if (paints.isNotEmpty() || insertHoles.isNotEmpty()) return createPrepared3mf(transformed, paints, insertHoles.toList())
+        if (insertHoles.isNotEmpty()) return createPrepared3mf(transformed, paints, insertHoles.toList())
+        if (paints.isNotEmpty()) return createPaintedSupport3mf(transformed, paints)
         val points = transformed.triangles
         val file = File(activity.cacheDir, "modele_prepare_${System.currentTimeMillis()}.stl")
         DataOutputStream(file.outputStream().buffered()).use { out ->
