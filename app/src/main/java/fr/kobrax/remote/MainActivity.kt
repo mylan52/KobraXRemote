@@ -206,16 +206,16 @@ class MainActivity : Activity() {
 
         root.addView(label("SURVEILLANCE LAN DIRECTE — LECTURE SEULE", 15f, Color.CYAN, true))
         printerLanText = label(
-            "Non interrogée. Le statut direct sera disponible lors du test final, imprimante allumée.",
+            "Statut LAN direct désactivé par sécurité : le bootstrap Anycubic transmet actuellement un jeton en HTTP non chiffré. Aucun contact avec l'imprimante.",
             14f,
             Color.WHITE
         )
         root.addView(printerLanText)
-        root.addView(action("Actualiser le statut LAN (lecture seule)", false) {
-            refreshPrinterStatus()
+        root.addView(action("Pourquoi le statut LAN direct est désactivé ?", false) {
+            message("Le bootstrap Anycubic /info → /ctrl utilise HTTP non chiffré. Le certificat MQTT ne protège pas cet échange. Aucun appel n'est envoyé à l'imprimante.")
         })
         root.addView(label(
-            "Cette lecture utilise le certificat Anycubic installé sur le Raspberry Pi. Elle ne lance aucune impression, chauffe ni aucun déplacement. Ne pas lancer avant le test final.",
+            "Le certificat client seul ne sécurise pas le bootstrap HTTP. Le statut restera bloqué tant qu'un échange initial chiffré et authentifié n'aura pas été vérifié.",
             12f,
             Color.LTGRAY
         ))
