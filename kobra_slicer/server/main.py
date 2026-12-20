@@ -292,7 +292,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     support_spacing = float(options.get("support_base_pattern_spacing", 2.5))
     if not isinstance(supports, bool) or not isinstance(support_on_bed, bool):
         raise HTTPException(400, "Les options de supports doivent être booléennes.")
-    if support_type not in {"normal(auto)", "tree(auto)", "normal(manual)", "tree(manual)"}:
+    if support_type not in {"normal(auto)", "tree(auto)"}:
         raise HTTPException(400, "Type de support invalide.")
     if support_style not in {"default", "grid", "snug", "organic", "tree_slim", "tree_strong", "tree_hybrid"}:
         raise HTTPException(400, "Style de support invalide.")
