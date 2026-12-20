@@ -953,7 +953,7 @@ class ModelPreviewDialog(
             updateDimensionOverlay(displayed)
             info.text = "Texte " + (if (operation == "emboss") "en relief" else "gravé") + " appliqué · " + text + " · " + String.format(java.util.Locale.FRANCE, "%.1f", depth) + " mm · " + displayed.triangleCount + " triangles."
         } catch (e: Exception) {
-            info.text = "Texte non appliqué : \${e.message}"
+            info.text = "Texte non appliqué : " + (e.message ?: "erreur inconnue")
         }
     }
 
