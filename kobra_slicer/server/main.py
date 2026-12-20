@@ -416,6 +416,13 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "infill": infill, "layer_height": layer_height, "infill_pattern": infill_pattern,
         "wall_loops": wall_loops, "top_shell_layers": top_layers, "bottom_shell_layers": bottom_layers,
         "speed_percent": speed_percent,
+        "applied_process_settings": {
+            key: process_settings.get(key) for key in (
+                "sparse_infill_pattern", "outer_wall_speed", "inner_wall_speed",
+                "sparse_infill_speed", "internal_solid_infill_speed",
+                "top_surface_speed", "travel_speed", "initial_layer_speed", "bridge_speed",
+            ) if key in process_settings
+        },
         "supports": supports, "support_type": support_type,
         "support_style": support_style, "support_threshold_angle": support_angle,
         "support_on_build_plate_only": support_on_bed,
