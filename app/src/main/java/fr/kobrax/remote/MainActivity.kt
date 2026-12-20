@@ -1610,7 +1610,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun parseStlForAssembly(file: File): FloatArray {
+    private fun parseStlForAssembly(file: File, maxTriangles: Int = 500_000): FloatArray {
         if (file.length() > 200L * 1024L * 1024L) throw IOException("${file.name} dépasse 200 Mo.")
         var values = FloatArray(9000)
         var valueCount = 0
@@ -1622,7 +1622,7 @@ class MainActivity : Activity() {
             if (input.length() >= 84L) {
                 input.seek(80)
                 val count = Integer.reverseBytes(input.readInt())
-                if (count in 1..500_000 && 84L + count.toLong() * 50L == input.length()) {
+                if (count in 1..maxTriangles && 84L + count.toLong() * 50L == input.length()) {
                     val binaryValues = FloatArray(count * 9)
                     var binaryIndex = 0
                     repeat(count) {
@@ -1648,7 +1648,7 @@ class MainActivity : Activity() {
                     if (!value.isFinite()) throw IOException("Coordonnée invalide dans ${file.name}.")
                     appendValue(value)
                 }
-                if (valueCount / 9 > 500_000) throw IOException("Trop de triangles pour l'assemblage.")
+                if (valueCount / 9 > maxTriangles) throw IOException("Trop de triangles pour l'assemblage.")
             }
         }
         if (valueCount == 0 || valueCount % 9 != 0) throw IOException("STL vide ou incomplet : ${file.name}.")
@@ -1658,8 +1658,12 @@ class MainActivity : Activity() {
     private fun assembleStlFiles(files: List<File>): File {
         if (files.size < 2) throw IOException("Sélectionne au moins deux fichiers STL.")
         data class Part(val name: String, val vertices: FloatArray, val minX: Float, val maxX: Float, val minY: Float, val maxY: Float, val minZ: Float)
-        val parts = files.map { file ->
-            val vertices = parseStlForAssembly(file)
+        val parts = mutableListOf<Part>()
+        var remainingTriangles = 500_000
+        for (file in files) {
+            if (remainingTriangles <= 0) throw IOException("L'assemblage est limité à 500 000 triangles.")
+            val vertices = parseStlForAssembly(file, remainingTriangles)
+            remainingTriangles -= vertices.size / 9
             var minX=Float.POSITIVE_INFINITY; var maxX=Float.NEGATIVE_INFINITY
             var minY=Float.POSITIVE_INFINITY; var maxY=Float.NEGATIVE_INFINITY
             var minZ=Float.POSITIVE_INFINITY
@@ -1668,7 +1672,7 @@ class MainActivity : Activity() {
                 minY=kotlin.math.min(minY,vertices[i+1]); maxY=kotlin.math.max(maxY,vertices[i+1])
                 minZ=kotlin.math.min(minZ,vertices[i+2])
             }
-            Part(file.name,vertices,minX,maxX,minY,maxY,minZ)
+            parts.add(Part(file.name,vertices,minX,maxX,minY,maxY,minZ))
         }
         val totalTriangles = parts.sumOf { it.vertices.size / 9 }
         if (totalTriangles !in 1..500_000) throw IOException("L'assemblage est limité à 500 000 triangles.")
