@@ -176,6 +176,10 @@ class PrinterMonitorService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         polling = false
         handler.removeCallbacksAndMessages(null)
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean("monitor_enabled", false).apply()
+            showAlert("Surveillance arrêtée", "Android a atteint sa limite quotidienne pour ce service. Réactive la surveillance depuis l'application.")
+        }
         stopSelf(startId)
     }
 
