@@ -1612,23 +1612,30 @@ class MainActivity : Activity() {
 
     private fun parseStlForAssembly(file: File): FloatArray {
         if (file.length() > 200L * 1024L * 1024L) throw IOException("${file.name} dépasse 200 Mo.")
-        val values = ArrayList<Float>()
+        var values = FloatArray(9000)
+        var valueCount = 0
+        fun appendValue(value: Float) {
+            if (valueCount >= values.size) values = values.copyOf(values.size * 2)
+            values[valueCount++] = value
+        }
         java.io.RandomAccessFile(file, "r").use { input ->
             if (input.length() >= 84L) {
                 input.seek(80)
                 val count = Integer.reverseBytes(input.readInt())
                 if (count in 1..500_000 && 84L + count.toLong() * 50L == input.length()) {
+                    val binaryValues = FloatArray(count * 9)
+                    var binaryIndex = 0
                     repeat(count) {
-                        repeat(3) { input.readUnsignedByte() }
+                        repeat(12) { input.readUnsignedByte() }
                         repeat(9) {
                             val raw = Integer.reverseBytes(input.readInt())
                             val value = java.lang.Float.intBitsToFloat(raw)
                             if (!value.isFinite()) throw IOException("Coordonnée invalide dans ${file.name}.")
-                            values.add(value)
+                            binaryValues[binaryIndex++] = value
                         }
                         input.readUnsignedShort()
                     }
-                    return values.toFloatArray()
+                    return binaryValues
                 }
             }
         }
@@ -1639,13 +1646,13 @@ class MainActivity : Activity() {
                 for (i in 1..3) {
                     val value = match.groupValues[i].toFloatOrNull() ?: throw IOException("STL ASCII invalide : ${file.name}.")
                     if (!value.isFinite()) throw IOException("Coordonnée invalide dans ${file.name}.")
-                    values.add(value)
+                    appendValue(value)
                 }
-                if (values.size / 9 > 500_000) throw IOException("Trop de triangles pour l'assemblage.")
+                if (valueCount / 9 > 500_000) throw IOException("Trop de triangles pour l'assemblage.")
             }
         }
-        if (values.isEmpty() || values.size % 9 != 0) throw IOException("STL vide ou incomplet : ${file.name}.")
-        return values.toFloatArray()
+        if (valueCount == 0 || valueCount % 9 != 0) throw IOException("STL vide ou incomplet : ${file.name}.")
+        return values.copyOf(valueCount)
     }
 
     private fun assembleStlFiles(files: List<File>): File {
