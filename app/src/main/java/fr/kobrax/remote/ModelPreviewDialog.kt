@@ -70,6 +70,11 @@ class ModelPreviewDialog(
     private var mirrorY = false
     private var mirrorZ = false
     private var duplicateCount = 1
+    private var cutEnabled = false
+    private var cutHeight = 0f
+    private var keepAboveCut = false
+    private lateinit var cutHeightInput: EditText
+    private lateinit var cutKeepAbove: CheckBox
     private var alignLargestFace = false
     private var selectedFaceNormal: FloatArray? = null
     private lateinit var duplicateInput: EditText
@@ -1071,6 +1076,38 @@ private data class PreviewMesh(
             if (max(maxX - minX, max(maxY - minY, maxZ - minZ)) <= 0f) throw IOException("Modèle sans volume.")
             return PreviewMesh(points, floatArrayOf(minX, minY, minZ, maxX, maxY, maxZ), points.size / 9)
         }
+    }
+
+    fun clippedAtZ(height: Float, keepAbove: Boolean): PreviewMesh {
+        val output = ArrayList<Float>(triangles.size)
+        data class P(val x: Float, val y: Float, val z: Float)
+        fun inside(p: P) = if (keepAbove) p.z >= height else p.z <= height
+        fun intersect(a: P, b: P): P {
+            val dz = b.z - a.z
+            val t = if (kotlin.math.abs(dz) < 1e-9f) 0f else ((height - a.z) / dz).coerceIn(0f, 1f)
+            return P(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, height)
+        }
+        for (i in triangles.indices step 9) {
+            val polygon = listOf(P(triangles[i], triangles[i+1], triangles[i+2]), P(triangles[i+3], triangles[i+4], triangles[i+5]), P(triangles[i+6], triangles[i+7], triangles[i+8]))
+            val clipped = ArrayList<P>(4)
+            var previous = polygon.last()
+            var previousInside = inside(previous)
+            for (current in polygon) {
+                val currentInside = inside(current)
+                if (currentInside != previousInside) clipped.add(intersect(previous, current))
+                if (currentInside) clipped.add(current)
+                previous = current
+                previousInside = currentInside
+            }
+            if (clipped.size >= 3) for (j in 1 until clipped.size - 1) {
+                val a = clipped[0]; val b = clipped[j]; val d = clipped[j + 1]
+                output.add(a.x); output.add(a.y); output.add(a.z)
+                output.add(b.x); output.add(b.y); output.add(b.z)
+                output.add(d.x); output.add(d.y); output.add(d.z)
+            }
+        }
+        if (output.isEmpty()) throw IOException("La découpe ne conserve aucun triangle. Choisis une autre hauteur Z.")
+        return fromTriangles(output.toFloatArray())
     }
 
     fun duplicated(count: Int): PreviewMesh {
