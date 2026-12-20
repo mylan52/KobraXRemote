@@ -289,6 +289,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     wall_loops = int(options.get("wall_loops", 2))
     top_layers = int(options.get("top_shell_layers", 5))
     bottom_layers = int(options.get("bottom_shell_layers", 4))
+    speed_percent = options.get("speed_percent", 100)
     supports = options.get("supports", False)
     support_type = options.get("support_type", "normal(auto)")
     support_style = options.get("support_style", "default")
@@ -315,6 +316,8 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         raise HTTPException(400, "Motif de remplissage invalide.")
     if not 1 <= wall_loops <= 10 or not 0 <= top_layers <= 20 or not 0 <= bottom_layers <= 20:
         raise HTTPException(400, "Nombre de parois ou de couches supérieur/inférieur invalide.")
+    if isinstance(speed_percent, bool) or not isinstance(speed_percent, int) or not 50 <= speed_percent <= 200:
+        raise HTTPException(400, "Facteur de vitesse invalide (50 à 200 %).")
 
     models = [p for p in folder.iterdir() if p.suffix.lower() in (".stl", ".3mf")]
     if len(models) != 1:
@@ -342,6 +345,20 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     })
     if layer_height is not None:
         process_settings["layer_height"] = str(float(layer_height))
+    speed_keys = (
+        "outer_wall_speed", "inner_wall_speed", "sparse_infill_speed",
+        "internal_solid_infill_speed", "top_surface_speed", "travel_speed",
+        "initial_layer_speed", "bridge_speed", "overhang_speed",
+    )
+    for key in speed_keys:
+        if key not in process_settings:
+            continue
+        try:
+            original_speed = float(process_settings[key])
+        except (TypeError, ValueError):
+            continue
+        scaled_speed = round(original_speed * speed_percent / 100.0, 2)
+        process_settings[key] = str(scaled_speed) if isinstance(process_settings[key], str) else scaled_speed
 
     command = [
         "xvfb-run", "-a", str(ORCA), str(models[0]),
@@ -398,6 +415,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "process": process_name, "filament": filament_name,
         "infill": infill, "layer_height": layer_height, "infill_pattern": infill_pattern,
         "wall_loops": wall_loops, "top_shell_layers": top_layers, "bottom_shell_layers": bottom_layers,
+        "speed_percent": speed_percent,
         "supports": supports, "support_type": support_type,
         "support_style": support_style, "support_threshold_angle": support_angle,
         "support_on_build_plate_only": support_on_bed,
