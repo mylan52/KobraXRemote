@@ -858,72 +858,6 @@ class MainActivity : Activity() {
                 ))
         }
         panel.addView(filament)
-        panel.addView(label("PROFILS PERSONNALISÉS", 13f, Color.DKGRAY, true))
-        val customProfiles = try { org.json.JSONArray(prefs.getString("custom_slicer_profiles", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
-        val profileNames = mutableListOf<String>()
-        for (i in 0 until customProfiles.length()) customProfiles.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let { profileNames.add(it) }
-        val profileAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, profileNames)
-        val customProfileSpinner = Spinner(this).apply { adapter = profileAdapter }
-        panel.addView(customProfileSpinner)
-        val customProfileName = EditText(this).apply { hint = "Nom du profil à enregistrer"; setSingleLine(true) }
-        panel.addView(customProfileName)
-        panel.addView(action("Enregistrer les réglages comme profil", false) {
-            val name = customProfileName.text.toString().trim().take(40)
-            if (name.isBlank()) { message("Indique un nom pour le profil personnalisé.") } else {
-                val profile = JSONObject()
-                    .put("name", name)
-                    .put("process", process.selectedItem.toString())
-                    .put("filament", filament.selectedItem.toString())
-                    .put("infill", infill.progress)
-                    .put("layer_height", layerHeight.selectedItem.toString())
-                    .put("infill_pattern", infillPattern.selectedItem.toString())
-                    .put("wall_loops", wallLoops.progress + 1)
-                    .put("top_layers", topLayers.progress)
-                    .put("bottom_layers", bottomLayers.progress)
-                    .put("supports", supportsEnabled.isChecked)
-                    .put("support_type", supportType.selectedItem.toString())
-                    .put("support_style", supportStyle.selectedItem.toString())
-                    .put("support_angle", supportAngle.progress)
-                    .put("support_on_bed", supportOnBed.isChecked)
-                    .put("support_spacing", supportSpacing.progress + 5)
-                    .put("speed_percent", speedPercent.progress + 50)
-                val updated = org.json.JSONArray()
-                for (i in 0 until customProfiles.length()) {
-                    val existing = customProfiles.optJSONObject(i) ?: continue
-                    if (!existing.optString("name").equals(name, true)) updated.put(existing)
-                }
-                updated.put(profile)
-                prefs.edit().putString("custom_slicer_profiles", updated.toString()).apply()
-                profileNames.clear()
-                for (i in 0 until updated.length()) updated.optJSONObject(i)?.optString("name")?.let { profileNames.add(it) }
-                profileAdapter.notifyDataSetChanged()
-                customProfileSpinner.setSelection(profileNames.indexOf(name).coerceAtLeast(0))
-                message("Profil personnalisé « " + name + " » enregistré.")
-            }
-        })
-        panel.addView(action("Charger le profil sélectionné", false) {
-            val selectedName = customProfileSpinner.selectedItem?.toString()
-            val selected = (0 until customProfiles.length()).mapNotNull { customProfiles.optJSONObject(it) }.firstOrNull { it.optString("name") == selectedName }
-            if (selected == null) message("Sélectionne un profil personnalisé.") else {
-                fun select(spinner: Spinner, value: String) { for (i in 0 until spinner.count) if (spinner.getItemAtPosition(i).toString() == value) { spinner.setSelection(i); return } }
-                select(process, selected.optString("process", process.selectedItem.toString()))
-                select(filament, selected.optString("filament", filament.selectedItem.toString()))
-                infill.progress = selected.optInt("infill", infill.progress)
-                select(layerHeight, selected.optString("layer_height", layerHeight.selectedItem.toString()))
-                select(infillPattern, selected.optString("infill_pattern", infillPattern.selectedItem.toString()))
-                wallLoops.progress = (selected.optInt("wall_loops", wallLoops.progress + 1) - 1).coerceIn(0, 9)
-                topLayers.progress = selected.optInt("top_layers", topLayers.progress).coerceIn(0, 20)
-                bottomLayers.progress = selected.optInt("bottom_layers", bottomLayers.progress).coerceIn(0, 20)
-                supportsEnabled.isChecked = selected.optBoolean("supports", supportsEnabled.isChecked)
-                select(supportType, selected.optString("support_type", supportType.selectedItem.toString()))
-                select(supportStyle, selected.optString("support_style", supportStyle.selectedItem.toString()))
-                supportAngle.progress = selected.optInt("support_angle", supportAngle.progress).coerceIn(0, 90)
-                supportOnBed.isChecked = selected.optBoolean("support_on_bed", supportOnBed.isChecked)
-                supportSpacing.progress = (selected.optInt("support_spacing", supportSpacing.progress + 5) - 5).coerceIn(0, 95)
-                speedPercent.progress = (selected.optInt("speed_percent", speedPercent.progress + 50) - 50).coerceIn(0, 150)
-                message("Profil « " + selectedName + " » chargé. Valide ensuite pour choisir ton modèle.")
-            }
-        })
         panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
         val infill = SeekBar(this).apply { max = 100; progress = prefs.getInt("slicer_infill", 15) }
         panel.addView(infill)
@@ -1028,6 +962,73 @@ class MainActivity : Activity() {
             setText(prefs.getFloat("filament_price_per_kg", 25f).toString())
         }
         panel.addView(filamentPrice)
+        panel.addView(label("PROFILS PERSONNALISÉS", 13f, Color.DKGRAY, true))
+        var customProfiles = try { org.json.JSONArray(prefs.getString("custom_slicer_profiles", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+        val profileNames = mutableListOf<String>()
+        for (i in 0 until customProfiles.length()) customProfiles.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let { profileNames.add(it) }
+        val profileAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, profileNames)
+        val customProfileSpinner = Spinner(this).apply { adapter = profileAdapter }
+        panel.addView(customProfileSpinner)
+        val customProfileName = EditText(this).apply { hint = "Nom du profil à enregistrer"; setSingleLine(true) }
+        panel.addView(customProfileName)
+        panel.addView(action("Enregistrer les réglages comme profil", false) {
+            val name = customProfileName.text.toString().trim().take(40)
+            if (name.isBlank()) { message("Indique un nom pour le profil personnalisé.") } else {
+                val profile = JSONObject()
+                    .put("name", name)
+                    .put("process", process.selectedItem.toString())
+                    .put("filament", filament.selectedItem.toString())
+                    .put("infill", infill.progress)
+                    .put("layer_height", layerHeight.selectedItem.toString())
+                    .put("infill_pattern", infillPattern.selectedItem.toString())
+                    .put("wall_loops", wallLoops.progress + 1)
+                    .put("top_layers", topLayers.progress)
+                    .put("bottom_layers", bottomLayers.progress)
+                    .put("supports", supportsEnabled.isChecked)
+                    .put("support_type", supportType.selectedItem.toString())
+                    .put("support_style", supportStyle.selectedItem.toString())
+                    .put("support_angle", supportAngle.progress)
+                    .put("support_on_bed", supportOnBed.isChecked)
+                    .put("support_spacing", supportSpacing.progress + 5)
+                    .put("speed_percent", speedPercent.progress + 50)
+                val updated = org.json.JSONArray()
+                for (i in 0 until customProfiles.length()) {
+                    val existing = customProfiles.optJSONObject(i) ?: continue
+                    if (!existing.optString("name").equals(name, true)) updated.put(existing)
+                }
+                updated.put(profile)
+                customProfiles = updated
+                prefs.edit().putString("custom_slicer_profiles", updated.toString()).apply()
+                profileNames.clear()
+                for (i in 0 until updated.length()) updated.optJSONObject(i)?.optString("name")?.let { profileNames.add(it) }
+                profileAdapter.notifyDataSetChanged()
+                customProfileSpinner.setSelection(profileNames.indexOf(name).coerceAtLeast(0))
+                message("Profil personnalisé « " + name + " » enregistré.")
+            }
+        })
+        panel.addView(action("Charger le profil sélectionné", false) {
+            val selectedName = customProfileSpinner.selectedItem?.toString()
+            val selected = (0 until customProfiles.length()).mapNotNull { customProfiles.optJSONObject(it) }.firstOrNull { it.optString("name") == selectedName }
+            if (selected == null) message("Sélectionne un profil personnalisé.") else {
+                fun select(spinner: Spinner, value: String) { for (i in 0 until spinner.count) if (spinner.getItemAtPosition(i).toString() == value) { spinner.setSelection(i); return } }
+                select(process, selected.optString("process", process.selectedItem.toString()))
+                select(filament, selected.optString("filament", filament.selectedItem.toString()))
+                infill.progress = selected.optInt("infill", infill.progress)
+                select(layerHeight, selected.optString("layer_height", layerHeight.selectedItem.toString()))
+                select(infillPattern, selected.optString("infill_pattern", infillPattern.selectedItem.toString()))
+                wallLoops.progress = (selected.optInt("wall_loops", wallLoops.progress + 1) - 1).coerceIn(0, 9)
+                topLayers.progress = selected.optInt("top_layers", topLayers.progress).coerceIn(0, 20)
+                bottomLayers.progress = selected.optInt("bottom_layers", bottomLayers.progress).coerceIn(0, 20)
+                supportsEnabled.isChecked = selected.optBoolean("supports", supportsEnabled.isChecked)
+                select(supportType, selected.optString("support_type", supportType.selectedItem.toString()))
+                select(supportStyle, selected.optString("support_style", supportStyle.selectedItem.toString()))
+                supportAngle.progress = selected.optInt("support_angle", supportAngle.progress).coerceIn(0, 90)
+                supportOnBed.isChecked = selected.optBoolean("support_on_bed", supportOnBed.isChecked)
+                supportSpacing.progress = (selected.optInt("support_spacing", supportSpacing.progress + 5) - 5).coerceIn(0, 95)
+                speedPercent.progress = (selected.optInt("speed_percent", speedPercent.progress + 50) - 50).coerceIn(0, 150)
+                message("Profil « " + selectedName + " » chargé. Valide ensuite pour choisir ton modèle.")
+            }
+        })
         panel.addView(action("Comparer les remplissages (10 / 15 / 20 / 30 %)", false) {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 type = "*/*"
