@@ -951,7 +951,7 @@ class ModelPreviewDialog(
             val displayed = transformed.duplicated(duplicateCount)
             preview.setModel(displayed)
             updateDimensionOverlay(displayed)
-            info.text = "Texte \${if (operation == "emboss") "en relief" else "gravé"} appliqué · $text · \${String.format(java.util.Locale.FRANCE, "%.1f", depth)} mm · \${displayed.triangleCount} triangles."
+            info.text = "Texte " + (if (operation == "emboss") "en relief" else "gravé") + " appliqué · " + text + " · " + String.format(java.util.Locale.FRANCE, "%.1f", depth) + " mm · " + displayed.triangleCount + " triangles."
         } catch (e: Exception) {
             info.text = "Texte non appliqué : \${e.message}"
         }
@@ -1031,7 +1031,7 @@ class ModelPreviewDialog(
             val edgeCounts = HashMap<String, Int>()
             val edgeData = HashMap<String, EdgeData>()
             fun edgeKey(a: FloatArray, b: FloatArray): String {
-                fun key(p: FloatArray) = "\${(p[0] * 1000f).toInt()},\${(p[1] * 1000f).toInt()},\${(p[2] * 1000f).toInt()}"
+                fun key(p: FloatArray) = (p[0] * 1000f).toInt().toString() + "," + (p[1] * 1000f).toInt() + "," + (p[2] * 1000f).toInt()
                 val ka = key(a); val kb = key(b)
                 return if (ka < kb) "$ka|$kb" else "$kb|$ka"
             }
