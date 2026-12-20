@@ -40,6 +40,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.roundToLong
 
 /**
  * Aperçu local STL/3MF : aucune donnée du modèle n'est envoyée au Pi avant
