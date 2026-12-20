@@ -886,7 +886,7 @@ class MainActivity : Activity() {
         var seconds: Double? = null
         var grams: Double? = null
         var filamentMm: Double? = null
-        val number = Regex("""[-+]?(?:\\d+(?:[.,]\\d*)?|[.,]\\d+)""")
+        val number = Regex("""[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)""")
         file.bufferedReader().useLines { lines ->
             lines.forEach { raw ->
                 val line = raw.trim()
@@ -896,7 +896,7 @@ class MainActivity : Activity() {
                 }
                 if (upper.contains("ESTIMATED PRINTING TIME")) {
                     val value = line.substringAfter("=", "").trim()
-                    val hms = Regex("""(?i)(?:(\\d+)\\s*h)?\\s*(?:(\\d+)\\s*m)?\\s*(?:(\\d+(?:[.,]\\d+)?)\\s*s)?""").matchEntire(value)
+                    val hms = Regex("""(?i)(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+(?:[.,]\d+)?)\s*s)?""").matchEntire(value)
                     if (hms != null) {
                         val h = hms.groupValues[1].toDoubleOrNull() ?: 0.0
                         val m = hms.groupValues[2].toDoubleOrNull() ?: 0.0
