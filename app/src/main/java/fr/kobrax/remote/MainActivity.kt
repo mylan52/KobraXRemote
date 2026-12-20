@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     // Le tranchage peut durer plusieurs minutes sur le Raspberry Pi.
@@ -47,12 +49,16 @@ class MainActivity : Activity() {
         .writeTimeout(10, TimeUnit.MINUTES)
         .readTimeout(35, TimeUnit.MINUTES)
         .callTimeout(40, TimeUnit.MINUTES)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     private val localAiHttp = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .callTimeout(150, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     private lateinit var prefs: android.content.SharedPreferences
@@ -506,10 +512,8 @@ class MainActivity : Activity() {
 
         val token = tokenInput.text.toString().trim()
 
-        if (!host.startsWith("http://") &&
-            !host.startsWith("https://")
-        ) {
-            message("Adresse invalide : indique http:// ou https://")
+        if (!isAllowedHomeAssistantUrl(host)) {
+            message("Adresse Home Assistant refusée : HTTPS pour un domaine public, HTTP uniquement sur le réseau privé/Tailscale, sans chemin ni identifiants.")
             return
         }
 
@@ -535,6 +539,9 @@ class MainActivity : Activity() {
         contentType: String? = null
     ): Request {
         val token = prefs.getString("token", "") ?: ""
+        if (!isAllowedHomeAssistantUrl(host)) {
+            throw IOException("Adresse Home Assistant invalide ou non autorisée.")
+        }
 
         val builder = Request.Builder()
             .url(host + path)
@@ -1179,6 +1186,43 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun isAllowedHomeAssistantUrl(value: String): Boolean {
+        return try {
+            val uri = java.net.URI(value)
+            if (uri.scheme !in listOf("http", "https") || uri.userInfo != null ||
+                uri.query != null || uri.fragment != null ||
+                (uri.path != null && uri.path.isNotEmpty()) || uri.host.isNullOrBlank()) return false
+            if (uri.scheme == "https") return true
+            isPrivateLocalHost(uri.host)
+        } catch (_: Exception) { false }
+    }
+
+    private fun isAllowedLocalAiUrl(value: String): Boolean {
+        return try {
+            val uri = java.net.URI(value)
+            if (uri.scheme !in listOf("http", "https") || uri.userInfo != null ||
+                uri.query != null || uri.fragment != null ||
+                (uri.path != null && uri.path.isNotEmpty()) || uri.host.isNullOrBlank()) return false
+            isPrivateLocalHost(uri.host)
+        } catch (_: Exception) { false }
+    }
+
+    private fun isPrivateLocalHost(hostValue: String): Boolean {
+        val host = hostValue.lowercase().trimEnd('.')
+        if (host == "localhost" || host == "homeassistant" ||
+            host.endsWith(".local") || host.endsWith(".ts.net")) return true
+        if (!host.matches(Regex("^[0-9]{1,3}(\\.[0-9]{1,3}){3}$"))) return false
+        return try {
+            val address = java.net.InetAddress.getByName(host)
+            if (address !is java.net.Inet4Address) return false
+            val bytes = address.address.map { it.toInt() and 0xff }
+            val a = bytes[0]
+            val b = bytes[1]
+            address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress ||
+                (a == 100 && b in 64..127)
+        } catch (_: Exception) { false }
+    }
+
     // N'envoie jamais le jeton API vers un nom DNS ou une adresse publique.
     // Les seules destinations autorisées sont des IPv4 RFC1918 ou Tailscale (100.64/10).
     private fun isAllowedSlicerUrl(value: String): Boolean {
@@ -1779,9 +1823,7 @@ class MainActivity : Activity() {
                 val base = url.text.toString().trim().trimEnd('/')
                 val parsed = android.net.Uri.parse(base)
                 val modelName = model.text.toString().trim()
-                if (parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank() ||
-                    parsed.userInfo != null || parsed.query != null || parsed.fragment != null || modelName.isBlank()
-                ) {
+                if (!isAllowedLocalAiUrl(base) || modelName.isBlank()) {
                     message("Adresse Ollama ou nom de modèle invalide.")
                 } else {
                     prefs.edit().putString("local_ai_url", base).putString("local_ai_model", modelName).apply()
@@ -1793,6 +1835,10 @@ class MainActivity : Activity() {
     fun requestLocalAiAdvice(metrics: JSONObject, onResult: (String) -> Unit) {
         val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
         val model = (prefs.getString("local_ai_model", "") ?: "").trim()
+        if (!isAllowedLocalAiUrl(base)) {
+            onResult("Adresse Ollama refusée : le serveur doit être sur une IP privée, localhost, un nom .local ou Tailscale.")
+            return
+        }
         if (model.isBlank()) {
             onResult("Configure d'abord l'adresse Ollama et le nom exact d'un modèle déjà installé.")
             return
@@ -2367,6 +2413,11 @@ class MainActivity : Activity() {
     private fun analyzeCameraWithLocalAi() {
         val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
         val model = (prefs.getString("local_ai_model", "") ?: "").trim()
+        if (!isAllowedLocalAiUrl(base)) {
+            message("Adresse Ollama refusée : un serveur strictement local ou Tailscale est requis.")
+            showLocalAiSettings()
+            return
+        }
         if (model.isBlank()) {
             message("Configure d'abord un modèle Ollama compatible vision.")
             showLocalAiSettings()
