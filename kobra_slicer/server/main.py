@@ -327,10 +327,11 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     filament_file = FILAMENT_DIR / FILAMENT_PRESETS[filament_name]
     data_dir = CONFIG / "orca-user"
 
-    # OrcaSlicer 2.5.4 does not expose every print setting as a CLI flag.
-    # Clone the selected process preset and apply validated overrides as JSON settings.
+    # OrcaSlicer resolves process presets only when they belong to its loaded bundle.
+    # Temporarily override the selected bundle preset under the global slice lock, then restore it.
     try:
-        process_settings = json.loads(process_file.read_text())
+        original_process_settings = process_file.read_bytes()
+        process_settings = json.loads(original_process_settings)
     except (OSError, ValueError) as exc:
         raise HTTPException(500, f"Profil de processus illisible : {exc}")
     process_settings.update({
@@ -341,16 +342,13 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     })
     if layer_height is not None:
         process_settings["layer_height"] = str(float(layer_height))
-    # Keep the exact preset filename: OrcaSlicer resolves loaded process presets by filename/name.
-    process_override_file = folder / PROCESS_PRESETS[process_name]
-    process_override_file.write_text(json.dumps(process_settings))
 
     command = [
         "xvfb-run", "-a", str(ORCA), str(models[0]),
         "--slice", str(plate),
         "--outputdir", str(output_dir),
         "--datadir", str(data_dir),
-        "--load-settings", ";".join((str(process_override_file), str(machine_file))),
+        "--load-settings", ";".join((str(process_file), str(machine_file))),
         "--load-filaments", str(filament_file),
         "--load-defaultfila",
         "--allow-newer-file",
@@ -367,7 +365,11 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     ]
     try:
         with SLICE_LOCK:
-            result = subprocess.run(command, capture_output=True, text=True, timeout=1800)
+            try:
+                process_file.write_text(json.dumps(process_settings))
+                result = subprocess.run(command, capture_output=True, text=True, timeout=1800)
+            finally:
+                process_file.write_bytes(original_process_settings)
     except subprocess.TimeoutExpired:
         raise HTTPException(504, "Tranchage interrompu après 30 minutes.")
     except OSError as exc:
@@ -375,6 +377,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
 
     log = (result.stdout + "\n" + result.stderr)[-16000:]
     (folder / "slice.log").write_text(log)
+
     if result.returncode != 0:
         (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "log": log}))
         raise HTTPException(500, "OrcaSlicer a échoué : " + log[-2500:])
