@@ -290,6 +290,8 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     top_layers = int(options.get("top_shell_layers", 5))
     bottom_layers = int(options.get("bottom_shell_layers", 4))
     speed_percent = options.get("speed_percent", 100)
+    nozzle_temperature = options.get("nozzle_temperature")
+    bed_temperature = options.get("bed_temperature")
     supports = options.get("supports", False)
     support_type = options.get("support_type", "normal(auto)")
     support_style = options.get("support_style", "default")
@@ -318,6 +320,10 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         raise HTTPException(400, "Nombre de parois ou de couches supérieur/inférieur invalide.")
     if isinstance(speed_percent, bool) or not isinstance(speed_percent, int) or not 50 <= speed_percent <= 200:
         raise HTTPException(400, "Facteur de vitesse invalide (50 à 200 %).")
+    if nozzle_temperature is not None and (isinstance(nozzle_temperature, bool) or not isinstance(nozzle_temperature, int) or not 180 <= nozzle_temperature <= 280):
+        raise HTTPException(400, "Température de buse invalide (180 à 280 °C).")
+    if bed_temperature is not None and (isinstance(bed_temperature, bool) or not isinstance(bed_temperature, int) or not 0 <= bed_temperature <= 120):
+        raise HTTPException(400, "Température de plateau invalide (0 à 120 °C).")
 
     models = [p for p in folder.iterdir() if p.suffix.lower() in (".stl", ".3mf")]
     if len(models) != 1:
@@ -330,35 +336,11 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     filament_file = FILAMENT_DIR / FILAMENT_PRESETS[filament_name]
     data_dir = CONFIG / "orca-user"
 
-    # OrcaSlicer resolves process presets only when they belong to its loaded bundle.
-    # Temporarily override the selected bundle preset under the global slice lock, then restore it.
-    try:
-        original_process_settings = process_file.read_bytes()
-        process_settings = json.loads(original_process_settings)
-    except (OSError, ValueError) as exc:
-        raise HTTPException(500, f"Profil de processus illisible : {exc}")
-    process_settings.update({
-        "sparse_infill_pattern": infill_pattern,
-        "wall_loops": str(wall_loops),
-        "top_shell_layers": str(top_layers),
-        "bottom_shell_layers": str(bottom_layers),
-    })
-    if layer_height is not None:
-        process_settings["layer_height"] = str(float(layer_height))
-    speed_keys = (
-        "outer_wall_speed", "inner_wall_speed", "sparse_infill_speed",
-        "internal_solid_infill_speed", "top_surface_speed", "travel_speed",
-        "initial_layer_speed", "bridge_speed", "overhang_speed",
-    )
-    for key in speed_keys:
-        if key not in process_settings:
-            continue
-        try:
-            original_speed = float(process_settings[key])
-        except (TypeError, ValueError):
-            continue
-        scaled_speed = round(original_speed * speed_percent / 100.0, 2)
-        process_settings[key] = str(scaled_speed) if isinstance(process_settings[key], str) else scaled_speed
+    # Keep both bundle presets consistent and restore their original bytes after every run.
+    process_settings = {}
+    filament_settings = {}
+    original_process_settings = None
+    original_filament_settings = None
 
     command = [
         "xvfb-run", "-a", str(ORCA), str(models[0]),
@@ -383,15 +365,61 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     try:
         with SLICE_LOCK:
             try:
+                original_process_settings = process_file.read_bytes()
+                original_filament_settings = filament_file.read_bytes()
+                process_settings = json.loads(original_process_settings)
+                filament_settings = json.loads(original_filament_settings)
+                process_settings.update({
+                    "sparse_infill_pattern": infill_pattern,
+                    "wall_loops": str(wall_loops),
+                    "top_shell_layers": str(top_layers),
+                    "bottom_shell_layers": str(bottom_layers),
+                })
+                if layer_height is not None:
+                    process_settings["layer_height"] = str(float(layer_height))
+                speed_keys = (
+                    "outer_wall_speed", "inner_wall_speed", "sparse_infill_speed",
+                    "internal_solid_infill_speed", "top_surface_speed", "travel_speed",
+                    "initial_layer_speed", "bridge_speed", "overhang_speed",
+                )
+                for key in speed_keys:
+                    if key not in process_settings:
+                        continue
+                    try:
+                        original_speed = float(process_settings[key])
+                    except (TypeError, ValueError):
+                        continue
+                    scaled_speed = round(original_speed * speed_percent / 100.0, 2)
+                    process_settings[key] = str(scaled_speed) if isinstance(process_settings[key], str) else scaled_speed
+                if nozzle_temperature is not None:
+                    for key in ("nozzle_temperature", "nozzle_temperature_initial_layer"):
+                        if key in filament_settings:
+                            filament_settings[key] = [str(nozzle_temperature)]
+                if bed_temperature is not None:
+                    bed_keys = (
+                        "hot_plate_temp", "hot_plate_temp_initial_layer",
+                        "textured_plate_temp", "textured_plate_temp_initial_layer",
+                        "cool_plate_temp", "cool_plate_temp_initial_layer",
+                        "eng_plate_temp", "eng_plate_temp_initial_layer",
+                        "supertack_plate_temp", "supertack_plate_temp_initial_layer",
+                    )
+                    for key in bed_keys:
+                        if key in filament_settings:
+                            filament_settings[key] = [str(bed_temperature)]
                 process_file.write_text(json.dumps(process_settings))
+                filament_file.write_text(json.dumps(filament_settings))
                 result = subprocess.run(command, capture_output=True, text=True, timeout=1800)
             finally:
-                process_file.write_bytes(original_process_settings)
+                try:
+                    if original_process_settings is not None:
+                        process_file.write_bytes(original_process_settings)
+                finally:
+                    if original_filament_settings is not None:
+                        filament_file.write_bytes(original_filament_settings)
     except subprocess.TimeoutExpired:
         raise HTTPException(504, "Tranchage interrompu après 30 minutes.")
-    except OSError as exc:
-        raise HTTPException(503, f"Impossible de démarrer OrcaSlicer : {exc}")
-
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, f"Impossible de préparer ou démarrer OrcaSlicer : {exc}")
     log = (result.stdout + "\n" + result.stderr)[-16000:]
     (folder / "slice.log").write_text(log)
 
@@ -416,6 +444,14 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "infill": infill, "layer_height": layer_height, "infill_pattern": infill_pattern,
         "wall_loops": wall_loops, "top_shell_layers": top_layers, "bottom_shell_layers": bottom_layers,
         "speed_percent": speed_percent,
+        "nozzle_temperature": nozzle_temperature,
+        "bed_temperature": bed_temperature,
+        "applied_filament_settings": {
+            key: filament_settings.get(key) for key in (
+                "nozzle_temperature", "nozzle_temperature_initial_layer",
+                "hot_plate_temp", "textured_plate_temp", "cool_plate_temp",
+            ) if key in filament_settings
+        },
         "applied_process_settings": {
             key: process_settings.get(key) for key in (
                 "sparse_infill_pattern", "outer_wall_speed", "inner_wall_speed",
