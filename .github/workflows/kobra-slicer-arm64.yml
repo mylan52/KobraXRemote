@@ -1,0 +1,273 @@
+name: Validate Kobra X Slicer ARM64 runtime and API end-to-end
+
+on:
+  pull_request:
+    paths:
+      - "kobra_slicer/**"
+      - ".github/workflows/kobra-slicer-arm64.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kobra-x-slicer-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build ARM64 add-on image and load it for runtime tests
+        uses: docker/build-push-action@v6
+        with:
+          context: ./kobra_slicer
+          platforms: linux/arm64
+          load: true
+          tags: kobra-x-slicer:test
+          build-args: |
+            BUILD_ARCH=aarch64
+            ORCA_VERSION=2.5.4
+      - name: Create STL and API integration test script
+        shell: bash
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/orca-test-output" "${GITHUB_WORKSPACE}/orca-test-share"
+          cat > "${GITHUB_WORKSPACE}/orca-test.stl" <<'STL'
+          solid tetra
+          facet normal 0 0 1
+            outer loop
+              vertex 0 0 0
+              vertex 20 0 0
+              vertex 0 20 0
+            endloop
+          endfacet
+          facet normal 0 1 0
+            outer loop
+              vertex 0 0 0
+              vertex 0 20 0
+              vertex 0 0 20
+            endloop
+          endfacet
+          facet normal 1 0 0
+            outer loop
+              vertex 0 0 0
+              vertex 0 0 20
+              vertex 20 0 0
+            endloop
+          endfacet
+          facet normal 1 1 1
+            outer loop
+              vertex 20 0 0
+              vertex 0 0 20
+              vertex 0 20 0
+            endloop
+          endfacet
+          endsolid tetra
+          STL
+          python3 - <<'PY'
+          import zipfile
+          model = '''<?xml version="1.0" encoding="UTF-8"?>
+          <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+            <metadata name="Application">KobraXRemote</metadata>
+            <resources><object id="1" type="model"><mesh>
+              <vertices>
+                <vertex x="0" y="0" z="0"/><vertex x="20" y="0" z="0"/>
+                <vertex x="0" y="20" z="0"/><vertex x="0" y="0" z="20"/>
+              </vertices>
+              <triangles>
+                <triangle v1="0" v2="1" v3="2" paint_supports="4"/>
+                <triangle v1="0" v2="2" v3="3" paint_supports="8"/>
+                <triangle v1="0" v2="3" v3="1"/>
+                <triangle v1="1" v2="3" v3="2"/>
+              </triangles>
+            </mesh></object></resources>
+            <build><item objectid="1"/></build>
+          </model>'''
+          content_types = '''<?xml version="1.0" encoding="UTF-8"?>
+          <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+            <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+            <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+          </Types>'''
+          relationships = '''<?xml version="1.0" encoding="UTF-8"?>
+          <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+            <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+          </Relationships>'''
+          with zipfile.ZipFile("orca-test-painted.3mf", "w", zipfile.ZIP_DEFLATED) as z:
+              z.writestr("[Content_Types].xml", content_types)
+              z.writestr("_rels/.rels", relationships)
+              z.writestr("3D/3dmodel.model", model)
+          import math
+          vertices = [
+              (0,0,0),(20,0,0),(20,20,0),(0,20,0),
+              (0,0,20),(20,0,20),(20,20,20),(0,20,20)
+          ]
+          faces = [
+              (0,2,1),(0,3,2),(4,5,6),(4,6,7),
+              (0,1,5),(0,5,4),(3,7,6),(3,6,2),
+              (0,4,7),(0,7,3),(1,2,6),(1,6,5)
+          ]
+          n = 48
+          cutter_vertices = []
+          for z in (8.0, 21.0):
+              for i in range(n):
+                  angle = 2 * math.pi * i / n
+                  cutter_vertices.append((10 + 3 * math.cos(angle), 10 + 3 * math.sin(angle), z))
+          cutter_vertices.extend([(10,10,8.0),(10,10,21.0)])
+          bottom_center, top_center = 2*n, 2*n+1
+          cutter_faces = []
+          for i in range(n):
+              j = (i+1) % n
+              cutter_faces.extend([
+                  (i,j,n+j),(i,n+j,n+i),
+                  (bottom_center,j,i),(top_center,n+i,n+j)
+              ])
+          def mesh_xml(object_id, verts, tris):
+              out = [f'<object id="{object_id}" type="model"><mesh><vertices>']
+              out.extend(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x,y,z in verts)
+              out.append('</vertices><triangles>')
+              out.extend(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a,b,c in tris)
+              out.append('</triangles></mesh></object>')
+              return ''.join(out)
+          hole_model = '''<?xml version="1.0" encoding="UTF-8"?>
+          <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+            <resources>
+              <object id="1" type="model"><components><component objectid="2"/><component objectid="3"/></components></object>
+          ''' + mesh_xml(2, vertices, faces) + mesh_xml(3, cutter_vertices, cutter_faces) + '''
+            </resources><build><item objectid="1"/></build>
+          </model>'''
+          model_settings = '''<?xml version="1.0" encoding="UTF-8"?>
+          <config><object id="1"><part id="2" subtype="normal_part"/><part id="3" subtype="negative_part"/></object></config>'''
+          hole_content_types = '''<?xml version="1.0" encoding="UTF-8"?>
+          <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+            <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+            <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+            <Default Extension="config" ContentType="application/xml"/>
+          </Types>'''
+          with zipfile.ZipFile("orca-test-hole.3mf", "w", zipfile.ZIP_DEFLATED) as z:
+              z.writestr("[Content_Types].xml", hole_content_types)
+              z.writestr("_rels/.rels", relationships)
+              z.writestr("3D/3dmodel.model", hole_model)
+              z.writestr("Metadata/model_settings.config", model_settings)
+          PY
+          cat > "${GITHUB_WORKSPACE}/orca-api-smoke.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          cd /app
+          test -x /usr/local/bin/orca-slicer
+          test -f "/opt/orca-profiles/Anycubic/machine/Anycubic Kobra X 0.4 nozzle.json"
+          test "$(find /opt/orca-profiles/Anycubic/process -maxdepth 1 -name '*@Anycubic Kobra X 0.4 nozzle.json' | wc -l)" -ge 9
+          test "$(find /opt/orca-profiles/Anycubic/filament -maxdepth 1 -name '*@Anycubic Kobra X 0.4 nozzle.json' | wc -l)" -ge 9
+          timeout 90s xvfb-run -a /usr/local/bin/orca-slicer --help > /tmp/orca-help.txt 2>&1
+          grep -q -- '--load-settings' /tmp/orca-help.txt
+          export KOBRA_SLICER_TOKEN='ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+          export MAX_UPLOAD_MB=20
+          python3 -m unittest -v test_printer_lan test_certificate_import
+          python3 - <<'PY'
+          import main
+          from fastapi import HTTPException
+          from unittest import mock
+          try:
+              main.identify_printer()
+              raise AssertionError("unencrypted printer identity endpoint was enabled")
+          except HTTPException as exc:
+              assert exc.status_code == 503
+              assert "jeton LAN tournant" in str(exc.detail)
+          with mock.patch.object(main, "TOKEN", "too-short"):
+              try:
+                  main.authorize("Bearer too-short")
+                  raise AssertionError("short API token was accepted")
+              except HTTPException as exc:
+                  assert exc.status_code == 503
+          with mock.patch.object(main, "TOKEN", "ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+              try:
+                  main.authorize("Bearer incorrect-token")
+                  raise AssertionError("invalid API token was accepted")
+              except HTTPException as exc:
+                  assert exc.status_code == 401
+              with mock.patch.object(main.monitor, "connect_readonly") as connect:
+                  try:
+                      main.printer_status("Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                      raise AssertionError("printer status endpoint was enabled")
+                  except HTTPException as exc:
+                      assert exc.status_code == 503
+                      assert "HTTP non chiffré" in str(exc.detail)
+                  connect.assert_not_called()
+                  try:
+                      main.printer_identify("Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                      raise AssertionError("printer identify endpoint was enabled")
+                  except HTTPException as exc:
+                      assert exc.status_code == 503
+                      assert "jeton LAN tournant" in str(exc.detail)
+          print("Both LAN endpoints fail closed without contacting the printer.")
+          PY
+          uvicorn main:app --host 127.0.0.1 --port 8098 > /tmp/kobra-api.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8098/health > /tmp/health.json; then break; fi
+            sleep 1
+          done
+          python3 -c 'import json; d=json.load(open("/tmp/health.json")); assert d["ok"] is True, d'
+          HTTP_CODE="$(curl -sS -o /tmp/unauthorized.json -w '%{http_code}' http://127.0.0.1:8098/api/profiles)"
+          test "$HTTP_CODE" = "401"
+          curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' http://127.0.0.1:8098/api/profiles > /tmp/profiles.json
+          python3 -c 'import json; d=json.load(open("/tmp/profiles.json")); assert "0.20mm Standard" in d["processes"]; assert "Anycubic PLA" in d["filaments"]; print("Profiles API OK:", len(d["processes"]), "processes,", len(d["filaments"]), "filaments")'
+          UPLOAD="$(curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' -F 'file=@/tmp/orca-test.stl;filename=api-smoke.stl' http://127.0.0.1:8098/api/models)"
+          JOB_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["job_id"])' <<< "$UPLOAD")"
+          printf 'Uploaded model; job=%s\n' "$JOB_ID"
+          SLICE_HTTP="$(curl -sS -o /tmp/slice-result.json -w '%{http_code}' -X POST -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' -H 'Content-Type: application/json' -d '{"process":"0.20mm Standard","filament":"Anycubic PLA","infill":15,"plate":0,"layer_height":0.16,"infill_pattern":"gyroid","wall_loops":3,"top_shell_layers":5,"bottom_shell_layers":4,"speed_percent":125,"nozzle_temperature":210,"bed_temperature":65}' "http://127.0.0.1:8098/api/jobs/$JOB_ID/slice")"
+          cp /tmp/kobra-api.log /tmp/orca-test-output/api-server.log || true
+          cp "/share/kobra_slicer/jobs/$JOB_ID/slice.log" /tmp/orca-test-output/orca-slice.log || true
+          test "$SLICE_HTTP" = "200" || { echo "Slice API returned HTTP $SLICE_HTTP"; cat /tmp/slice-result.json; exit 1; }
+          python3 -c 'import json; d=json.load(open("/tmp/slice-result.json")); assert d["status"] == "sliced", d; assert d["size"] > 0, d; assert d["speed_percent"] == 125, d; a=d["applied_process_settings"]; f=d["applied_filament_settings"]; assert a["sparse_infill_pattern"] == "gyroid", a; assert abs(float(a["outer_wall_speed"]) - 250.0) < 0.01, a; assert d["nozzle_temperature"] == 210 and d["bed_temperature"] == 65, d; assert f["nozzle_temperature"] == ["210"] and f["textured_plate_temp"] == ["65"], f; print("Slice API OK:", d["size"], "bytes; pattern:", a["sparse_infill_pattern"], "speed:", a["outer_wall_speed"], "temps:", d["nozzle_temperature"], d["bed_temperature"])'
+          curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' "http://127.0.0.1:8098/api/jobs/$JOB_ID/gcode" -o /tmp/orca-test-output/api-smoke.gcode
+          test -s /tmp/orca-test-output/api-smoke.gcode
+          grep -Eq '(^G28|; generated by OrcaSlicer|^G1 )' /tmp/orca-test-output/api-smoke.gcode
+          cp /tmp/health.json /tmp/orca-test-output/
+          cp /tmp/profiles.json /tmp/orca-test-output/
+          cp /tmp/slice-result.json /tmp/orca-test-output/
+          PAINT_UPLOAD="$(curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' -F 'file=@/tmp/orca-test-painted.3mf;filename=painted-supports.3mf' http://127.0.0.1:8098/api/models)"
+          PAINT_JOB_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["job_id"])' <<< "$PAINT_UPLOAD")"
+          PAINT_SLICE_HTTP="$(curl -sS -o /tmp/paint-slice-result.json -w '%{http_code}' -X POST -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' -H 'Content-Type: application/json' -d '{"process":"0.20mm Standard","filament":"Anycubic PLA","infill":15,"plate":0,"supports":true,"support_type":"normal(auto)"}' "http://127.0.0.1:8098/api/jobs/$PAINT_JOB_ID/slice")"
+          test "$PAINT_SLICE_HTTP" = "200" || { echo "Painted 3MF slice API returned HTTP $PAINT_SLICE_HTTP"; cat /tmp/paint-slice-result.json; exit 1; }
+          curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' "http://127.0.0.1:8098/api/jobs/$PAINT_JOB_ID/gcode" -o /tmp/orca-test-output/painted-supports.gcode
+          test -s /tmp/orca-test-output/painted-supports.gcode
+          cp /tmp/paint-slice-result.json /tmp/orca-test-output/
+          HOLE_UPLOAD="$(curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' -F 'file=@/tmp/orca-test-hole.3mf;filename=insert-hole-negative-volume.3mf' http://127.0.0.1:8098/api/models)"
+          HOLE_JOB_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["job_id"])' <<< "$HOLE_UPLOAD")"
+          HOLE_SLICE_HTTP="$(curl -sS -o /tmp/hole-slice-result.json -w '%{http_code}' -X POST -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' -H 'Content-Type: application/json' -d '{"process":"0.20mm Standard","filament":"Anycubic PLA","infill":15,"plate":0}' "http://127.0.0.1:8098/api/jobs/$HOLE_JOB_ID/slice")"
+          test "$HOLE_SLICE_HTTP" = "200" || { echo "Negative-volume 3MF slice API returned HTTP $HOLE_SLICE_HTTP"; cat /tmp/hole-slice-result.json; exit 1; }
+          curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' "http://127.0.0.1:8098/api/jobs/$HOLE_JOB_ID/gcode" -o /tmp/orca-test-output/insert-hole-negative-volume.gcode
+          test -s /tmp/orca-test-output/insert-hole-negative-volume.gcode
+          cp /tmp/hole-slice-result.json /tmp/orca-test-output/
+          echo "STL, painted supports and negative-volume insert-hole 3MF integration tests passed."
+          SH
+          chmod +x "${GITHUB_WORKSPACE}/orca-api-smoke.sh"
+      - name: Run API, authentication, upload, real ARM64 slice and G-code download
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "${GITHUB_WORKSPACE}/orca-test.stl:/tmp/orca-test.stl:ro" \
+            -v "${GITHUB_WORKSPACE}/orca-test-painted.3mf:/tmp/orca-test-painted.3mf:ro" \
+            -v "${GITHUB_WORKSPACE}/orca-test-hole.3mf:/tmp/orca-test-hole.3mf:ro" \
+            -v "${GITHUB_WORKSPACE}/orca-test-output:/tmp/orca-test-output" \
+            -v "${GITHUB_WORKSPACE}/orca-test-share:/share" \
+            -v "${GITHUB_WORKSPACE}/orca-api-smoke.sh:/tmp/orca-api-smoke.sh:ro" \
+            --entrypoint /bin/bash kobra-x-slicer:test /tmp/orca-api-smoke.sh
+      - name: Upload verified G-code and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kobra-x-slicer-arm64-api-test-output
+          path: |
+            orca-test-output/
+            orca-test.stl
+            orca-test-painted.3mf
+            orca-test-hole.3mf
+            orca-test-share/
+          if-no-files-found: ignore
