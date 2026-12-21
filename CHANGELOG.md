@@ -4,6 +4,7 @@
 
 ### Fixed
 - Avoid duplicate telemetry samples and duplicate completion/anomaly/connection events when the foreground screen and background monitor poll Home Assistant at the same time.
+- Serialize local event and telemetry history access so simultaneous foreground/background updates cannot overwrite one another.
 - Discard late temperature and widget updates when the background monitoring service has been stopped.
 - Convert malformed numeric slicer options into clear HTTP 400 responses instead of unexpected server errors; reject booleans where integer values are required.
 - Add regression tests for invalid numeric slicer options.
