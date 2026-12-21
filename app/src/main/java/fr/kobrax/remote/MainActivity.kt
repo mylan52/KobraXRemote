@@ -358,6 +358,7 @@ class MainActivity : Activity() {
             createCameraTimelapse()
         })
         root.addView(action("Galerie des captures caméra", false) { showCameraGallery() })
+        root.addView(action("Mode nuit : éclairage caméra + enceinte", false) { toggleNightLighting() })
         root.addView(label("Capture un cliché toutes les 10 secondes pendant 2 minutes, puis génère un GIF local à enregistrer où tu veux.", 11f, Color.LTGRAY))
         root = pages.getValue("Impression")
         root.addView(label("ENVOI D'UN FICHIER", 15f, Color.CYAN, true))
@@ -638,6 +639,28 @@ class MainActivity : Activity() {
                     .setMessage(localSummary + details + "\n\nLes mises à jour de l’application restent distribuées via ton workflow Codemagic. Aucun build ni téléchargement automatique n’est lancé ici.")
                     .setPositiveButton("Fermer", null).show()
             }
+        }
+    }
+    private fun toggleNightLighting() {
+        val lights = org.json.JSONArray()
+            .put("light.salle_a_manger_anycubic_kobra_x_camera_light")
+            .put("light.salle_a_manger_anycubic_kobra_x_chamber_light")
+        thread {
+            try {
+                var bothOn = true
+                for (i in 0 until lights.length()) {
+                    val entity = lights.getString(i)
+                    val response = http.newCall(request("/api/states/$entity")).execute()
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw IOException("Lecture éclairage HTTP " + response.code)
+                    if (JSONObject(raw).optString("state") != "on") bothOn = false
+                }
+                val service = if (bothOn) "turn_off" else "turn_on"
+                runOnUiThread {
+                    callService("light", service, JSONObject().put("entity_id", lights))
+                    message(if (bothOn) "Éclairage caméra et enceinte désactivé." else "Éclairage caméra et enceinte activé.")
+                }
+            } catch (e: Exception) { runOnUiThread { message("Mode nuit indisponible : ${e.message}") } }
         }
     }
     private fun showCameraGallery() {
