@@ -6,7 +6,7 @@
 - Printer health dashboard: reads the configured Home Assistant state, progress, nozzle, bed, remaining-time and filename entities, then reports unavailable sensors without sending printer commands.
 - Local preventive-maintenance tracker for nozzle inspection/replacement, axis cleaning and lubrication, belt tension, bed cleaning and fastener checks. Maintenance intervals are configurable and based on a user-maintained cumulative print-hour counter; completed tasks are recorded in local history.
 - Home Assistant quick scenarios for print preparation, night monitoring and end-of-print lighting, plus optional on/off control of a user-configured `switch.*` entity. No smart-plug entity is assumed or discovered automatically.
-- Existing camera timelapse, filament inventory, local model library, slicer comparisons and cost estimates, local AI visual monitoring, notifications, Android status widget and read-only multi-printer overview remain available.
+- Existing camera timelapse, local model library, slicer comparisons and cost estimates, local AI visual monitoring, notifications, Android status widget and read-only multi-printer overview remain available. Filament spools now also store initial weight, remaining weight, diameter and an optional exact OrcaSlicer filament-profile mapping.
 
 ### Safety
 - Maintenance records are advisory and local; they do not trigger mechanical operations.
