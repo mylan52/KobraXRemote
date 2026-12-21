@@ -638,6 +638,13 @@ class MainActivity : Activity() {
     }
 
     private fun showComponentStatus() {
+        if (isOfflineMode()) {
+            val appVersion = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "inconnue" } catch (_: Exception) { "inconnue" }
+            android.app.AlertDialog.Builder(this).setTitle("Centre de mises à jour et composants")
+                .setMessage("Application Android : $appVersion\nMode hors ligne activé.\nHome Assistant et le slicer : état non vérifié.\nLes mises à jour automatiques ne sont pas téléchargées par l’application.")
+                .setPositiveButton("Fermer", null).show()
+            return
+        }
         val appVersion = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "inconnue" } catch (_: Exception) { "inconnue" }
         val base = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
         val token = prefs.getString("slicer_token", "") ?: ""
@@ -1018,7 +1025,27 @@ class MainActivity : Activity() {
                 }
             }.setNegativeButton("Fermer", null).show()
     }
+    private fun exportDiagnosticsReport(report: String) {
+        pendingDiagnosticsReport = report
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, "KX_REMOTE_diagnostic_" +
+                java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".txt")
+        }
+        try {
+            startActivityForResult(intent, 51)
+        } catch (e: Exception) {
+            pendingDiagnosticsReport = null
+            message("Impossible d'ouvrir l'enregistrement du rapport : ${e.message}")
+        }
+    }
+
     private fun runNetworkDiagnostics() {
+        if (isOfflineMode()) {
+            message("Mode hors ligne activé : diagnostic réseau non exécuté.")
+            return
+        }
         message("Diagnostic des connexions en cours…")
         thread {
             val report = StringBuilder()
@@ -1062,11 +1089,14 @@ class MainActivity : Activity() {
             }
             report.append("\nSécurité : aucun endpoint de commande LAN Anycubic appelé. Les jetons ne figurent pas dans ce rapport.")
             runOnUiThread {
-                android.app.AlertDialog.Builder(this).setTitle("Diagnostic KX REMOTE").setMessage(report.toString())
-                    .setPositiveButton("Fermer", null)
+                val safeReport = report.toString()
+                pendingDiagnosticsReport = safeReport
+                android.app.AlertDialog.Builder(this).setTitle("Diagnostic KX REMOTE").setMessage(safeReport)
+                    .setNegativeButton("Fermer", null)
+                    .setPositiveButton("Exporter") { _, _ -> exportDiagnosticsReport(safeReport) }
                     .setNeutralButton("Copier") { _, _ ->
                         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic KX REMOTE", report.toString()))
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic KX REMOTE", safeReport))
                         message("Rapport copié sans les jetons d’authentification.")
                     }.show()
                 PrinterHistory.recordEvent(prefs, "diagnostic", "Diagnostic réseau exécuté.")
@@ -1157,6 +1187,10 @@ class MainActivity : Activity() {
     }
 
     private fun toggleMonitoring() {
+        if (isOfflineMode()) {
+            message("Désactive d'abord le mode hors ligne pour activer la surveillance.")
+            return
+        }
         if (monitorActive) {
             monitorActive = false
             prefs.edit().putBoolean("monitor_enabled", false).apply()
@@ -1746,6 +1780,23 @@ class MainActivity : Activity() {
 
         if (requestCode == 45 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { importIntoLibrary(it) }
+            return
+        }
+
+        if (requestCode == 51) {
+            val destination = data?.data
+            val report = pendingDiagnosticsReport
+            pendingDiagnosticsReport = null
+            if (resultCode == Activity.RESULT_OK && destination != null && report != null) {
+                try {
+                    contentResolver.openOutputStream(destination)?.use { output ->
+                        output.write(report.toByteArray(Charsets.UTF_8))
+                    } ?: throw IOException("Destination de rapport inaccessible.")
+                    message("Rapport de diagnostic exporté sans jetons ni mots de passe.")
+                } catch (e: Exception) {
+                    message("Export du diagnostic impossible : ${e.message}")
+                }
+            }
             return
         }
 
