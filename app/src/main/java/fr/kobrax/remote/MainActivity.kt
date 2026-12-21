@@ -283,6 +283,7 @@ class MainActivity : Activity() {
             }
         })
         root.addView(action("Personnaliser les notifications", false) { showAlertPreferences() })
+        root.addView(action("Plage silencieuse des notifications", false) { showQuietHoursPreferences() })
         root.addView(action(
             if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
             false
@@ -1115,6 +1116,36 @@ class MainActivity : Activity() {
                 edit.apply()
                 message("Préférences de notification enregistrées.")
             }.show()
+    }
+
+    private fun showQuietHoursPreferences() {
+        fun save(enabled: Boolean, start: Int = 22 * 60, end: Int = 7 * 60) {
+            prefs.edit().putBoolean("quiet_hours_enabled", enabled)
+                .putInt("quiet_hours_start", start).putInt("quiet_hours_end", end).apply()
+            message(if (enabled) "Plage silencieuse activée." else "Plage silencieuse désactivée.")
+        }
+        fun pickTime(title: String, initial: Int, onPicked: (Int) -> Unit) {
+            android.app.TimePickerDialog(this, { _, hour, minute ->
+                onPicked(hour * 60 + minute)
+            }, initial / 60, initial % 60, true).apply { setTitle(title) }.show()
+        }
+        val enabled = prefs.getBoolean("quiet_hours_enabled", false)
+        val start = prefs.getInt("quiet_hours_start", 22 * 60).coerceIn(0, 1439)
+        val end = prefs.getInt("quiet_hours_end", 7 * 60).coerceIn(0, 1439)
+        val current = if (enabled) "Actuellement : ${start / 60 .toString().padStart(2, '0')}:${(start % 60).toString().padStart(2, '0')} – ${(end / 60).toString().padStart(2, '0')}:${(end % 60).toString().padStart(2, '0')}" else "Actuellement désactivée"
+        android.app.AlertDialog.Builder(this).setTitle("Plage silencieuse")
+            .setMessage("$current\nLes anomalies imprimante restent notifiées.")
+            .setItems(arrayOf("Désactiver", "Activer 22:00 – 07:00", "Personnaliser les horaires")) { _, which ->
+                when (which) {
+                    0 -> save(false, start, end)
+                    1 -> save(true)
+                    2 -> pickTime("Début de la plage silencieuse", start) { chosenStart ->
+                        pickTime("Fin de la plage silencieuse", end) { chosenEnd ->
+                            save(true, chosenStart, chosenEnd)
+                        }
+                    }
+                }
+            }.setNegativeButton("Fermer", null).show()
     }
 
     private fun toggleMonitoring() {
