@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.7 — 2026-12-21
+
+### Fixed
+- Remove a stale notification-channel call from the activity; notification channels are created by the background monitoring service.
+- Bound Home Assistant foreground refresh requests to one at a time and apply a 45-second per-request timeout.
+- Scope printer statistics, temperature averages and telemetry sample counts to the currently selected printer.
+- Validate slicer job IDs as generated lowercase hexadecimal identifiers.
+- Return controlled API errors for missing or corrupt job metadata.
+- Prevent a tampered job metadata filename from escaping the job output directory during G-code download; reject symbolic links.
+- Clamp slicer upload limits to 1–2000 MB and validate add-on option ranges.
+- Harden the private-repository updater with bounded polling intervals, validated branch names and full Git commit SHA verification.
+- Add regression tests for upload limits, job metadata/path validation and updater configuration.
+
+### Slicer add-on 0.5.7
+- Harden job lookup and G-code download path handling.
+- Bound upload and auto-update configuration values.
+- Validate the updater's branch and Git commit response before downloading an archive.
+
 ## 1.2.6 — 2026-12-21
 
 ### Fixed
