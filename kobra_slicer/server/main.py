@@ -555,6 +555,8 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
 
 def read_job_metadata(folder: Path):
     metadata_file = folder / "job.json"
+    if metadata_file.is_symlink() or not metadata_file.is_file():
+        raise HTTPException(409, "Les métadonnées de cette tâche sont absentes ou invalides.")
     try:
         meta = json.loads(metadata_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError):
@@ -583,7 +585,7 @@ def download_gcode(job_id: str, authorization: Optional[str] = Header(None)):
     output_dir = folder / "output"
     path = output_dir / filename
     try:
-        if path.is_symlink() or not path.is_file() or path.resolve().parent != output_dir.resolve():
+        if output_dir.is_symlink() or not output_dir.is_dir() or path.is_symlink() or not path.is_file() or path.resolve().parent != output_dir.resolve():
             raise HTTPException(404, "G-code introuvable.")
     except OSError:
         raise HTTPException(404, "G-code introuvable.")
