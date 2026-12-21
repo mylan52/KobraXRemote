@@ -72,6 +72,7 @@ class MainActivity : Activity() {
     private lateinit var printerLanText: TextView
     private var pendingGcodeFile: File? = null
     private var pendingTimelapseFile: File? = null
+    private var pendingProfileBackupPassword: CharArray? = null
     @Volatile private var timelapseRunning = false
     private var darkTheme = true
     private var monitorActive = false
@@ -462,6 +463,95 @@ class MainActivity : Activity() {
         showPage("Accueil")
     }
 
+    private fun showProfileBackupMenu() {
+        android.app.AlertDialog.Builder(this).setTitle("Sauvegarde des profils")
+            .setItems(arrayOf("Exporter une sauvegarde chiffrée", "Importer une sauvegarde chiffrée")) { _, choice ->
+                if (choice == 0) requestProfileBackupPassword(true) else {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "application/octet-stream"; addCategory(Intent.CATEGORY_OPENABLE) }
+                    startActivityForResult(intent, 50)
+                }
+            }.setNegativeButton("Fermer", null).show()
+    }
+
+    private fun requestProfileBackupPassword(export: Boolean, uri: android.net.Uri? = null) {
+        val input = EditText(this).apply { hint = "Mot de passe (10 caractères minimum)"; inputType = textPasswordType() }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle(if (export) "Chiffrer la sauvegarde" else "Déchiffrer la sauvegarde")
+            .setMessage("Le mot de passe protège les jetons Home Assistant et slicer. Il ne peut pas être récupéré.")
+            .setView(input).setNegativeButton("Annuler", null).setPositiveButton("Continuer", null).create()
+        dialog.setOnShowListener { dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val password = input.text.toString().toCharArray()
+            if (password.size < 10) { message("Mot de passe trop court : 10 caractères minimum."); return@setOnClickListener }
+            dialog.dismiss()
+            if (export) {
+                pendingProfileBackupPassword?.fill(0.toChar())
+                pendingProfileBackupPassword = password
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_TITLE, "KX_REMOTE_profiles_backup.kxrb")
+                }
+                startActivityForResult(intent, 49)
+            } else if (uri != null) {
+                importProfileBackup(uri, password)
+            } else password.fill(0.toChar())
+        } }
+        dialog.show()
+    }
+
+    private fun showImportBackupPassword(uri: android.net.Uri) { requestProfileBackupPassword(false, uri) }
+
+    private fun importProfileBackup(uri: android.net.Uri, password: CharArray) {
+        message("Vérification et déchiffrement de la sauvegarde…")
+        thread {
+            try {
+                val encrypted = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 600 * 1024) throw IOException("Sauvegarde supérieure à 600 Ko.")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: throw IOException("Fichier inaccessible.")
+                val plain = ProfileBackup.decrypt(encrypted, password)
+                val backup = JSONObject(String(plain, Charsets.UTF_8))
+                if (backup.optString("format") != "kxremote-profile-backup-v1") throw IOException("Version de sauvegarde non reconnue.")
+                val profiles = backup.optJSONArray("printer_profiles") ?: throw IOException("Profils absents de la sauvegarde.")
+                if (profiles.length() > 12) throw IOException("La sauvegarde contient plus de 12 profils.")
+                for (i in 0 until profiles.length()) {
+                    val profile = profiles.optJSONObject(i) ?: throw IOException("Profil invalide.")
+                    val name = profile.optString("name").trim()
+                    val ha = profile.optString("ha_host").trim().trimEnd('/')
+                    val haToken = profile.optString("ha_token")
+                    val slicer = profile.optString("slicer_url").trim().trimEnd('/')
+                    val slicerToken = profile.optString("slicer_token")
+                    if (name.isBlank() || !isAllowedHomeAssistantUrl(ha) || haToken.isBlank()) throw IOException("Profil ${i + 1} invalide : configuration Home Assistant.")
+                    if ((slicer.isNotBlank() && !isAllowedSlicerUrl(slicer)) || (slicerToken.isNotBlank() && slicerToken.length < 32) || (slicer.isNotBlank() != slicerToken.isNotBlank())) throw IOException("Profil ${i + 1} invalide : configuration slicer.")
+                }
+                val inventory = backup.optJSONArray("filament_inventory") ?: org.json.JSONArray()
+                runOnUiThread {
+                    android.app.AlertDialog.Builder(this).setTitle("Restaurer la sauvegarde ?")
+                        .setMessage(profiles.length().toString() + " profil(s) imprimante et " + inventory.length() + " bobine(s) seront importés. Les profils et stocks actuels seront remplacés.")
+                        .setNegativeButton("Annuler", null).setPositiveButton("Restaurer") { _, _ ->
+                            prefs.edit().putString("printer_profiles", profiles.toString())
+                                .putString("filament_inventory", inventory.toString())
+                                .putString("active_printer_profile", backup.optString("active_printer_profile"))
+                                .putString("host", backup.optString("host"))
+                                .putString("token", backup.optString("token"))
+                                .putString("slicer_url", backup.optString("slicer_url"))
+                                .putString("slicer_token", backup.optString("slicer_token")).apply()
+                            host = backup.optString("host", host)
+                            buildUi(); refresh()
+                            message("Sauvegarde restaurée. Vérifie la connexion Home Assistant.")
+                        }.show()
+                }
+            } catch (e: Exception) { runOnUiThread { message("Import impossible : ${e.message}") } }
+            finally { password.fill(0.toChar()) }
+        }
+    }
     private fun showConfigurationAssistant() {
         val haOk = isAllowedHomeAssistantUrl(host) && (prefs.getString("token", "") ?: "").isNotBlank()
         val slicerUrl = (prefs.getString("slicer_url", "") ?: "").trim()
@@ -1297,6 +1387,40 @@ class MainActivity : Activity() {
             return
         }
 
+        if (requestCode == 49) {
+            val destination = data?.data
+            val password = pendingProfileBackupPassword
+            pendingProfileBackupPassword = null
+            if (resultCode == Activity.RESULT_OK && destination != null && password != null) {
+                thread {
+                    try {
+                        val backup = JSONObject()
+                            .put("format", "kxremote-profile-backup-v1")
+                            .put("created_at", System.currentTimeMillis())
+                            .put("printer_profiles", org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]"))
+                            .put("active_printer_profile", prefs.getString("active_printer_profile", ""))
+                            .put("host", prefs.getString("host", ""))
+                            .put("token", prefs.getString("token", ""))
+                            .put("slicer_url", prefs.getString("slicer_url", ""))
+                            .put("slicer_token", prefs.getString("slicer_token", ""))
+                            .put("filament_inventory", org.json.JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]"))
+                        val encrypted = ProfileBackup.encrypt(backup.toString().toByteArray(Charsets.UTF_8), password)
+                        contentResolver.openOutputStream(destination)?.use { it.write(encrypted) }
+                            ?: throw IOException("Destination de sauvegarde inaccessible.")
+                        runOnUiThread { message("Sauvegarde chiffrée enregistrée. Conserve le mot de passe séparément.") }
+                    } catch (e: Exception) {
+                        runOnUiThread { message("Export impossible : ${e.message}") }
+                    } finally { password.fill('\\u0000') }
+                }
+            } else password?.fill('\\u0000')
+            return
+        }
+
+        if (requestCode == 50) {
+            if (resultCode == Activity.RESULT_OK) data?.data?.let { uri -> showImportBackupPassword(uri) }
+            return
+        }
+
         if (requestCode == 48) {
             val destination = data?.data
             val source = pendingTimelapseFile
@@ -1436,6 +1560,32 @@ class MainActivity : Activity() {
             "Chaque profil mémorise son adresse Home Assistant, son jeton HA, l'adresse du slicer et son jeton API dans le stockage chiffré du téléphone.",
             11f, Color.DKGRAY
         ))
+
+        panel.addView(action("Sauvegarder / restaurer les profils (chiffré)", false) { showProfileBackupMenu() })
+        panel.addView(action("Dupliquer le profil sélectionné", false) {
+            val selectedName = spinner.selectedItem?.toString().orEmpty()
+            val selected = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
+                .firstOrNull { it.optString("name").equals(selectedName, true) }
+            if (selected == null) {
+                message("Sélectionne un profil à dupliquer.")
+            } else {
+                val nameInput = EditText(this).apply { hint = "Nom du nouveau profil"; setSingleLine(true) }
+                android.app.AlertDialog.Builder(this).setTitle("Dupliquer $selectedName").setView(nameInput)
+                    .setNegativeButton("Annuler", null).setPositiveButton("Dupliquer") { _, _ ->
+                        val newName = nameInput.text.toString().trim().take(40)
+                        if (newName.isBlank()) {
+                            message("Indique un nom pour le profil dupliqué.")
+                        } else {
+                            val duplicate = JSONObject(selected.toString()).put("name", newName)
+                            if (persistProfile(duplicate)) {
+                                message("Profil « $newName » créé.")
+                                dialog.dismiss()
+                                showPrinterProfiles()
+                            }
+                        }
+                    }.show()
+            }
+        })
 
         fun currentConfiguration(name: String): JSONObject? {
             val currentHost = hostInput.text.toString().trim().trimEnd('/')
