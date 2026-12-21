@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.9 — 2026-12-21
+
+### Added
+- Printer health dashboard: reads the configured Home Assistant state, progress, nozzle, bed, remaining-time and filename entities, then reports unavailable sensors without sending printer commands.
+- Local preventive-maintenance tracker for nozzle inspection/replacement, axis cleaning and lubrication, belt tension, bed cleaning and fastener checks. Maintenance intervals are configurable and based on a user-maintained cumulative print-hour counter; completed tasks are recorded in local history.
+- Home Assistant quick scenarios for print preparation, night monitoring and end-of-print lighting, plus optional on/off control of a user-configured `switch.*` entity. No smart-plug entity is assumed or discovered automatically.
+- Existing camera timelapse, filament inventory, local model library, slicer comparisons and cost estimates, local AI visual monitoring, notifications, Android status widget and read-only multi-printer overview remain available.
+
+### Safety
+- Maintenance records are advisory and local; they do not trigger mechanical operations.
+- Home Assistant scenarios only call the explicitly listed light entities or the exact optional switch entity configured by the user.
+- The Anycubic insecure direct-LAN command path remains disabled.
+
 ## 1.2.8 — 2026-12-21
 
 ### Added
