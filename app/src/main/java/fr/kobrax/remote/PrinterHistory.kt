@@ -83,6 +83,7 @@ object PrinterHistory {
         val activePrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
         var completed = 0; var anomalies = 0; var filamentAlerts = 0
         var firstLayerAlerts = 0; var stalledAlerts = 0; var connectionEvents = 0
+        var cameraChanges = 0; var visualAnomalies = 0
         var activePrinterEvents = 0
         for (i in 0 until events.length()) {
             val item = events.optJSONObject(i) ?: continue
@@ -95,6 +96,8 @@ object PrinterHistory {
                 "first_layer" -> firstLayerAlerts++
                 "stalled" -> stalledAlerts++
                 "connection" -> connectionEvents++
+                "camera_change" -> cameraChanges++
+                "visual_anomaly" -> visualAnomalies++
             }
         }
         var nozzleTotal = 0.0; var nozzleCount = 0; var bedTotal = 0.0; var bedCount = 0
@@ -115,7 +118,7 @@ object PrinterHistory {
             perPrinter[printer] = (perPrinter[printer] ?: 0) + 1
         }
         val printerSummary = if (perPrinter.isEmpty()) "Aucune donnée par imprimante" else perPrinter.entries.joinToString("\n") { it.key + " : " + it.value + " événement(s)" }
-        return "Statistiques pour : " + activePrinter + "\nÉvénements conservés pour cette imprimante : " + activePrinterEvents + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nRappels première couche : " + firstLayerAlerts + "\nAlertes de progression bloquée : " + stalledAlerts + "\nÉvénements de connexion : " + connectionEvents + "\nÉchantillons de télémétrie : " + activePrinterSamples + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nÉvénements par imprimante :\n" + printerSummary + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
+        return "Statistiques pour : " + activePrinter + "\nÉvénements conservés pour cette imprimante : " + activePrinterEvents + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nRappels première couche : " + firstLayerAlerts + "\nAlertes de progression bloquée : " + stalledAlerts + "\nÉvénements de connexion : " + connectionEvents + "\nChangements visuels caméra : " + cameraChanges + "\nAnomalies visuelles IA : " + visualAnomalies + "\nÉchantillons de télémétrie : " + activePrinterSamples + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nÉvénements par imprimante :\n" + printerSummary + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
     }
 
     @Synchronized
