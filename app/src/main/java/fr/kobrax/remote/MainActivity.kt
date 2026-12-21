@@ -1244,6 +1244,9 @@ class MainActivity : Activity() {
 
     private fun sendStatusNotification(title: String, text: String) {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val normalizedTitle = title.lowercase()
+        val isAnomaly = normalizedTitle.contains("anomalie") || normalizedTitle.contains("erreur")
+        if (isWithinQuietHours() && !isAnomaly) return
         val printerLabel = prefs.getString("active_printer_profile", "Kobra X")?.takeIf { it.isNotBlank() } ?: "Kobra X"
         val notification = Notification.Builder(this, "kobra_status")
             .setSmallIcon(android.R.drawable.stat_notify_sync)
@@ -1252,7 +1255,8 @@ class MainActivity : Activity() {
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .build()
-        getSystemService(NotificationManager::class.java).notify(7001, notification)
+        val notificationId = 7001 + (normalizedTitle.hashCode() and 0x3fffffff)
+        getSystemService(NotificationManager::class.java).notify(notificationId, notification)
     }
 
     private fun handlePrinterState(state: String) {
