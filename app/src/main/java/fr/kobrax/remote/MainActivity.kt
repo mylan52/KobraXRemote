@@ -1231,7 +1231,8 @@ class MainActivity : Activity() {
         val current = state.trim().lowercase()
         val detected = current in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
         val wasDetected = previous in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
-        if (detected && !wasDetected && prefs.getBoolean("alert_filament", true) && !isWithinQuietHours()) {
+        // The foreground service is the single alert source while monitoring is enabled.
+        if (detected && !wasDetected && !monitorActive && prefs.getBoolean("alert_filament", true) && !isWithinQuietHours()) {
             sendStatusNotification("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
             PrinterHistory.recordEvent(prefs, "filament", "Fin de filament détectée par Home Assistant.")
         }
@@ -1274,12 +1275,11 @@ class MainActivity : Activity() {
             (previous.contains("printing") || previous.contains("impression") || previous.contains("busy"))
         val isFinished = current.contains("idle") || current.contains("finished") || current.contains("complete") || current.contains("terminé") || current.contains("ready")
         if (wasPrinting && isFinished) {
-            if (prefs.getBoolean("alert_completed", true)) sendStatusNotification("Impression terminée", "La Kobra X est revenue à l’état : $state.")
+            // PrinterMonitorService owns notifications while monitoring is active.
             PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $state.")
         }
         val isAnomaly = current.contains("error") || current.contains("failed") || current.contains("fault") || current.contains("anomal")
         if (isAnomaly && previous != current) {
-            if (prefs.getBoolean("alert_anomaly", true)) sendStatusNotification("Anomalie imprimante", "État signalé par Home Assistant : $state.")
             PrinterHistory.recordEvent(prefs, "anomaly", "État signalé par Home Assistant : $state.")
         }
         prefs.edit().putString("monitor_last_state", state.take(120))
@@ -1401,9 +1401,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     val wasConnected = prefs.getBoolean("monitor_last_connected", false)
-                    if (monitorActive && wasConnected) {
-                        sendStatusNotification("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.", "alert_connection")
-                    }
+                    // Background monitoring owns connection notifications to avoid duplicate alerts.
                     if (wasConnected) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
                     prefs.edit().putBoolean("monitor_last_connected", false).apply()
                     KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
