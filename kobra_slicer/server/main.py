@@ -28,7 +28,16 @@ PROCESS_DIR = PROFILE_ROOT / "process"
 FILAMENT_DIR = PROFILE_ROOT / "filament"
 TOKEN = os.environ.get("KOBRA_SLICER_TOKEN", "")
 PRINTER_HOST = os.environ.get("KOBRA_PRINTER_HOST", "").strip()
-MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "200"))
+def configured_upload_limit():
+    """Accept only a sane upload limit; a bad add-on option must not crash the API."""
+    try:
+        value = int(os.environ.get("MAX_UPLOAD_MB", "200"))
+    except (TypeError, ValueError, OverflowError):
+        value = 200
+    return min(max(value, 1), 2000)
+
+
+MAX_UPLOAD_MB = configured_upload_limit()
 MAX_CERT_REQUEST_BYTES = 1024 * 1024
 SLICE_LOCK = threading.Lock()
 JOB_RETENTION_SECONDS = 14 * 24 * 60 * 60
@@ -75,7 +84,7 @@ def authorize(value: Optional[str]):
 
 
 def job_folder(job_id: str) -> Path:
-    if not job_id.isalnum() or len(job_id) != 16:
+    if not re.fullmatch(r"[a-f0-9]{16}", job_id):
         raise HTTPException(400, "Identifiant de tâche invalide.")
     path = JOBS / job_id
     if not path.is_dir() or path.is_symlink():
@@ -523,20 +532,38 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     return meta
 
 
+def read_job_metadata(folder: Path):
+    metadata_file = folder / "job.json"
+    try:
+        meta = json.loads(metadata_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        raise HTTPException(409, "Les métadonnées de cette tâche sont absentes ou illisibles.")
+    if not isinstance(meta, dict):
+        raise HTTPException(409, "Les métadonnées de cette tâche sont invalides.")
+    return meta
+
+
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str, authorization: Optional[str] = Header(None)):
     authorize(authorization)
-    return json.loads((job_folder(job_id) / "job.json").read_text())
+    return read_job_metadata(job_folder(job_id))
 
 
 @app.get("/api/jobs/{job_id}/gcode")
 def download_gcode(job_id: str, authorization: Optional[str] = Header(None)):
     authorize(authorization)
     folder = job_folder(job_id)
-    meta = json.loads((folder / "job.json").read_text())
+    meta = read_job_metadata(folder)
     if meta.get("status") != "sliced":
         raise HTTPException(409, "Cette tâche n'est pas tranchée.")
-    path = folder / "output" / meta["gcode"]
-    if not path.is_file():
+    filename = meta.get("gcode")
+    if not isinstance(filename, str) or Path(filename).name != filename or not filename.lower().endswith(".gcode"):
+        raise HTTPException(409, "Le nom du G-code enregistré est invalide.")
+    output_dir = folder / "output"
+    path = output_dir / filename
+    try:
+        if path.is_symlink() or not path.is_file() or path.resolve().parent != output_dir.resolve():
+            raise HTTPException(404, "G-code introuvable.")
+    except OSError:
         raise HTTPException(404, "G-code introuvable.")
-    return FileResponse(path, filename=path.name, media_type="application/octet-stream")
+    return FileResponse(path, filename=filename, media_type="application/octet-stream")
