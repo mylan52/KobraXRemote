@@ -243,8 +243,20 @@ class PrinterMonitorService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
     }
 
+    private fun isWithinQuietHours(): Boolean {
+        if (!prefs.getBoolean("quiet_hours_enabled", false)) return false
+        val start = prefs.getInt("quiet_hours_start", 22 * 60).coerceIn(0, 1439)
+        val end = prefs.getInt("quiet_hours_end", 7 * 60).coerceIn(0, 1439)
+        if (start == end) return true
+        val now = java.util.Calendar.getInstance()
+        val minute = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
+        return if (start < end) minute >= start && minute < end else minute >= start || minute < end
+    }
+
     private fun showAlert(title: String, text: String, preferenceKey: String? = null) {
         if (preferenceKey != null && !prefs.getBoolean(preferenceKey, true)) return
+        // Les anomalies imprimante restent prioritaires, même pendant la plage silencieuse.
+        if (isWithinQuietHours() && preferenceKey != "alert_anomaly") return
         val manager = getSystemService(NotificationManager::class.java)
         val printerLabel = prefs.getString("active_printer_profile", "Kobra X")?.takeIf { it.isNotBlank() } ?: "Kobra X"
         val notification = Notification.Builder(this, ALERT_CHANNEL)
