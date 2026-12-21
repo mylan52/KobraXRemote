@@ -673,7 +673,14 @@ class MainActivity : Activity() {
                         "\nMachine : " + json.optString("machine_profile", "inconnue") +
                         "\nProfils qualité : " + status.optInt("process_count") +
                         "\nProfils filament : " + status.optInt("filament_count") +
-                        "\nVersion add-on : non publiée par le point de santé"
+                        "\nVersion add-on : " + json.optString("addon_version", "inconnue") +
+                        "\nAuto-update : " + when (json.optString("update_status", "unknown")) {
+                            "rebuilt" -> "à jour / reconstruction confirmée"
+                            "rebuild_pending" -> "mise à jour installée, reconstruction en attente"
+                            else -> "état non confirmé"
+                        } +
+                        (if (json.optLong("updated_at", 0L) > 0L) "\nDernière mise à jour : " +
+                            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(json.optLong("updated_at") * 1000L)) else "")
                 }
             } catch (e: Exception) { "\nSlicer : indisponible (" + (e.message ?: "erreur réseau") + ")" }
             runOnUiThread {
