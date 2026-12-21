@@ -1,4 +1,4 @@
-# Kobra X Slicer — add-on local Home Assistant OS (Raspberry Pi 5)
+# Kobra X Remote - Slicer — add-on local Home Assistant OS (Raspberry Pi 5)
 
 Le service embarque OrcaSlicer 2.5.4 et les profils officiels Anycubic, dont **Anycubic Kobra X 0.4 nozzle**. Il expose une API privée sur le port TCP 8098.
 
@@ -10,7 +10,7 @@ Installer le dossier comme add-on local :
 
 1. Copier le dossier complet `kobra_slicer` dans le dossier `/addons/` de Home Assistant, de façon à obtenir `/addons/kobra_slicer/config.yaml`, `Dockerfile`, `build.yaml`, `run.sh` et `server/main.py`.
 2. Dans Home Assistant, ouvrir **Paramètres → Add-ons → Boutique des add-ons**, puis utiliser le menu en haut à droite et **Recharger**.
-3. Ouvrir la section des add-ons locaux, sélectionner **Kobra X Slicer**, puis installer.
+3. Ouvrir la section des add-ons locaux, sélectionner **Kobra X Remote - Slicer**, puis installer.
 4. Dans la configuration, définir un jeton API aléatoire d'au moins 32 caractères et conserver exactement le même jeton dans l'application Android.
 5. Démarrer l'add-on. La première construction de l'image peut prendre un certain temps sur le Raspberry Pi 5.
 6. Depuis le téléphone connecté à Tailscale, l'URL de l'API est `http://100.119.86.121:8098` si l'adresse Tailscale du Home Assistant n'a pas changé.
