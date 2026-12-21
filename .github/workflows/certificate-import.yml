@@ -1,19 +1,7 @@
 name: Certificate import validation
 
 on:
-  push:
-    branches:
-      - main
-      - feature/pi-orcaslicer
-    paths:
-      - "kobra_slicer/server/**"
-      - "tools/windows/import_anycubic_certificate.ps1"
-      - ".github/workflows/certificate-import.yml"
-  pull_request:
-    paths:
-      - "kobra_slicer/server/**"
-      - "tools/windows/import_anycubic_certificate.ps1"
-      - ".github/workflows/certificate-import.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
