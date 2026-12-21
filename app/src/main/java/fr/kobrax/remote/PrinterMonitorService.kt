@@ -224,6 +224,8 @@ class PrinterMonitorService : Service() {
                 val bed = try {
                     state("sensor.anycubic_kobra_x_bed_temperature", host, token).toFloatOrNull()
                 } catch (_: Exception) { null }
+                // Do not write telemetry or refresh the widget after the service has been stopped.
+                if (!polling) return@thread
                 PrinterHistory.recordSample(prefs, progress, nozzle, bed)
                 KobraStatusWidget.updateWidgets(this, "État : $current · $progress %", progress)
                 updateForeground("État : $current · $progress %")
