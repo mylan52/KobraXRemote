@@ -1,4 +1,5 @@
 import base64
+from contextlib import contextmanager
 import json
 import os
 import hmac
@@ -40,6 +41,8 @@ def configured_upload_limit():
 MAX_UPLOAD_MB = configured_upload_limit()
 MAX_CERT_REQUEST_BYTES = 1024 * 1024
 SLICE_LOCK = threading.Lock()
+ACTIVE_JOBS_LOCK = threading.Lock()
+ACTIVE_JOBS = set()
 JOB_RETENTION_SECONDS = 14 * 24 * 60 * 60
 
 MACHINE = "Anycubic Kobra X 0.4 nozzle"
@@ -95,6 +98,21 @@ def job_folder(job_id: str) -> Path:
     except OSError:
         pass
     return path
+
+
+@contextmanager
+def slice_guard(job_id: str):
+    """Serialize OrcaSlicer and reject a duplicate request for the same job."""
+    with ACTIVE_JOBS_LOCK:
+        if job_id in ACTIVE_JOBS:
+            raise HTTPException(409, "Cette tâche est déjà en cours de tranchage.")
+        ACTIVE_JOBS.add(job_id)
+    try:
+        with SLICE_LOCK:
+            yield
+    finally:
+        with ACTIVE_JOBS_LOCK:
+            ACTIVE_JOBS.discard(job_id)
 
 
 def prepare_slice_output(folder: Path) -> Path:
@@ -408,11 +426,6 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     (folder / "job.json").write_text(json.dumps({
         "id": job_id, "status": "slicing", "process": process_name, "filament": filament_name
     }))
-    try:
-        output_dir = prepare_slice_output(folder)
-    except OSError as exc:
-        (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "error": str(exc)[:500]}))
-        raise HTTPException(503, f"Impossible de nettoyer l'ancien résultat de tranchage : {exc}")
     machine_file = MACHINE_DIR / (MACHINE + ".json")
     process_file = PROCESS_DIR / PROCESS_PRESETS[process_name]
     filament_file = FILAMENT_DIR / FILAMENT_PRESETS[filament_name]
@@ -445,8 +458,9 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         "--export-statistics",
     ]
     try:
-        with SLICE_LOCK:
+        with slice_guard(job_id):
             try:
+                output_dir = prepare_slice_output(folder)
                 original_process_settings = process_file.read_bytes()
                 original_filament_settings = filament_file.read_bytes()
                 process_settings = json.loads(original_process_settings)
