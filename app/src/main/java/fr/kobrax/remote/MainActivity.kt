@@ -1410,7 +1410,7 @@ class MainActivity : Activity() {
                         runOnUiThread { message("Sauvegarde chiffrée enregistrée. Conserve le mot de passe séparément.") }
                     } catch (e: Exception) {
                         runOnUiThread { message("Export impossible : ${e.message}") }
-                    } finally { password.fill('\\u0000') }
+                    } finally { password.fill(0.toChar()) }
                 }
             } else password?.fill('\\u0000')
             return
