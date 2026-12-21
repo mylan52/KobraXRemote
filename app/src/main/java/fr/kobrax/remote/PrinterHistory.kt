@@ -20,9 +20,11 @@ object PrinterHistory {
             val safeType = type.take(32)
             val safeDetail = detail.replace(Regex("\\s+"), " ").trim().take(220)
             val now = System.currentTimeMillis()
+            val printer = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
             val last = current.optJSONObject(0)
-            if (last != null && last.optString("type") == safeType && last.optString("detail") == safeDetail && now - last.optLong("at") < 60_000L) return
-            val updated = JSONArray().put(JSONObject().put("type", safeType).put("detail", safeDetail).put("printer", prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X").put("at", now))
+            if (last != null && last.optString("type") == safeType && last.optString("detail") == safeDetail &&
+                last.optString("printer", "Kobra X") == printer && now - last.optLong("at") < 60_000L) return
+            val updated = JSONArray().put(JSONObject().put("type", safeType).put("detail", safeDetail).put("printer", printer).put("at", now))
             for (i in 0 until minOf(current.length(), MAX_EVENTS - 1)) current.optJSONObject(i)?.let { updated.put(it) }
             prefs.edit().putString(EVENTS_KEY, updated.toString()).apply()
         } catch (_: Exception) { /* Best-effort only; never block printing. */ }
@@ -32,9 +34,10 @@ object PrinterHistory {
         try {
             val current = JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]")
             val now = System.currentTimeMillis()
+            val printer = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
             val last = current.optJSONObject(0)
-            if (last != null && now - last.optLong("at") < 45_000L) return
-            val sample = JSONObject().put("at", now).put("printer", prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X")
+            if (last != null && last.optString("printer", "Kobra X") == printer && now - last.optLong("at") < 45_000L) return
+            val sample = JSONObject().put("at", now).put("printer", printer)
             if (progress != null) sample.put("progress", progress.coerceIn(0, 100))
             if (nozzle != null && nozzle.isFinite() && nozzle in 0f..350f) sample.put("nozzle", nozzle.toDouble())
             if (bed != null && bed.isFinite() && bed in 0f..150f) sample.put("bed", bed.toDouble())
