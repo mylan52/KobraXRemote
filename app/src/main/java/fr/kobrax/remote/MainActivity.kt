@@ -1250,6 +1250,120 @@ class MainActivity : Activity() {
         if (isOfflineMode()) throw IOException("Mode hors ligne activé : les connexions réseau sont suspendues.")
     }
 
+    private fun sensitivePinConfigured(): Boolean =
+        !prefs.getString("sensitive_pin_salt", "").isNullOrBlank() &&
+            !prefs.getString("sensitive_pin_hash", "").isNullOrBlank()
+
+    private fun deriveSensitivePin(pin: CharArray, salt: ByteArray): ByteArray {
+        val spec = javax.crypto.spec.PBEKeySpec(pin, salt, 120_000, 256)
+        return try {
+            javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun verifySensitivePin(pin: CharArray): Boolean {
+        return try {
+            val salt = android.util.Base64.decode(prefs.getString("sensitive_pin_salt", ""), android.util.Base64.NO_WRAP)
+            val expected = android.util.Base64.decode(prefs.getString("sensitive_pin_hash", ""), android.util.Base64.NO_WRAP)
+            val actual = deriveSensitivePin(pin, salt)
+            java.security.MessageDigest.isEqual(expected, actual)
+        } catch (_: Exception) {
+            false
+        } finally {
+            pin.fill('\\u0000')
+        }
+    }
+
+    private fun requestSensitiveCommandAccess(onUnlocked: () -> Unit) {
+        if (!sensitivePinConfigured() || System.currentTimeMillis() < sensitiveUnlockUntil) {
+            onUnlocked()
+            return
+        }
+        val pin = EditText(this).apply {
+            hint = "Code PIN"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Commande protégée")
+            .setMessage("Saisis ton code pour autoriser les commandes sensibles pendant 60 secondes.")
+            .setView(pin).setNegativeButton("Annuler", null).setPositiveButton("Déverrouiller", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = pin.text.toString().toCharArray()
+                if (verifySensitivePin(value)) {
+                    sensitiveUnlockUntil = System.currentTimeMillis() + 60_000L
+                    dialog.dismiss()
+                    onUnlocked()
+                } else {
+                    pin.text?.clear()
+                    message("Code incorrect. Aucune commande envoyée.")
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showSensitiveCommandLockSettings() {
+        if (!sensitivePinConfigured()) {
+            showSensitivePinSetup()
+            return
+        }
+        requestSensitiveCommandAccess {
+            android.app.AlertDialog.Builder(this).setTitle("Verrouillage des commandes")
+                .setMessage("Le verrouillage est activé. Tu peux le conserver ou le désactiver.")
+                .setNegativeButton("Conserver", null)
+                .setNeutralButton("Changer le code") { _, _ -> showSensitivePinSetup() }
+                .setPositiveButton("Désactiver") { _, _ ->
+                    prefs.edit().remove("sensitive_pin_salt").remove("sensitive_pin_hash").apply()
+                    sensitiveUnlockUntil = 0L
+                    message("Verrouillage des commandes désactivé.")
+                }.show()
+        }
+    }
+
+    private fun showSensitivePinSetup() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 4) }
+        val first = EditText(this).apply {
+            hint = "Nouveau code (6 à 12 chiffres)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val second = EditText(this).apply {
+            hint = "Confirmer le code"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        panel.addView(first)
+        panel.addView(second)
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Activer le verrouillage")
+            .setMessage("Le code est stocké sous forme dérivée dans le stockage chiffré Android. Il sera demandé avant chaque commande sensible.")
+            .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Enregistrer", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val pin = first.text.toString()
+                val confirm = second.text.toString()
+                if (!pin.matches(Regex("^[0-9]{6,12}$")) || pin != confirm) {
+                    message("Le code doit contenir 6 à 12 chiffres identiques dans les deux champs.")
+                    return@setOnClickListener
+                }
+                val chars = pin.toCharArray()
+                val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+                val hash = deriveSensitivePin(chars, salt)
+                prefs.edit()
+                    .putString("sensitive_pin_salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
+                    .putString("sensitive_pin_hash", android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP))
+                    .apply()
+                sensitiveUnlockUntil = 0L
+                dialog.dismiss()
+                message("Verrouillage activé. Le code sera demandé pour les commandes sensibles.")
+            }
+        }
+        dialog.show()
+    }
+
     private fun toggleOfflineMode() {
         val enable = !isOfflineMode()
         prefs.edit().putBoolean("offline_mode", enable)
