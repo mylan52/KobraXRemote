@@ -100,19 +100,26 @@ def job_folder(job_id: str) -> Path:
     return path
 
 
+def release_slice_job(job_id: str):
+    with ACTIVE_JOBS_LOCK:
+        ACTIVE_JOBS.discard(job_id)
+
+
 @contextmanager
 def slice_guard(job_id: str):
-    """Serialize OrcaSlicer and reject a duplicate request for the same job."""
+    """Serialize OrcaSlicer and reserve a job through result finalization."""
     with ACTIVE_JOBS_LOCK:
         if job_id in ACTIVE_JOBS:
             raise HTTPException(409, "Cette tâche est déjà en cours de tranchage.")
         ACTIVE_JOBS.add(job_id)
+    completed = False
     try:
         with SLICE_LOCK:
             yield
+        completed = True
     finally:
-        with ACTIVE_JOBS_LOCK:
-            ACTIVE_JOBS.discard(job_id)
+        if not completed:
+            release_slice_job(job_id)
 
 
 def prepare_slice_output(folder: Path) -> Path:
@@ -518,53 +525,57 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     except (OSError, ValueError) as exc:
         (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "error": str(exc)[:500]}))
         raise HTTPException(503, f"Impossible de préparer ou démarrer OrcaSlicer : {exc}")
-    log = (result.stdout + "\n" + result.stderr)[-16000:]
-    (folder / "slice.log").write_text(log)
+    try:
+        log = (result.stdout + "\n" + result.stderr)[-16000:]
+        (folder / "slice.log").write_text(log)
 
-    if result.returncode != 0:
-        (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "log": log}))
-        raise HTTPException(500, "OrcaSlicer a échoué : " + log[-2500:])
+        if result.returncode != 0:
+            (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "log": log}))
+            raise HTTPException(500, "OrcaSlicer a échoué : " + log[-2500:])
 
-    gcode = next(iter(output_dir.glob("*.gcode")), None)
-    if gcode is None:
-        (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "error": "no_gcode"}))
-        raise HTTPException(500, "OrcaSlicer n'a généré aucun G-code. Consultez le journal.")
-    stats = {}
-    stats_file = next(iter(output_dir.glob("*statistics*.json")), None)
-    if stats_file:
-        try:
-            stats = json.loads(stats_file.read_text())
-        except (ValueError, OSError):
-            pass
-    meta = {
-        "id": job_id, "status": "sliced", "filename": gcode.name,
-        "gcode": gcode.name, "size": gcode.stat().st_size,
-        "process": process_name, "filament": filament_name,
-        "infill": infill, "layer_height": layer_height, "infill_pattern": infill_pattern,
-        "wall_loops": wall_loops, "top_shell_layers": top_layers, "bottom_shell_layers": bottom_layers,
-        "speed_percent": speed_percent,
-        "nozzle_temperature": nozzle_temperature,
-        "bed_temperature": bed_temperature,
-        "applied_filament_settings": {
-            key: filament_settings.get(key) for key in (
-                "nozzle_temperature", "nozzle_temperature_initial_layer",
-                "hot_plate_temp", "textured_plate_temp", "cool_plate_temp",
-            ) if key in filament_settings
-        },
-        "applied_process_settings": {
-            key: process_settings.get(key) for key in (
-                "sparse_infill_pattern", "outer_wall_speed", "inner_wall_speed",
-                "sparse_infill_speed", "internal_solid_infill_speed",
-                "top_surface_speed", "travel_speed", "initial_layer_speed", "bridge_speed",
-            ) if key in process_settings
-        },
-        "supports": supports, "support_type": support_type,
-        "support_style": support_style, "support_threshold_angle": support_angle,
-        "support_on_build_plate_only": support_on_bed,
-        "support_base_pattern_spacing": support_spacing, "statistics": stats,
-    }
-    (folder / "job.json").write_text(json.dumps(meta))
-    return meta
+        gcode = next(iter(output_dir.glob("*.gcode")), None)
+        if gcode is None:
+            (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "error": "no_gcode"}))
+            raise HTTPException(500, "OrcaSlicer n'a généré aucun G-code. Consultez le journal.")
+        stats = {}
+        stats_file = next(iter(output_dir.glob("*statistics*.json")), None)
+        if stats_file:
+            try:
+                stats = json.loads(stats_file.read_text())
+            except (ValueError, OSError):
+                pass
+        meta = {
+            "id": job_id, "status": "sliced", "filename": gcode.name,
+            "gcode": gcode.name, "size": gcode.stat().st_size,
+            "process": process_name, "filament": filament_name,
+            "infill": infill, "layer_height": layer_height, "infill_pattern": infill_pattern,
+            "wall_loops": wall_loops, "top_shell_layers": top_layers, "bottom_shell_layers": bottom_layers,
+            "speed_percent": speed_percent,
+            "nozzle_temperature": nozzle_temperature,
+            "bed_temperature": bed_temperature,
+            "applied_filament_settings": {
+                key: filament_settings.get(key) for key in (
+                    "nozzle_temperature", "nozzle_temperature_initial_layer",
+                    "hot_plate_temp", "textured_plate_temp", "cool_plate_temp",
+                ) if key in filament_settings
+            },
+            "applied_process_settings": {
+                key: process_settings.get(key) for key in (
+                    "sparse_infill_pattern", "outer_wall_speed", "inner_wall_speed",
+                    "sparse_infill_speed", "internal_solid_infill_speed",
+                    "top_surface_speed", "travel_speed", "initial_layer_speed", "bridge_speed",
+                ) if key in process_settings
+            },
+            "supports": supports, "support_type": support_type,
+            "support_style": support_style, "support_threshold_angle": support_angle,
+            "support_on_build_plate_only": support_on_bed,
+            "support_base_pattern_spacing": support_spacing, "statistics": stats,
+        }
+        (folder / "job.json").write_text(json.dumps(meta))
+        return meta
+
+    finally:
+        release_slice_job(job_id)
 
 
 def read_job_metadata(folder: Path):
