@@ -31,6 +31,7 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Réglages slicer courants : profils de qualité et filament, températures, hauteur de couche, remplissage/motif, parois, couches supérieures/inférieures, supports automatiques normaux/arborescents, angle, style, espacement et facteur de vitesse. Profils personnalisés, comparaison de remplissages et estimation de durée/filament/coût.
 - Authentification de l'API du slicer par jeton Bearer d'au moins 32 caractères aléatoires.
 - Historique local des événements d'impression, statistiques observées, échantillons de température et estimation de l'heure de fin.
+- Graphiques hors ligne de l'historique des températures de buse et de plateau.
 - Alertes de première couche et de progression possiblement bloquée ; les alertes restent informatives et ne déclenchent aucune action automatique.
 - Vue globale multi-imprimantes en lecture seule, détection des machines indisponibles et affectation proposée d'un G-code à une imprimante libre après confirmation.
 - File d'attente locale de G-code avec ajout depuis la bibliothèque et envoi manuel confirmé.
