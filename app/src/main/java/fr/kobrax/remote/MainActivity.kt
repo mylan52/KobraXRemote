@@ -1212,13 +1212,23 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun isWithinQuietHours(): Boolean {
+        if (!prefs.getBoolean("quiet_hours_enabled", false)) return false
+        val start = prefs.getInt("quiet_hours_start", 22 * 60).coerceIn(0, 1439)
+        val end = prefs.getInt("quiet_hours_end", 7 * 60).coerceIn(0, 1439)
+        if (start == end) return true
+        val now = java.util.Calendar.getInstance()
+        val minute = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
+        return if (start < end) minute >= start && minute < end else minute >= start || minute < end
+    }
+
     private fun handleFilamentState(state: String) {
         if (!monitorActive || state == "—" || state == "Indisponible") return
         val previous = prefs.getString("monitor_filament_state", null)?.lowercase().orEmpty()
         val current = state.trim().lowercase()
         val detected = current in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
         val wasDetected = previous in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
-        if (detected && !wasDetected && prefs.getBoolean("alert_filament", true)) {
+        if (detected && !wasDetected && prefs.getBoolean("alert_filament", true) && !isWithinQuietHours()) {
             sendStatusNotification("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
             PrinterHistory.recordEvent(prefs, "filament", "Fin de filament détectée par Home Assistant.")
         }
