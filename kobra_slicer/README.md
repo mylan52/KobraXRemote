@@ -19,7 +19,7 @@ Installer le dossier comme add-on local :
 
 Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HTTP et doit rester accessible uniquement depuis le réseau privé/Tailscale de confiance. Le point de santé `GET /health` est sans authentification ; toutes les routes `/api/*` exigent `Authorization: Bearer <api_token>` et le serveur refuse tout jeton de moins de 32 caractères.
 
-Les fichiers persistants sont conservés dans `/share/kobra_slicer`.
+Les fichiers persistants sont conservés dans `/share/kobra_slicer`. Les tâches de tranchage inactives sont automatiquement supprimées après 14 jours sans accès ; consulter, trancher ou télécharger une tâche renouvelle ce délai. Cela évite l'accumulation indéfinie de modèles et de G-code sur le stockage du Raspberry Pi.
 
 L'application Android peut enregistrer jusqu'à 12 profils de connexion chiffrés. Pour plusieurs imprimantes, chaque profil doit pointer vers un service slicer distinct et son propre jeton API. Le champ `printer_host` est réservé à une future télémétrie sécurisée ; il reste facultatif et n'est pas utilisé tant que les endpoints LAN Anycubic sont désactivés. Le module actuel ne gère qu'une instance d'add-on par imprimante.
 
