@@ -385,6 +385,22 @@ class ModelPreviewDialog(
                 info.text = "Alignement approximatif : normale du plus grand triangle placée vers le haut. Vérifie le résultat visuellement."
             }
         })
+        panel.addView(Button(activity).apply {
+            text = "Réorienter automatiquement le modèle"
+            isAllCaps = false
+            setOnClickListener {
+                rotationX = 0f; rotationY = 0f; rotationZ = 0f
+                selectedFaceNormal = null
+                alignLargestFace = true
+                preview.setFaceSelectionMode(false) {}
+                layFlat.isChecked = true
+                panel.findViewWithTag<TextView>("rotation_X")?.text = "Rotation X : 0°"
+                panel.findViewWithTag<TextView>("rotation_Y")?.text = "Rotation Y : 0°"
+                panel.findViewWithTag<TextView>("rotation_Z")?.text = "Rotation Z : 0°"
+                updateTransformedPreview()
+                info.text = "Orientation automatique appliquée. Contrôle visuellement la surface de contact avant tranchage."
+            }
+        })
         panel.addView(TextView(activity).apply {
             text = "Cette fonction aligne le triangle de plus grande aire ; elle ne détecte pas les faces planes connectées."
             textSize = 11f; setTextColor(Color.LTGRAY)
@@ -778,6 +794,22 @@ class ModelPreviewDialog(
         duplicateInput = positionInput("1")
         duplicateRow.addView(duplicateInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         panel.addView(duplicateRow)
+        panel.addView(Button(activity).apply {
+            text = "Disposer automatiquement sur le plateau"
+            isAllCaps = false
+            setOnClickListener {
+                val count = duplicateInput.text.toString().toIntOrNull()
+                if (count == null || count !in 1..5) {
+                    info.text = "Indique un nombre d'exemplaires entre 1 et 5."
+                } else {
+                    duplicateCount = count
+                    offsetX = 0f; offsetY = 0f; offsetZ = 0f
+                    positionXInput.setText("0"); positionYInput.setText("0"); positionZInput.setText("0")
+                    updateTransformedPreview()
+                    info.text = "Disposition automatique : $count exemplaire(s), espacés et centrés en grille. Vérifie les limites du plateau."
+                }
+            }
+        })
         panel.addView(Button(activity).apply {
             text = "Appliquer les duplications"
             isAllCaps = false
@@ -1525,9 +1557,15 @@ class ModelPreviewDialog(
         preview.setPaintedSupportTriangles(supportPaintStates)
         updateDimensionOverlay(displayed)
         val b = displayed.bounds
-        info.text = String.format(java.util.Locale.FRANCE,
+        val sizeX = b[3] - b[0]
+        val sizeY = b[4] - b[1]
+        val sizeZ = b[5] - b[2]
+        val outside = sizeX > 260f || sizeY > 260f || sizeZ > 260f
+        val dimensions = String.format(java.util.Locale.FRANCE,
             "%d exemplaire(s) · encombrement %.1f × %.1f × %.1f mm · X %.0f° / Y %.0f° / Z %.0f°",
-            duplicateCount, b[3] - b[0], b[4] - b[1], b[5] - b[2], rotationX, rotationY, rotationZ)
+            duplicateCount, sizeX, sizeY, sizeZ, rotationX, rotationY, rotationZ)
+        info.text = if (outside) "$dimensions\\n⚠ Hors volume Kobra X (260 × 260 × 260 mm) : réduis ou réoriente le modèle."
+            else "$dimensions\\nDans le volume nominal Kobra X (260 × 260 × 260 mm). Vérifie aussi les supports et les marges."
     }
 
     private fun exportSplitParts(): List<File> {
@@ -1767,6 +1805,11 @@ class ModelPreviewDialog(
                     loading.visibility = View.GONE
                     originalModel = model
                     modelReady = true
+                    // À l'import : recherche d'une orientation de départ, puis
+                    // centrage XY et pose à Z=0 via la case "Poser sur le plateau".
+                    alignLargestFace = true
+                    selectedFaceNormal = null
+                    rotationX = 0f; rotationY = 0f; rotationZ = 0f
                     updateDimensionFields()
                     updateTransformedPreview()
                     val b = (lastPreparedMesh ?: model).bounds
@@ -2148,21 +2191,52 @@ private data class PreviewMesh(
         return fromTriangles(output.toFloatArray())
     }
 
+    /**
+     * Dispose les exemplaires en grille compacte, centrée sur le plateau.
+     * Cherche d'abord une grille qui tient dans le plateau Kobra X (260 × 260 mm).
+     */
     fun duplicated(count: Int): PreviewMesh {
         if (count <= 1) return this
         if (count !in 1..5 || triangleCount.toLong() * count > 500_000L) {
             throw IOException("Trop de triangles pour dupliquer ce modèle en toute sécurité.")
         }
         val width = (bounds[3] - bounds[0]).coerceAtLeast(0.1f)
-        val gap = max(3f, width * 0.05f)
+        val depth = (bounds[4] - bounds[1]).coerceAtLeast(0.1f)
+        val gap = max(3f, max(width, depth) * 0.05f)
+        var bestColumns = 1
+        var bestRows = count
+        var bestScore = Float.MAX_VALUE
+        for (columns in 1..count) {
+            val rows = (count + columns - 1) / columns
+            val totalX = columns * width + (columns - 1) * gap
+            val totalY = rows * depth + (rows - 1) * gap
+            val overflowX = max(0f, totalX - 260f)
+            val overflowY = max(0f, totalY - 260f)
+            val score = if (overflowX == 0f && overflowY == 0f) {
+                totalX * totalY
+            } else {
+                1_000_000f + overflowX * overflowX + overflowY * overflowY + totalX * totalY * 0.001f
+            }
+            if (score < bestScore) {
+                bestScore = score
+                bestColumns = columns
+                bestRows = rows
+            }
+        }
         val stepX = width + gap
+        val stepY = depth + gap
+        val totalX = bestColumns * width + (bestColumns - 1) * gap
+        val totalY = bestRows * depth + (bestRows - 1) * gap
         val combined = FloatArray(triangles.size * count)
         for (copy in 0 until count) {
-            val shift = copy * stepX
+            val row = copy / bestColumns
+            val column = copy % bestColumns
+            val shiftX = -totalX * 0.5f + width * 0.5f + column * stepX
+            val shiftY = totalY * 0.5f - depth * 0.5f - row * stepY
             val destination = copy * triangles.size
             for (i in triangles.indices step 3) {
-                combined[destination + i] = triangles[i] + shift
-                combined[destination + i + 1] = triangles[i + 1]
+                combined[destination + i] = triangles[i] + shiftX
+                combined[destination + i + 1] = triangles[i + 1] + shiftY
                 combined[destination + i + 2] = triangles[i + 2]
             }
         }
