@@ -1053,8 +1053,9 @@ class MainActivity : Activity() {
                         val chart = TemperatureHistoryView(this, PrinterHistory.temperatureSamples(prefs))
                         val height = (440 * resources.displayMetrics.density).toInt()
                         chart.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, height)
+                        chart.setPadding(12, 8, 12, 8)
                         android.app.AlertDialog.Builder(this).setTitle("Historique des températures")
-                            .setView(chart, 12, 8, 12, 8).setPositiveButton("Fermer", null).show()
+                            .setView(chart).setPositiveButton("Fermer", null).show()
                             .window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, height)
                     }
                     2 -> android.app.AlertDialog.Builder(this).setTitle("Journal des événements")
@@ -1932,7 +1933,7 @@ class MainActivity : Activity() {
                         runOnUiThread { message("Export impossible : ${e.message}") }
                     } finally { password.fill(0.toChar()) }
                 }
-            } else password?.fill('\\u0000')
+            } else password?.fill('\u0000')
             return
         }
 
@@ -2091,31 +2092,6 @@ class MainActivity : Activity() {
         ))
 
         panel.addView(action("Sauvegarder / restaurer les profils (chiffré)", false) { showProfileBackupMenu() })
-        panel.addView(action("Dupliquer le profil sélectionné", false) {
-            val selectedName = spinner.selectedItem?.toString().orEmpty()
-            val selected = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
-                .firstOrNull { it.optString("name").equals(selectedName, true) }
-            if (selected == null) {
-                message("Sélectionne un profil à dupliquer.")
-            } else {
-                val nameInput = EditText(this).apply { hint = "Nom du nouveau profil"; setSingleLine(true) }
-                android.app.AlertDialog.Builder(this).setTitle("Dupliquer $selectedName").setView(nameInput)
-                    .setNegativeButton("Annuler", null).setPositiveButton("Dupliquer") { _, _ ->
-                        val newName = nameInput.text.toString().trim().take(40)
-                        if (newName.isBlank()) {
-                            message("Indique un nom pour le profil dupliqué.")
-                        } else {
-                            val duplicate = JSONObject(selected.toString()).put("name", newName)
-                            if (persistProfile(duplicate)) {
-                                message("Profil « $newName » créé.")
-                                dialog.dismiss()
-                                showPrinterProfiles()
-                            }
-                        }
-                    }.show()
-            }
-        })
-
         fun currentConfiguration(name: String): JSONObject? {
             val currentHost = hostInput.text.toString().trim().trimEnd('/')
             val currentHaToken = tokenInput.text.toString().trim()
@@ -2177,6 +2153,31 @@ class MainActivity : Activity() {
             prefs.edit().putString("printer_profiles", updated.toString()).apply()
             return true
         }
+
+        panel.addView(action("Dupliquer le profil sélectionné", false) {
+            val selectedName = spinner.selectedItem?.toString().orEmpty()
+            val selected = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
+                .firstOrNull { it.optString("name").equals(selectedName, true) }
+            if (selected == null) {
+                message("Sélectionne un profil à dupliquer.")
+            } else {
+                val nameInput = EditText(this).apply { hint = "Nom du nouveau profil"; setSingleLine(true) }
+                android.app.AlertDialog.Builder(this).setTitle("Dupliquer $selectedName").setView(nameInput)
+                    .setNegativeButton("Annuler", null).setPositiveButton("Dupliquer") { _, _ ->
+                        val newName = nameInput.text.toString().trim().take(40)
+                        if (newName.isBlank()) {
+                            message("Indique un nom pour le profil dupliqué.")
+                        } else {
+                            val duplicate = JSONObject(selected.toString()).put("name", newName)
+                            if (persistProfile(duplicate)) {
+                                message("Profil « $newName » créé.")
+                                dialog.dismiss()
+                                showPrinterProfiles()
+                            }
+                        }
+                    }.show()
+            }
+        })
 
         panel.addView(action("Enregistrer la configuration actuelle", true) {
             val nameInput = EditText(this).apply {
