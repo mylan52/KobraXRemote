@@ -1992,7 +1992,7 @@ class MainActivity : Activity() {
                 tempFile = temp
                 val input = contentResolver.openInputStream(uri) ?: throw IOException("Impossible de lire le fichier sélectionné.")
                 input.use { source -> temp.outputStream().use { output -> source.copyTo(output) } }
-                sendGcodeFile(temp, deleteWhenFinished = true)
+                runOnUiThread { sendGcodeFile(temp, deleteWhenFinished = true) }
             } catch (e: Exception) {
                 tempFile?.delete()
                 runOnUiThread { message("Échec de la préparation : ${e.message}") }
