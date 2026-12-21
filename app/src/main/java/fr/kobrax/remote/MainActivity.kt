@@ -1373,15 +1373,24 @@ class MainActivity : Activity() {
     }
 
     private fun verifySensitivePin(pin: CharArray): Boolean {
+        var saltToClear: ByteArray? = null
+        var expectedToClear: ByteArray? = null
+        var actualToClear: ByteArray? = null
         return try {
             val salt = android.util.Base64.decode(prefs.getString("sensitive_pin_salt", ""), android.util.Base64.NO_WRAP)
+            saltToClear = salt
             val expected = android.util.Base64.decode(prefs.getString("sensitive_pin_hash", ""), android.util.Base64.NO_WRAP)
+            expectedToClear = expected
             val actual = deriveSensitivePin(pin, salt)
+            actualToClear = actual
             java.security.MessageDigest.isEqual(expected, actual)
         } catch (_: Exception) {
             false
         } finally {
             pin.fill('\u0000')
+            saltToClear?.fill(0)
+            expectedToClear?.fill(0)
+            actualToClear?.fill(0)
         }
     }
 
@@ -1460,11 +1469,15 @@ class MainActivity : Activity() {
                 val chars = pin.toCharArray()
                 val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
                 val hash = try { deriveSensitivePin(chars, salt) } finally { chars.fill('\u0000') }
+                val encodedSalt = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP)
+                val encodedHash = android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP)
+                salt.fill(0)
+                hash.fill(0)
                 first.text?.clear()
                 second.text?.clear()
                 prefs.edit()
-                    .putString("sensitive_pin_salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
-                    .putString("sensitive_pin_hash", android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP))
+                    .putString("sensitive_pin_salt", encodedSalt)
+                    .putString("sensitive_pin_hash", encodedHash)
                     .apply()
                 sensitiveUnlockUntil = 0L
                 dialog.dismiss()
