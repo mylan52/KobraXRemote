@@ -656,43 +656,43 @@ class MainActivity : Activity() {
             val report = StringBuilder()
             val haBase = host.trim().trimEnd('/')
             val haToken = prefs.getString("token", "") ?: ""
-            report.append("HOME ASSISTANT\\n")
+            report.append("HOME ASSISTANT\n")
             if (!isAllowedHomeAssistantUrl(haBase)) {
-                report.append("Adresse : refusée ou invalide\\n")
+                report.append("Adresse : refusée ou invalide\n")
             } else if (haToken.isBlank()) {
-                report.append("Jeton : absent\\n")
+                report.append("Jeton : absent\n")
             } else {
                 try {
                     val response = http.newCall(request("/api/")).execute()
                     val raw = response.body?.string().orEmpty()
                     report.append("API : HTTP ").append(response.code)
-                        .append(if (response.isSuccessful) " · accessible et authentifiée" else " · erreur").append("\\n")
-                    if (!response.isSuccessful) report.append(raw.take(240)).append("\\n")
+                        .append(if (response.isSuccessful) " · accessible et authentifiée" else " · erreur").append("\n")
+                    if (!response.isSuccessful) report.append(raw.take(240)).append("\n")
                 } catch (e: Exception) {
-                    report.append("API : échec · ").append(e.message ?: "erreur réseau").append("\\n")
+                    report.append("API : échec · ").append(e.message ?: "erreur réseau").append("\n")
                 }
             }
             val slicerBase = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
             val slicerToken = prefs.getString("slicer_token", "") ?: ""
-            report.append("\\nSLICER ORCASLICER\\n")
+            report.append("\nSLICER ORCASLICER\n")
             if (slicerBase.isBlank()) {
-                report.append("Non configuré.\\n")
+                report.append("Non configuré.\n")
             } else if (!isAllowedSlicerUrl(slicerBase)) {
-                report.append("Adresse refusée : réseau privé/Tailscale et port 8098 requis.\\n")
+                report.append("Adresse refusée : réseau privé/Tailscale et port 8098 requis.\n")
             } else {
                 try {
                     val healthRequest = Request.Builder().url("$slicerBase/health").get().build()
                     val response = slicerHttp.newCall(healthRequest).execute()
                     val raw = response.body?.string().orEmpty()
                     report.append("Health : HTTP ").append(response.code)
-                        .append(if (response.isSuccessful) " · accessible" else " · erreur").append("\\n")
-                    report.append("Jeton API : ").append(if (slicerToken.length >= 32) "présent" else "absent ou trop court").append("\\n")
-                    if (response.isSuccessful) report.append(raw.take(500)).append("\\n")
+                        .append(if (response.isSuccessful) " · accessible" else " · erreur").append("\n")
+                    report.append("Jeton API : ").append(if (slicerToken.length >= 32) "présent" else "absent ou trop court").append("\n")
+                    if (response.isSuccessful) report.append(raw.take(500)).append("\n")
                 } catch (e: Exception) {
-                    report.append("Health : échec · ").append(e.message ?: "erreur réseau").append("\\n")
+                    report.append("Health : échec · ").append(e.message ?: "erreur réseau").append("\n")
                 }
             }
-            report.append("\\nSécurité : aucun endpoint de commande LAN Anycubic appelé. Les jetons ne figurent pas dans ce rapport.")
+            report.append("\nSécurité : aucun endpoint de commande LAN Anycubic appelé. Les jetons ne figurent pas dans ce rapport.")
             runOnUiThread {
                 android.app.AlertDialog.Builder(this).setTitle("Diagnostic KX REMOTE").setMessage(report.toString())
                     .setPositiveButton("Fermer", null)
