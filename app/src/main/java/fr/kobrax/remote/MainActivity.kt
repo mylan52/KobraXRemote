@@ -596,6 +596,8 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             host = newHost
+            hostInput.setText(newHost)
+            tokenInput.setText(newToken)
             prefs.edit().putString("host", newHost).putString("token", newToken).apply()
             dialog.dismiss()
             refresh()
