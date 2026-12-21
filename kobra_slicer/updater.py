@@ -64,7 +64,7 @@ def fetch_latest():
             or BRANCH.startswith("/") or BRANCH.endswith("/") or ".." in BRANCH or "//" in BRANCH):
         raise RuntimeError("Nom de branche GitHub invalide.")
     raw, _ = request(
-        f"https://api.github.com/repos/{REPO}/commits/{urllib.parse.quote(BRANCH, safe='/')}",
+        f"https://api.github.com/repos/{REPO}/commits/{urllib.parse.quote(BRANCH, safe='')}",
         github_headers(),
         timeout=30,
     )
