@@ -51,8 +51,11 @@ object PrinterHistory {
 
     fun temperatureSamples(prefs: SharedPreferences): List<TemperatureSample> {
         val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val activePrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
         return (0 until samples.length()).mapNotNull { index ->
             val item = samples.optJSONObject(index) ?: return@mapNotNull null
+            // Multi-printer histories share one bounded store; never mix different machines on one chart.
+            if (item.optString("printer", "Kobra X") != activePrinter) return@mapNotNull null
             val nozzle = if (item.has("nozzle")) item.optDouble("nozzle").toFloat() else null
             val bed = if (item.has("bed")) item.optDouble("bed").toFloat() else null
             if (nozzle == null && bed == null) null else TemperatureSample(item.optLong("at"), nozzle, bed)
