@@ -4,12 +4,14 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import zipfile
 from pathlib import Path
 
@@ -18,7 +20,15 @@ REPO = "mylan52/KobraXRemote"
 BRANCH = os.environ.get("KX_UPDATE_BRANCH", "main")
 TOKEN = os.environ.get("KX_GITHUB_TOKEN", "").strip()
 ENABLED = os.environ.get("KX_AUTO_UPDATE", "true").lower() in ("1", "true", "yes", "on")
-INTERVAL = max(1, int(os.environ.get("KX_UPDATE_INTERVAL_HOURS", "24"))) * 3600
+def configured_interval_seconds():
+    try:
+        hours = int(os.environ.get("KX_UPDATE_INTERVAL_HOURS", "24"))
+    except (TypeError, ValueError, OverflowError):
+        hours = 24
+    return min(max(hours, 1), 168) * 3600
+
+
+INTERVAL = configured_interval_seconds()
 ADDON_DIR = Path("/addons/kobra_slicer")
 SHARE_DIR = Path("/share/kobra_slicer")
 STATE_FILE = SHARE_DIR / "config" / "auto_update_state.json"
@@ -51,12 +61,15 @@ def save_state(data):
 
 def fetch_latest():
     raw, _ = request(
-        f"https://api.github.com/repos/{REPO}/commits/{BRANCH}",
+        f"https://api.github.com/repos/{REPO}/commits/{urllib.parse.quote(BRANCH, safe='/')}",
         github_headers(),
         timeout=30,
     )
     commit = json.loads(raw.decode("utf-8"))
-    return commit["sha"]
+    sha = commit.get("sha", "")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise RuntimeError("GitHub a retourné un identifiant de commit invalide.")
+    return sha
 
 def install_commit(sha):
     archive_url = f"https://api.github.com/repos/{REPO}/zipball/{sha}"
