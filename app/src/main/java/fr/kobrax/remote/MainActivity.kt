@@ -156,7 +156,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        pageNames.forEach { contentFrame.addView(pages.getValue(it), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)) }
+        pageNames.forEach { contentFrame.addView(pages.getValue(it), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(contentFrame)
@@ -352,8 +352,8 @@ class MainActivity : Activity() {
             createCameraTimelapse()
         })
         root.addView(label("Capture un cliché toutes les 10 secondes pendant 2 minutes, puis génère un GIF local à enregistrer où tu veux.", 11f, Color.LTGRAY))
-        root = pages.getValue("Slicer")
-        root.addView(label("PRÉPARATION DES MODÈLES", 15f, Color.CYAN, true))
+        root = pages.getValue("Impression")
+        root.addView(label("ENVOI D'UN FICHIER", 15f, Color.CYAN, true))
         root.addView(gap(12))
         root.addView(label("IMPRESSION", 15f, Color.CYAN, true))
 
@@ -368,6 +368,8 @@ class MainActivity : Activity() {
             )
         )
 
+        root = pages.getValue("Slicer")
+        root.addView(label("TRANCHAGE & BIBLIOTHÈQUE", 15f, Color.CYAN, true))
         root.addView(gap(8))
         root.addView(action("✂ Trancher un STL / 3MF sur le Raspberry Pi", true) {
             showSlicerSettings()
