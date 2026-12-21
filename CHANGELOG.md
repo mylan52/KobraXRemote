@@ -5,6 +5,7 @@
 ### Added
 - Local printer event history with bounded storage and observed completion, anomaly, filament, connection and G-code events.
 - Printer telemetry samples and aggregate nozzle / bed temperature statistics.
+- Offline temperature charts for recorded nozzle and bed samples.
 - Estimated print completion clock time derived from the Home Assistant remaining-time sensor.
 - Background first-layer reminder and stalled-progress warning (10 minutes without progress, only when valid progress is reported).
 - Read-only multi-printer overview using each saved Home Assistant profile.
