@@ -1,26 +1,37 @@
 name: "Kobra X Remote - Slicer"
-version: "0.5.2"
+version: "0.5.3"
 slug: "kobra_x_slicer"
-description: "Module de tranchage OrcaSlicer de Kobra X Remote pour Anycubic Kobra X. API privée et sécurisée."
+description: "Module de tranchage OrcaSlicer de Kobra X Remote pour Anycubic Kobra X, avec mises à jour automatiques depuis GitHub."
 url: "https://github.com/mylan52/KobraXRemote"
 arch:
   - aarch64
 startup: services
 boot: auto
 init: false
+hassio_api: true
+hassio_role: manager
 ports:
   8098/tcp: 8098
 ports_description:
   8098/tcp: "API du slicer, à utiliser uniquement sur le réseau privé"
 map:
   - share:rw
+  - addons:rw
 options:
   api_token: ""
   max_upload_mb: 200
   printer_host: ""
   printer_tls_fingerprint: ""
+  auto_update: true
+  github_token: ""
+  update_branch: "main"
+  update_interval_hours: 24
 schema:
   api_token: password
   max_upload_mb: int
   printer_host: str
   printer_tls_fingerprint: str
+  auto_update: bool
+  github_token: password
+  update_branch: str
+  update_interval_hours: int
