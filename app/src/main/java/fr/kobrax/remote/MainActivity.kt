@@ -465,6 +465,32 @@ class MainActivity : Activity() {
         showPage("Accueil")
     }
 
+    private fun showCustomProfileComparison() {
+        val profiles = try { org.json.JSONArray(prefs.getString("custom_slicer_profiles", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+        val items = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
+        if (items.size < 2) { message("Enregistre au moins deux profils personnalisés pour les comparer."); return }
+        val names = items.map { it.optString("name", "Profil") }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 4) }
+        val first = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names); setSelection(0) }
+        val second = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names); setSelection(1) }
+        panel.addView(label("Premier profil", 12f, Color.DKGRAY, true)); panel.addView(first)
+        panel.addView(label("Second profil", 12f, Color.DKGRAY, true)); panel.addView(second)
+        android.app.AlertDialog.Builder(this).setTitle("Comparer deux profils").setView(panel)
+            .setNegativeButton("Annuler", null).setPositiveButton("Comparer") { _, _ ->
+                val left = items[first.selectedItemPosition]
+                val right = items[second.selectedItemPosition]
+                if (first.selectedItemPosition == second.selectedItemPosition) { message("Choisis deux profils différents."); return@setPositiveButton }
+                val keys = listOf("process", "filament", "nozzle_temperature", "bed_temperature", "layer_height", "infill", "infill_pattern", "wall_loops", "top_layers", "bottom_layers", "supports", "support_type", "support_style", "support_angle", "support_on_bed", "support_spacing", "speed_percent")
+                val comparison = keys.joinToString("\n") { key ->
+                    val label = key.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                    val a = left.opt(key)?.toString() ?: "—"
+                    val b = right.opt(key)?.toString() ?: "—"
+                    "$label : $a  |  $b"
+                }
+                android.app.AlertDialog.Builder(this).setTitle(names[first.selectedItemPosition] + " / " + names[second.selectedItemPosition])
+                    .setMessage(comparison).setPositiveButton("Fermer", null).show()
+            }.show()
+    }
     private fun showProfileBackupMenu() {
         android.app.AlertDialog.Builder(this).setTitle("Sauvegarde des profils")
             .setItems(arrayOf("Exporter une sauvegarde chiffrée", "Importer une sauvegarde chiffrée")) { _, choice ->
@@ -2149,6 +2175,7 @@ class MainActivity : Activity() {
         val profileAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, profileNames)
         val customProfileSpinner = Spinner(this).apply { adapter = profileAdapter }
         panel.addView(customProfileSpinner)
+        panel.addView(action("Comparer les profils personnalisés", false) { showCustomProfileComparison() })
         val customProfileName = EditText(this).apply { hint = "Nom du profil à enregistrer"; setSingleLine(true) }
         panel.addView(customProfileName)
         panel.addView(action("Enregistrer les réglages comme profil", false) {
