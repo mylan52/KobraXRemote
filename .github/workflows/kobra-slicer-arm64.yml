@@ -1,4 +1,4 @@
-name: Validate Kobra X Slicer ARM64 runtime and API end-to-end
+name: Validate Kobra X Remote Slicer ARM64 runtime and API end-to-end
 
 on:
   push:
