@@ -120,3 +120,7 @@ Voir [le guide du module Home Assistant](kobra_slicer/README.md) pour les détai
 
 - Port Home Assistant par défaut corrigé vers `8123`, avec migration automatique de l'ancienne valeur enregistrée.
 - Contrôles de configuration et sécurité des connexions renforcés.
+
+## Compilation Android
+
+Le workflow Codemagic `android-debug` reste disponible pour produire l'APK Debug. Le déclenchement automatique sur chaque push a été retiré : une compilation doit être lancée manuellement depuis Codemagic, au moment choisi par l'utilisateur.
