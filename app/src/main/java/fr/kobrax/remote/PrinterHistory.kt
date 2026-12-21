@@ -8,6 +8,8 @@ import java.util.Date
 import java.util.Locale
 
 /** Bounded local telemetry and event history; authentication tokens are never stored here. */
+data class TemperatureSample(val timestamp: Long, val nozzle: Float?, val bed: Float?)
+
 object PrinterHistory {
     private const val EVENTS_KEY = "printer_event_history"
     private const val SAMPLES_KEY = "printer_telemetry_history"
@@ -47,6 +49,15 @@ object PrinterHistory {
         } catch (_: Exception) { /* Best-effort only. */ }
     }
 
+    fun temperatureSamples(prefs: SharedPreferences): List<TemperatureSample> {
+        val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        return (0 until samples.length()).mapNotNull { index ->
+            val item = samples.optJSONObject(index) ?: return@mapNotNull null
+            val nozzle = if (item.has("nozzle")) item.optDouble("nozzle").toFloat() else null
+            val bed = if (item.has("bed")) item.optDouble("bed").toFloat() else null
+            if (nozzle == null && bed == null) null else TemperatureSample(item.optLong("at"), nozzle, bed)
+        }.reversed()
+    }
     fun formatEvents(prefs: SharedPreferences): String {
         val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         if (events.length() == 0) return "Aucun événement enregistré."
