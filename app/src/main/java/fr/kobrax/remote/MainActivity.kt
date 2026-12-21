@@ -1189,6 +1189,7 @@ class MainActivity : Activity() {
                                 .putString("active_printer_profile", profile.optString("name"))
                                 .apply()
                             addDialog.dismiss()
+                            dialog.dismiss()
                             message("Imprimante « ${profile.optString("name")} » enregistrée et activée.")
                             dialogRefreshAfterPrinterProfile()
                         }
