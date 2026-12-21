@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 — 2026-12-21
+
+### Added
+- Individual notification preferences for print completion, printer anomalies, connection changes, filament runout, first-layer reminders and stalled-progress warnings.
+- Distinct notification identifiers so different printer alerts no longer overwrite one another.
+
+### Improved
+- Notification preferences are applied consistently by background monitoring and foreground filament polling.
+
 ## 1.2.0 — 2026-12-21
 
 ### Added
