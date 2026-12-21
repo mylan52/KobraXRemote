@@ -14,6 +14,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -28,6 +30,13 @@ class PrinterMonitorService : Service() {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(18, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+    private val localAiClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .callTimeout(150, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
@@ -199,6 +208,100 @@ class PrinterMonitorService : Service() {
         }
     }
 
+    private fun isAllowedLocalAiUrl(value: String): Boolean {
+        return try {
+            val uri = java.net.URI(value)
+            if (uri.scheme !in listOf("http", "https") || uri.userInfo != null ||
+                uri.query != null || uri.fragment != null ||
+                (uri.path != null && uri.path.isNotEmpty()) || uri.host.isNullOrBlank()) return false
+            val host = uri.host.lowercase().trimEnd('.')
+            if (host == "localhost" || host == "homeassistant" || host.endsWith(".local") || host.endsWith(".ts.net")) return true
+            val address = java.net.InetAddress.getByName(host)
+            if (address !is java.net.Inet4Address) return false
+            val octets = address.address.map { it.toInt() and 0xff }
+            address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress ||
+                (octets[0] == 100 && octets[1] in 64..127)
+        } catch (_: Exception) { false }
+    }
+
+    private fun checkCameraWithLocalAi(host: String, token: String, now: Long) {
+        if (!prefs.getBoolean("camera_ai_monitor_enabled", false)) return
+        val lastCheck = prefs.getLong("camera_ai_last_check", 0L)
+        if (now - lastCheck < 10 * 60_000L) return
+        prefs.edit().putLong("camera_ai_last_check", now).apply()
+        val aiBase = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
+        val model = (prefs.getString("local_ai_model", "") ?: "").trim()
+        if (!isAllowedLocalAiUrl(aiBase) || model.isBlank()) return
+        val entity = (prefs.getString("camera_entity", "camera.anycubic_kobra_x_camera") ?: "").trim()
+        if (!entity.matches(Regex("^camera\\.[a-zA-Z0-9_]+$"))) return
+        try {
+            val imageRequest = Request.Builder().url("$host/api/camera_proxy/$entity")
+                .header("Authorization", "Bearer $token").header("Accept", "image/*").get().build()
+            val imageBytes = client.newCall(imageRequest).execute().use { response ->
+                if (!response.isSuccessful) return
+                val body = response.body ?: return
+                val limit = 8 * 1024 * 1024
+                if (body.contentLength() > limit) return
+                val output = java.io.ByteArrayOutputStream()
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > limit) throw IOException("Image caméra trop volumineuse.")
+                        output.write(buffer, 0, count)
+                    }
+                }
+                output.toByteArray().takeIf { it.isNotEmpty() } ?: return
+            }
+            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+            val source = android.graphics.BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options) ?: return
+            val ratio = minOf(1f, 768f / maxOf(source.width, source.height).toFloat())
+            val resized = if (ratio < 1f) android.graphics.Bitmap.createScaledBitmap(
+                source, (source.width * ratio).toInt().coerceAtLeast(1),
+                (source.height * ratio).toInt().coerceAtLeast(1), true
+            ) else source
+            val jpeg = java.io.ByteArrayOutputStream().use { output ->
+                resized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, output)
+                output.toByteArray()
+            }
+            if (resized !== source) resized.recycle()
+            source.recycle()
+            val encoded = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
+            val prompt = "Évalue cette image d'une impression 3D FDM. Réponds uniquement en JSON avec les clés status (normal, anomaly ou uncertain), details (texte court) et confidence (nombre 0 à 100). Signale uniquement un indice visuel clair de spaghetti, décollement, décalage de couches, amas de matière ou défaut manifeste. Si l'image est ambiguë, utilise uncertain. Ne recommande jamais d'arrêt ou de commande automatique."
+            val payload = JSONObject().put("model", model).put("prompt", prompt)
+                .put("images", org.json.JSONArray().put(encoded)).put("stream", false).put("format", "json")
+            val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+            val aiRequest = Request.Builder().url("$aiBase/api/generate").post(body)
+                .header("Accept", "application/json").build()
+            val raw = localAiClient.newCall(aiRequest).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IOException("Ollama HTTP ${response.code}")
+                text
+            }
+            val answer = JSONObject(raw).optString("response")
+            val assessment = JSONObject(answer)
+            if (assessment.optString("status").equals("anomaly", true)) {
+                val lastAlert = prefs.getLong("camera_ai_last_alert", 0L)
+                if (now - lastAlert >= 30 * 60_000L) {
+                    val details = assessment.optString("details", "Anomalie visuelle possible.").take(350)
+                    val confidence = assessment.optInt("confidence", 0).coerceIn(0, 100)
+                    showAlert(
+                        "Anomalie visuelle possible",
+                        "$details (confiance annoncée par le modèle : $confidence %). Vérifie physiquement l'impression ; aucune commande n'a été envoyée.",
+                        "alert_visual_anomaly"
+                    )
+                    PrinterHistory.recordEvent(prefs, "visual_anomaly", "Analyse IA locale : $details (confiance $confidence %).")
+                    prefs.edit().putLong("camera_ai_last_alert", now).apply()
+                }
+            }
+        } catch (_: Exception) {
+            // L'analyse IA est facultative et ne doit jamais interrompre le suivi imprimante.
+        }
+    }
+
     private fun pollHomeAssistant() {
         if (!polling || pollInFlight) return
         pollInFlight = true
@@ -261,8 +364,11 @@ class PrinterMonitorService : Service() {
                 } catch (_: Exception) { 0 }
                 if (!polling) return@thread
                 val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
-                if (isPrintingNow) checkCameraImageChange(host, token, System.currentTimeMillis())
-                else if (prefs.getBoolean("camera_change_alert_enabled", false)) {
+                if (isPrintingNow) {
+                    val cameraCheckTime = System.currentTimeMillis()
+                    checkCameraImageChange(host, token, cameraCheckTime)
+                    checkCameraWithLocalAi(host, token, cameraCheckTime)
+                } else if (prefs.getBoolean("camera_change_alert_enabled", false) || prefs.getBoolean("camera_ai_monitor_enabled", false)) {
                     prefs.edit().remove("camera_change_reference").putLong("camera_change_last_sample", 0L).apply()
                 }
                 val activePrinterName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
