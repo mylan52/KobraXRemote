@@ -16,6 +16,7 @@ object PrinterHistory {
     private const val MAX_EVENTS = 200
     private const val MAX_SAMPLES = 1440
 
+    @Synchronized
     fun recordEvent(prefs: SharedPreferences, type: String, detail: String) {
         try {
             val current = JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]")
@@ -32,6 +33,7 @@ object PrinterHistory {
         } catch (_: Exception) { /* Best-effort only; never block printing. */ }
     }
 
+    @Synchronized
     fun recordSample(prefs: SharedPreferences, progress: Int?, nozzle: Float?, bed: Float?) {
         try {
             val current = JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]")
@@ -49,6 +51,7 @@ object PrinterHistory {
         } catch (_: Exception) { /* Best-effort only. */ }
     }
 
+    @Synchronized
     fun temperatureSamples(prefs: SharedPreferences): List<TemperatureSample> {
         val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         val activePrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
@@ -61,6 +64,7 @@ object PrinterHistory {
             if (nozzle == null && bed == null) null else TemperatureSample(item.optLong("at"), nozzle, bed)
         }.reversed()
     }
+    @Synchronized
     fun formatEvents(prefs: SharedPreferences): String {
         val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         if (events.length() == 0) return "Aucun événement enregistré."
@@ -72,6 +76,7 @@ object PrinterHistory {
         }.joinToString("\n\n")
     }
 
+    @Synchronized
     fun formatStatistics(prefs: SharedPreferences): String {
         val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
@@ -103,5 +108,6 @@ object PrinterHistory {
         return "Événements conservés : " + events.length() + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nRappels première couche : " + firstLayerAlerts + "\nAlertes de progression bloquée : " + stalledAlerts + "\nÉvénements de connexion : " + connectionEvents + "\nÉchantillons de télémétrie : " + samples.length() + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nÉvénements par imprimante :\n" + printerSummary + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
     }
 
+    @Synchronized
     fun clear(prefs: SharedPreferences) { prefs.edit().remove(EVENTS_KEY).remove(SAMPLES_KEY).apply() }
 }
