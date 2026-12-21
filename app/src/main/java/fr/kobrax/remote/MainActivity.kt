@@ -1167,7 +1167,6 @@ class MainActivity : Activity() {
     private fun enableMonitoring() {
         monitorActive = true
         prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).apply()
-        createNotificationChannel()
         KobraStatusWidget.updateWidgets(this, "Surveillance active · connexion en attente", 0)
         startMonitorService()
         buildUi()
