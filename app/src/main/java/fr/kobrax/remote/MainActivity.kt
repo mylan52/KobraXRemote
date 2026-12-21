@@ -1273,7 +1273,7 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             false
         } finally {
-            pin.fill('\\u0000')
+            pin.fill('\u0000')
         }
     }
 
@@ -1594,6 +1594,15 @@ class MainActivity : Activity() {
         service: String,
         data: JSONObject
     ) {
+        val dispatch = { dispatchService(domain, service, data) }
+        if (domain in setOf("button", "select", "number")) {
+            requestSensitiveCommandAccess(dispatch)
+        } else {
+            dispatch()
+        }
+    }
+
+    private fun dispatchService(domain: String, service: String, data: JSONObject) {
         thread {
             try {
                 val body = data.toString().toRequestBody(
@@ -1847,6 +1856,15 @@ class MainActivity : Activity() {
     }
 
     private fun sendGcodeFile(file: File, deleteWhenFinished: Boolean = false) {
+        requestSensitiveCommandAccess { sendGcodeFileUnlocked(file, deleteWhenFinished) }
+    }
+
+    private fun sendGcodeFileUnlocked(file: File, deleteWhenFinished: Boolean = false) {
+        if (isOfflineMode()) {
+            if (deleteWhenFinished) file.delete()
+            message("Mode hors ligne activé : aucun G-code envoyé.")
+            return
+        }
         message("Envoi du G-code à Home Assistant…")
         thread {
             try {
