@@ -1187,7 +1187,7 @@ class MainActivity : Activity() {
         val current = state.trim().lowercase()
         val detected = current in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
         val wasDetected = previous in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
-        if (detected && !wasDetected) {
+        if (detected && !wasDetected && prefs.getBoolean("alert_filament", true)) {
             sendStatusNotification("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
             PrinterHistory.recordEvent(prefs, "filament", "Fin de filament détectée par Home Assistant.")
         }
