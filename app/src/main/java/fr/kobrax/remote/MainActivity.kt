@@ -1694,9 +1694,6 @@ class MainActivity : Activity() {
                     ?: throw IOException("Réponse G-code vide.")
                 if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
                 saveSliceHistory(name, processName, filamentName, infillValue, jobId)
-                val metrics = readSlicedGcodeMetrics(gcodeFile)
-                val pricePerKg = prefs.getFloat("filament_price_per_kg", 25f).toDouble()
-                val cost = metrics.filamentGrams?.let { it / 1000.0 * pricePerKg }
                 runOnUiThread {
                     val supportSummary = if (supportEnabled) {
                         "Supports : activés · $supportTypeValue · $supportStyleValue · angle $supportAngleValue°" +
@@ -1705,9 +1702,6 @@ class MainActivity : Activity() {
                     } else "Supports : désactivés\n"
                     val info = "Tranchage terminé.\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
                         supportSummary +
-                        "Durée estimée : ${metrics.durationText}\n" +
-                        "Filament estimé : ${metrics.filamentText}\n" +
-                        "Coût estimé : ${cost?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it) } ?: "Indisponible (poids absent du G-code)"}\n" +
                         "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe fichier complet reste disponible pour l’enregistrement ou l’envoi à l’imprimante."
                     val resultPanel = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
