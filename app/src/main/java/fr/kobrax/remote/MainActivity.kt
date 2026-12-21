@@ -1070,121 +1070,218 @@ class MainActivity : Activity() {
     }
 
     private fun showPrinterProfiles() {
-        val profiles = try {
+        fun readProfiles(): org.json.JSONArray = try {
             org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]")
         } catch (_: Exception) { org.json.JSONArray() }
+
+        fun profileNames(data: org.json.JSONArray): List<String> {
+            val result = mutableListOf<String>()
+            for (i in 0 until data.length()) {
+                val name = data.optJSONObject(i)?.optString("name")?.trim().orEmpty()
+                if (name.isNotBlank()) result.add(name)
+            }
+            return result
+        }
+
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 12, 24, 8)
         }
-        val names = mutableListOf<String>()
-        for (i in 0 until profiles.length()) {
-            profiles.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let { names.add(it) }
-        }
+        val profiles = readProfiles()
+        val names = profileNames(profiles)
+        val activeName = prefs.getString("active_printer_profile", "") ?: ""
+        val activeLabel = label(
+            if (activeName.isBlank()) "Aucune imprimante enregistrée comme active" else "Imprimante active : $activeName",
+            13f, Color.DKGRAY, true
+        )
+        panel.addView(activeLabel)
+
         val spinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
                 if (names.isEmpty()) listOf("Aucun profil enregistré") else names)
+            val activeIndex = names.indexOfFirst { it.equals(activeName, true) }
+            if (activeIndex >= 0) setSelection(activeIndex)
         }
-        panel.addView(label("Profil enregistré (Home Assistant + slicer + jetons chiffrés)", 13f, Color.DKGRAY, true))
+        panel.addView(label("Profils enregistrés", 13f, Color.DKGRAY, true))
         panel.addView(spinner)
-        panel.addView(label("Chaque profil conserve séparément l'adresse HA, le jeton HA, l'adresse du Pi et son jeton API. Les secrets restent dans les préférences chiffrées Android.", 11f, Color.DKGRAY))
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Gestion des imprimantes")
-            .setView(panel)
-            .setNegativeButton("Fermer", null)
-            .create()
-        panel.addView(action("Enregistrer la configuration actuelle", true) {
+        panel.addView(label(
+            "Chaque profil mémorise son adresse Home Assistant, son jeton HA, l'adresse du slicer et son jeton API dans le stockage chiffré du téléphone.",
+            11f, Color.DKGRAY
+        ))
+
+        fun currentConfiguration(name: String): JSONObject? {
+            val currentHost = hostInput.text.toString().trim().trimEnd('/')
+            val currentHaToken = tokenInput.text.toString().trim()
+            val currentSlicerUrl = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
+            val currentSlicerToken = prefs.getString("slicer_token", "") ?: ""
+            if (name.isBlank()) {
+                message("Donne un nom à cette imprimante.")
+                return null
+            }
+            if (!isAllowedHomeAssistantUrl(currentHost) || currentHaToken.isBlank()) {
+                message("Enregistre d'abord une adresse Home Assistant privée/Tailscale valide et un jeton HA.")
+                return null
+            }
+            if (!isAllowedSlicerUrl(currentSlicerUrl) || currentSlicerToken.length < 32) {
+                message("Configure d'abord l'adresse du slicer sur le port 8098 et son jeton API (32 caractères minimum).")
+                return null
+            }
+            return JSONObject()
+                .put("name", name.take(40))
+                .put("ha_host", currentHost)
+                .put("ha_token", currentHaToken)
+                .put("slicer_url", currentSlicerUrl)
+                .put("slicer_token", currentSlicerToken)
+        }
+
+        fun persistProfile(profile: JSONObject, replaceName: String? = null): Boolean {
+            val current = readProfiles()
+            val newName = profile.optString("name")
+            val updated = org.json.JSONArray()
+            var replaced = false
+            for (i in 0 until current.length()) {
+                val item = current.optJSONObject(i) ?: continue
+                val existingName = item.optString("name")
+                if (existingName.equals(newName, true) ||
+                    (!replaceName.isNullOrBlank() && existingName.equals(replaceName, true))) {
+                    if (!replaced) {
+                        updated.put(profile)
+                        replaced = true
+                    }
+                } else {
+                    updated.put(item)
+                }
+            }
+            if (!replaced) {
+                if (updated.length() >= 12) {
+                    message("Limite de 12 imprimantes atteinte. Supprime un profil avant d'en ajouter un autre.")
+                    return false
+                }
+                updated.put(profile)
+            }
+            prefs.edit().putString("printer_profiles", updated.toString()).apply()
+            return true
+        }
+
+        panel.addView(action("Ajouter une imprimante", true) {
             val nameInput = EditText(this).apply {
                 hint = "Nom, ex. Kobra X atelier"
                 setSingleLine(true)
             }
             android.app.AlertDialog.Builder(this)
-                .setTitle("Nouveau profil d'imprimante")
+                .setTitle("Nouvelle imprimante")
                 .setView(nameInput)
                 .setNegativeButton("Annuler", null)
-                .setPositiveButton("Enregistrer") { _, _ ->
-                    val name = nameInput.text.toString().trim().take(40)
-                    val currentHost = hostInput.text.toString().trim().trimEnd('/')
-                    val currentHaToken = tokenInput.text.toString().trim()
-                    val currentSlicerUrl = (prefs.getString("slicer_url", "") ?: "").trim()
-                    val currentSlicerToken = prefs.getString("slicer_token", "") ?: ""
-                    if (name.isBlank() || !isAllowedHomeAssistantUrl(currentHost) ||
-                        !isAllowedSlicerUrl(currentSlicerUrl) || currentHaToken.isBlank() || currentSlicerToken.length < 32) {
-                        message("Enregistre d'abord une configuration HA et un slicer valides. Le jeton du slicer doit contenir au moins 32 caractères.")
-                        return@setPositiveButton
+                .setPositiveButton("Enregistrer", null)
+                .create().also { addDialog ->
+                    addDialog.setOnShowListener {
+                        addDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                            val profile = currentConfiguration(nameInput.text.toString().trim())
+                                ?: return@setOnClickListener
+                            if (!persistProfile(profile)) return@setOnClickListener
+                            host = profile.optString("ha_host")
+                            prefs.edit()
+                                .putString("host", profile.optString("ha_host"))
+                                .putString("token", profile.optString("ha_token"))
+                                .putString("slicer_url", profile.optString("slicer_url"))
+                                .putString("slicer_token", profile.optString("slicer_token"))
+                                .putString("active_printer_profile", profile.optString("name"))
+                                .apply()
+                            addDialog.dismiss()
+                            message("Imprimante « ${profile.optString("name")} » enregistrée et activée.")
+                            dialogRefreshAfterPrinterProfile()
+                        }
                     }
-                    val updated = org.json.JSONArray()
-                    for (i in 0 until profiles.length()) {
-                        val existing = profiles.optJSONObject(i) ?: continue
-                        if (!existing.optString("name").equals(name, true)) updated.put(existing)
-                    }
-                    if (updated.length() >= 12) {
-                        message("Limite de 12 profils atteinte. Supprime un profil avant d'en ajouter un autre.")
-                        return@setPositiveButton
-                    }
-                    updated.put(JSONObject()
-                        .put("name", name)
-                        .put("ha_host", currentHost)
-                        .put("ha_token", currentHaToken)
-                        .put("slicer_url", currentSlicerUrl)
-                        .put("slicer_token", currentSlicerToken))
-                    host = currentHost
-                    prefs.edit().putString("host", currentHost).putString("token", currentHaToken)
-                        .putString("slicer_url", currentSlicerUrl).putString("slicer_token", currentSlicerToken)
-                        .putString("printer_profiles", updated.toString())
-                        .putString("active_printer_profile", name).apply()
-                    message("Profil « $name » enregistré dans le stockage chiffré.")
-                    dialog.dismiss()
-                    buildUi()
-                    refresh()
-                }.show()
+                    addDialog.show()
+                }
         })
-        panel.addView(action("Activer le profil sélectionné", false) {
-            val name = spinner.selectedItem?.toString()
-            val selected = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
-                .firstOrNull { it.optString("name") == name }
-            if (selected == null) {
-                message("Sélectionne un profil enregistré.")
+
+        panel.addView(action("Mettre à jour le profil sélectionné", false) {
+            val selectedName = spinner.selectedItem?.toString().orEmpty()
+            val existing = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
+                .firstOrNull { it.optString("name").equals(selectedName, true) }
+            if (existing == null) {
+                message("Sélectionne d'abord une imprimante enregistrée.")
                 return@action
             }
-            val selectedHost = selected.optString("ha_host")
+            val profile = currentConfiguration(existing.optString("name")) ?: return@action
+            if (persistProfile(profile, existing.optString("name"))) {
+                message("Configuration de « ${existing.optString("name")} » mise à jour.")
+                dialog.dismiss()
+                showPrinterProfiles()
+            }
+        })
+
+        panel.addView(action("Activer l'imprimante sélectionnée", false) {
+            val selectedName = spinner.selectedItem?.toString().orEmpty()
+            val selected = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
+                .firstOrNull { it.optString("name").equals(selectedName, true) }
+            if (selected == null) {
+                message("Sélectionne une imprimante enregistrée.")
+                return@action
+            }
+            val selectedHost = selected.optString("ha_host").trim().trimEnd('/')
             val selectedHaToken = selected.optString("ha_token")
-            val selectedSlicerUrl = selected.optString("slicer_url")
+            val selectedSlicerUrl = selected.optString("slicer_url").trim().trimEnd('/')
             val selectedSlicerToken = selected.optString("slicer_token")
-            if (!isAllowedHomeAssistantUrl(selectedHost) || !isAllowedSlicerUrl(selectedSlicerUrl) ||
-                selectedHaToken.isBlank() || selectedSlicerToken.isBlank()) {
-                message("Ce profil est incomplet ou contient une adresse non autorisée.")
+            if (!isAllowedHomeAssistantUrl(selectedHost) || selectedHaToken.isBlank() ||
+                !isAllowedSlicerUrl(selectedSlicerUrl) || selectedSlicerToken.length < 32) {
+                message("Profil incomplet : vérifie l'adresse HA, le jeton HA, l'URL du slicer et son jeton API.")
                 return@action
             }
             host = selectedHost
-            prefs.edit().putString("host", selectedHost).putString("token", selectedHaToken)
-                .putString("slicer_url", selectedSlicerUrl).putString("slicer_token", selectedSlicerToken)
-                .putString("active_printer_profile", name).apply()
-            if (::hostInput.isInitialized) hostInput.setText(selectedHost)
-            if (::tokenInput.isInitialized) tokenInput.setText(selectedHaToken)
+            prefs.edit()
+                .putString("host", selectedHost)
+                .putString("token", selectedHaToken)
+                .putString("slicer_url", selectedSlicerUrl)
+                .putString("slicer_token", selectedSlicerToken)
+                .putString("active_printer_profile", selected.optString("name"))
+                .apply()
             dialog.dismiss()
             buildUi()
             refresh()
-            message("Profil « $name » activé.")
+            message("Imprimante « ${selected.optString("name")} » activée.")
         })
-        panel.addView(action("Supprimer le profil sélectionné", false) {
-            val name = spinner.selectedItem?.toString()
+
+        panel.addView(action("Supprimer l'imprimante sélectionnée", false) {
+            val selectedName = spinner.selectedItem?.toString().orEmpty()
+            val current = readProfiles()
             val updated = org.json.JSONArray()
-            for (i in 0 until profiles.length()) {
-                val existing = profiles.optJSONObject(i) ?: continue
-                if (existing.optString("name") != name) updated.put(existing)
+            for (i in 0 until current.length()) {
+                val item = current.optJSONObject(i) ?: continue
+                if (!item.optString("name").equals(selectedName, true)) updated.put(item)
             }
-            if (updated.length() == profiles.length()) {
-                message("Sélectionne un profil à supprimer.")
-            } else {
-                val edit = prefs.edit().putString("printer_profiles", updated.toString())
-                if (prefs.getString("active_printer_profile", "") == name) edit.remove("active_printer_profile")
-                edit.apply()
-                message("Profil « $name » supprimé. La configuration actuellement active n'est pas modifiée.")
-                dialog.dismiss()
+            if (updated.length() == current.length()) {
+                message("Sélectionne une imprimante à supprimer.")
+                return@action
             }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Supprimer « $selectedName » ?")
+                .setMessage("Seul le profil enregistré sera supprimé. La configuration actuellement active ne sera pas modifiée.")
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Supprimer") { _, _ ->
+                    val edit = prefs.edit().putString("printer_profiles", updated.toString())
+                    if ((prefs.getString("active_printer_profile", "") ?: "").equals(selectedName, true)) {
+                        edit.remove("active_printer_profile")
+                    }
+                    edit.apply()
+                    dialog.dismiss()
+                    message("Profil « $selectedName » supprimé.")
+                }
+                .show()
         })
+
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Gestion des imprimantes")
+            .setView(panel)
+            .setNegativeButton("Fermer", null)
+            .create()
         dialog.show()
+    }
+
+    private fun dialogRefreshAfterPrinterProfile() {
+        buildUi()
+        refresh()
     }
 
     private fun showSlicerSettings() {
