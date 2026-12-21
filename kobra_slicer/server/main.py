@@ -404,10 +404,15 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     if len(models) != 1:
         raise HTTPException(400, "Le fichier modèle est absent ou ambigu.")
 
-    output_dir = prepare_slice_output(folder)
+    output_dir = folder / "output"
     (folder / "job.json").write_text(json.dumps({
         "id": job_id, "status": "slicing", "process": process_name, "filament": filament_name
     }))
+    try:
+        output_dir = prepare_slice_output(folder)
+    except OSError as exc:
+        (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "error": str(exc)[:500]}))
+        raise HTTPException(503, f"Impossible de nettoyer l'ancien résultat de tranchage : {exc}")
     machine_file = MACHINE_DIR / (MACHINE + ".json")
     process_file = PROCESS_DIR / PROCESS_PRESETS[process_name]
     filament_file = FILAMENT_DIR / FILAMENT_PRESETS[filament_name]
