@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.8 — 2026-12-21
+
+### Added
+- Optional PIN protection for printer control, speed/temperature/fan changes and G-code dispatch. The PIN is stored as a PBKDF2-derived value in encrypted Android preferences; a successful unlock authorizes commands for 60 seconds.
+- Explicit offline mode: stops background monitoring and blocks Home Assistant, slicer, multi-printer and local-AI network requests while retaining local profiles, history and the model library.
+- Exportable network diagnostics in plain text, without authentication tokens.
+- Optional camera image-change monitoring during prints: a downsampled image is checked every five minutes, significant changes are rate-limited to one alert per 30 minutes, and camera errors never stop printer monitoring.
+- Slicer update-center metadata: the health endpoint reports the add-on version and updater state without exposing the private Git commit identifier.
+
+### Fixed
+- Model preview now checks actual X/Y/Z coordinates against the Kobra X build volume (X/Y ±130 mm, Z 0–260 mm), not only the model's dimensions. A small model moved beyond the plate is correctly flagged.
+- Apply offline mode and command PIN protection to multi-printer G-code dispatch.
+
+### Slicer add-on 0.5.8
+- Publish add-on version and automatic-updater state through the health endpoint.
+
 ## 1.2.7 — 2026-12-21
 
 ### Fixed
