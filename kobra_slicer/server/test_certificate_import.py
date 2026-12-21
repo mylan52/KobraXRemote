@@ -69,6 +69,14 @@ class CertificateImportTests(unittest.TestCase):
                     main.slice_model(job_id, {"infill": True}, "Bearer " + token)
             self.assertEqual(err.exception.status_code, 400)
 
+    def test_job_cleanup_does_not_wait_for_active_slice_lock(self):
+        self.assertTrue(main.SLICE_LOCK.acquire(blocking=False))
+        try:
+            # Upload is an async route: cleanup must skip rather than block the event loop.
+            main.prune_old_jobs()
+        finally:
+            main.SLICE_LOCK.release()
+
     def test_printer_identity_fails_closed_without_http_request(self):
         import urllib.request
         with mock.patch.object(
