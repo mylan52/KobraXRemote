@@ -21,6 +21,7 @@ android {
     signingConfigs {
         getByName("debug") {
             storeFile = file("kxremote-debug.keystore")
+            storeType = "JKS"
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
