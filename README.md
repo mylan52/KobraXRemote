@@ -1,4 +1,4 @@
-# KobraXRemote
+# Kobra X Remote
 
 Projet Android + Home Assistant pour préparer des fichiers d'impression destinés à l'Anycubic Kobra X, avec OrcaSlicer exécuté localement sur un Raspberry Pi 5.
 
@@ -79,7 +79,7 @@ Après une exécution réussie, télécharger l'artefact **KobraXRemote-debug-ap
 
 ## Tests du module ARM64
 
-Le workflow [Kobra X Slicer ARM64](.github/workflows/kobra-slicer-arm64.yml) construit l'image Linux ARM64 et exécute des tests d'intégration : démarrage de l'API, authentification, import STL, tranchage avec OrcaSlicer et téléchargement du G-code. Les tests de sécurité et d'import de certificat sont également exécutés.
+Le workflow [Kobra X Remote - Slicer ARM64](.github/workflows/kobra-slicer-arm64.yml) construit l'image Linux ARM64 et exécute des tests d'intégration : démarrage de l'API, authentification, import STL, tranchage avec OrcaSlicer et téléchargement du G-code. Les tests de sécurité et d'import de certificat sont également exécutés.
 
 Ces tests valident le comportement logiciel dans l'environnement CI ; ils ne remplacent pas un essai sur le Raspberry Pi et l'imprimante réels.
 
