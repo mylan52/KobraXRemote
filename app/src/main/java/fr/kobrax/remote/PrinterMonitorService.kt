@@ -129,6 +129,11 @@ class PrinterMonitorService : Service() {
 
     private fun checkCameraImageChange(host: String, token: String, now: Long) {
         if (!prefs.getBoolean("camera_change_alert_enabled", false)) return
+        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        if (prefs.getString("camera_change_reference_printer", "") != printerName) {
+            prefs.edit().remove("camera_change_reference").putString("camera_change_reference_printer", printerName)
+                .putLong("camera_change_last_sample", 0L).apply()
+        }
         val lastCheck = prefs.getLong("camera_change_last_sample", 0L)
         if (now - lastCheck < 5 * 60_000L) return
         prefs.edit().putLong("camera_change_last_sample", now).apply()
