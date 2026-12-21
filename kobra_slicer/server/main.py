@@ -336,10 +336,10 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     support_style = options.get("support_style", "default")
     support_on_bed = options.get("support_on_build_plate_only", False)
     try:
-        integer_options = ("infill", "plate", "wall_loops", "top_shell_layers",
+        numeric_options = ("infill", "plate", "wall_loops", "top_shell_layers",
                            "bottom_shell_layers", "support_threshold_angle",
                            "support_base_pattern_spacing")
-        if any(isinstance(options.get(key), bool) for key in integer_options if key in options):
+        if any(isinstance(options.get(key), bool) for key in numeric_options if key in options):
             raise ValueError("bool is not an integer option")
         infill = int(options.get("infill", 15))
         plate = int(options.get("plate", 0))
