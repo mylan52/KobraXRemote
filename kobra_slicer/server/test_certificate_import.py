@@ -102,6 +102,16 @@ class CertificateImportTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"MAX_UPLOAD_MB": "99999"}):
             self.assertEqual(main.configured_upload_limit(), 2000)
 
+    def test_reslicing_clears_previous_gcode_before_generating_new_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            old_output = folder / "output"
+            old_output.mkdir()
+            (old_output / "previous.gcode").write_text("G28\\n")
+            output = main.prepare_slice_output(folder)
+            self.assertTrue(output.is_dir())
+            self.assertEqual(list(output.iterdir()), [])
+
     def test_job_identifier_requires_generated_lowercase_hex_format(self):
         with tempfile.TemporaryDirectory() as temp:
             with mock.patch.object(main, "JOBS", Path(temp)):
