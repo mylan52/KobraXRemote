@@ -43,6 +43,13 @@ workflows:
             echo "Android SDK command-line tools not found; checking preinstalled SDK configuration."
           fi
 
+      - name: Prepare stable APK signing key
+        script: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          base64 --decode app/kxremote-debug.keystore.b64 > app/kxremote-debug.keystore
+          chmod 600 app/kxremote-debug.keystore
+
       - name: Run lint and build Debug APK
         script: |
           set -euo pipefail
