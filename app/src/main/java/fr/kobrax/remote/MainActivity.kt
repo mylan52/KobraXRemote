@@ -77,7 +77,7 @@ class MainActivity : Activity() {
     private var monitorActive = false
     private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
-    private var host = "http://100.119.86.121:8123"
+    private var host = "http://100.119.86.121:80"
 
     private val ids = linkedMapOf(
         "État" to "sensor.anycubic_kobra_x_status",
@@ -104,8 +104,8 @@ class MainActivity : Activity() {
         )
 
         host = prefs.getString("host", host) ?: host
-        if (host == "http://100.119.86.121:80") {
-            host = "http://100.119.86.121:8123"
+        if (host == "http://100.119.86.121:8123") {
+            host = "http://100.119.86.121:80"
             prefs.edit().putString("host", host).apply()
         }
         darkTheme = prefs.getBoolean("dark_theme", true)
