@@ -5,10 +5,16 @@ workflows:
     instance_type: mac_mini_m2
     environment:
       java: 17
+      vars:
+        GRADLE_OPTS: "-Dorg.gradle.daemon=false"
     scripts:
       - name: Make gradlew executable
         script: chmod +x gradlew
       - name: Build debug APK
-        script: ./gradlew assembleDebug --no-daemon --stacktrace
+        script: |
+          unset JAVA_TOOL_OPTIONS
+          unset _JAVA_OPTIONS
+          export GRADLE_OPTS="-Dorg.gradle.daemon=false"
+          ./gradlew assembleDebug --no-daemon --stacktrace
     artifacts:
       - app/build/outputs/apk/debug/*.apk
