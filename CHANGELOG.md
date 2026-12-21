@@ -8,6 +8,7 @@
 - Convert malformed numeric slicer options into clear HTTP 400 responses instead of unexpected server errors; reject booleans where integer values are required.
 - Add regression tests for invalid numeric slicer options.
 - Repair literal escaped newline sequences in the root and slicer documentation so Markdown renders correctly.
+- Disable automatic Codemagic builds on every push; APK builds remain available as a manual workflow.
 
 ### Slicer add-on 0.5.6
 - Harden validation of numeric slicing options before invoking OrcaSlicer. Integer-only options now require actual integer JSON values; malformed text, booleans and fractional values are rejected with HTTP 400.
