@@ -50,7 +50,7 @@ Le script ne déclenche aucune action sur l'imprimante. Ne jamais publier ni par
 
 ## Tests et limites
 
-Le workflow GitHub construit l'image **linux/arm64**, lance l'API, vérifie l'authentification, importe un STL, exécute OrcaSlicer avec le profil Kobra X, puis vérifie et télécharge un G-code non vide. Ce test sous émulation ARM64 valide le logiciel et son API, mais ne remplace pas le test sur le Raspberry Pi 5 réel.
+Le workflow GitHub, déclenché manuellement (`workflow_dispatch`), construit l'image **linux/arm64**, lance l'API, vérifie l'authentification, importe un STL, exécute OrcaSlicer avec le profil Kobra X, puis vérifie et télécharge un G-code non vide. Ce test sous émulation ARM64 valide le logiciel et son API, mais ne remplace pas le test sur le Raspberry Pi 5 réel.
 
 Avant toute impression réelle, vérifier dans OrcaSlicer les dimensions, le plateau, le filament, les températures, le start/end G-code et les macros propres au firmware de l'imprimante. Le premier lancement doit être surveillé. Aucun test CI ne peut valider la mécanique, le firmware ou la connexion physique à la Kobra X.
 
@@ -64,5 +64,6 @@ Configuration requise dans les options de l'add-on :
 - `github_token` : jeton GitHub fine-grained avec accès **Contents: Read-only** uniquement au dépôt privé `mylan52/KobraXRemote`.
 - `update_branch` : branche suivie (par défaut `main`).
 - `update_interval_hours` : fréquence de vérification (24 heures par défaut).
+- `max_upload_mb` : taille maximale d'un modèle (200 Mo par défaut, plage autorisée de 1 à 2000 Mo). La fréquence de mise à jour est limitée à 1–168 heures.
 
 L'add-on doit disposer de l'accès local `addons:rw` et du rôle Supervisor `manager` pour remplacer ses propres sources locales et demander sa reconstruction. Ne jamais exposer le port 8098 sur Internet. Le jeton GitHub reste dans les options protégées de l'add-on et n'est jamais transmis à l'application Android.
