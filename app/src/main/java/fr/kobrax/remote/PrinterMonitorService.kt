@@ -267,6 +267,7 @@ class PrinterMonitorService : Service() {
                 }
                 output.toByteArray().takeIf { it.isNotEmpty() } ?: return
             }
+            if (!polling) return
             val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
             val source = android.graphics.BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options) ?: return
             val ratio = minOf(1f, 768f / maxOf(source.width, source.height).toFloat())
@@ -481,7 +482,7 @@ class PrinterMonitorService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .build()
-        val notificationId = preferenceKey?.hashCode()?.and(0x7fffffff) ?: ALERT_ID
+        val notificationId = if (preferenceKey != null) "${printerLabel}_${preferenceKey}".hashCode().and(0x7fffffff) else ALERT_ID
         manager.notify(notificationId, notification)
     }
 
