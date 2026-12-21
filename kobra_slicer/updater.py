@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Private GitHub updater for the local Home Assistant Kobra X slicer add-on."""
+import io
+import json
+import logging
+import os
+import shutil
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+LOG = logging.getLogger("kobra_slicer.updater")
+REPO = "mylan52/KobraXRemote"
+BRANCH = os.environ.get("KX_UPDATE_BRANCH", "main")
+TOKEN = os.environ.get("KX_GITHUB_TOKEN", "").strip()
+ENABLED = os.environ.get("KX_AUTO_UPDATE", "true").lower() in ("1", "true", "yes", "on")
+INTERVAL = max(1, int(os.environ.get("KX_UPDATE_INTERVAL_HOURS", "24"))) * 3600
+ADDON_DIR = Path("/addons/kobra_slicer")
+SHARE_DIR = Path("/share/kobra_slicer")
+STATE_FILE = SHARE_DIR / "config" / "auto_update_state.json"
+SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
+
+def request(url, headers=None, timeout=90):
+    req = urllib.request.Request(url, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return response.read(), response.headers
+
+def github_headers():
+    return {
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + TOKEN,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "KobraXRemote-HomeAssistant-Updater",
+    }
+
+def current_state():
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except Exception:
+        return {}
+
+def save_state(data):
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    os.replace(tmp, STATE_FILE)
+
+def fetch_latest():
+    raw, _ = request(
+        f"https://api.github.com/repos/{REPO}/commits/{BRANCH}",
+        github_headers(),
+        timeout=30,
+    )
+    commit = json.loads(raw.decode("utf-8"))
+    return commit["sha"]
+
+def install_commit(sha):
+    archive_url = f"https://api.github.com/repos/{REPO}/zipball/{sha}"
+    raw, _ = request(archive_url, github_headers(), timeout=180)
+    with tempfile.TemporaryDirectory(prefix="kx-update-", dir="/share/kobra_slicer") as temp:
+        temp_path = Path(temp)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            names = archive.namelist()
+            roots = {name.split("/", 1)[0] for name in names if "/" in name}
+            if len(roots) != 1:
+                raise RuntimeError("Archive GitHub inattendue.")
+            root = next(iter(roots))
+            prefix = root + "/kobra_slicer/"
+            entries = [n for n in names if n.startswith(prefix) and not n.endswith("/")]
+            if not entries:
+                raise RuntimeError("Le dossier kobra_slicer est absent de l'archive.")
+            stage = temp_path / "new_addon"
+            stage.mkdir()
+            for name in entries:
+                relative = name[len(prefix):]
+                target = (stage / relative).resolve()
+                if not str(target).startswith(str(stage.resolve()) + os.sep):
+                    raise RuntimeError("Chemin de fichier invalide dans l'archive.")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(name))
+        required = ("config.yaml", "Dockerfile", "run.sh", "server/main.py")
+        if any(not (stage / item).is_file() for item in required):
+            raise RuntimeError("Archive incomplète : fichiers essentiels absents.")
+        config_text = (stage / "config.yaml").read_text()
+        if 'slug: "kobra_x_slicer"' not in config_text and "slug: kobra_x_slicer" not in config_text:
+            raise RuntimeError("Le slug de l'add-on ne correspond pas.")
+        os.chmod(stage / "run.sh", 0o755)
+        backup = temp_path / "previous_addon"
+        if backup.exists():
+            shutil.rmtree(backup)
+        os.replace(ADDON_DIR, backup)
+        try:
+            os.replace(stage, ADDON_DIR)
+        except Exception:
+            os.replace(backup, ADDON_DIR)
+            raise
+
+def rebuild():
+    if not SUPERVISOR_TOKEN:
+        raise RuntimeError("Jeton Supervisor indisponible.")
+    body = json.dumps({"force": True}).encode()
+    req = urllib.request.Request(
+        "http://supervisor/addons/self/rebuild",
+        data=body,
+        headers={
+            "Authorization": "Bearer " + SUPERVISOR_TOKEN,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as response:
+        if response.status not in (200, 201):
+            raise RuntimeError(f"Reconstruction Supervisor refusée : HTTP {response.status}")
+
+def check_once():
+    if not TOKEN:
+        LOG.warning("Mise à jour automatique désactivée : jeton GitHub non configuré.")
+        return
+    latest = fetch_latest()
+    state = current_state()
+    if state.get("commit") == latest:
+        LOG.info("Add-on déjà à jour (commit %s).", latest[:12])
+        return
+    LOG.info("Nouvelle version détectée sur GitHub (%s).", latest[:12])
+    install_commit(latest)
+    save_state({"commit": latest, "updated_at": int(time.time()), "status": "installed_rebuild_requested"})
+    LOG.info("Sources mises à jour. Demande de reconstruction de l'add-on au Supervisor.")
+    rebuild()
+
+def run():
+    if not ENABLED:
+        LOG.info("Mise à jour automatique désactivée dans les options.")
+        return
+    time.sleep(60)
+    while True:
+        try:
+            check_once()
+        except Exception:
+            LOG.exception("Échec de la mise à jour automatique; nouvel essai ultérieur.")
+        time.sleep(INTERVAL)
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    run()
