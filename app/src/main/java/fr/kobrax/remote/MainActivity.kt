@@ -682,7 +682,7 @@ class MainActivity : Activity() {
             "\nSurveillance : " + (if (monitorActive) "active" else "inactive") +
             "\nSlicer : " + (if (slicerConfigured) "configuré" else "non configuré")
         if (!slicerConfigured) {
-            android.app.AlertDialog.Builder(this).setTitle("Versions et composants")
+            android.app.AlertDialog.Builder(this).setTitle("Centre de mises à jour et composants")
                 .setMessage(localSummary + "\n\nVersion de l’add-on : non disponible sans connexion valide.")
                 .setPositiveButton("Fermer", null).show()
             return
@@ -712,7 +712,7 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) { "\nSlicer : indisponible (" + (e.message ?: "erreur réseau") + ")" }
             runOnUiThread {
-                android.app.AlertDialog.Builder(this).setTitle("Versions et état des composants")
+                android.app.AlertDialog.Builder(this).setTitle("Centre de mises à jour et composants")
                     .setMessage(localSummary + details + "\n\nLes mises à jour de l’application restent distribuées via ton workflow Codemagic. Aucun build ni téléchargement automatique n’est lancé ici.")
                     .setPositiveButton("Fermer", null).show()
             }
