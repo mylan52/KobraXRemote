@@ -22,7 +22,7 @@ object PrinterHistory {
             val now = System.currentTimeMillis()
             val last = current.optJSONObject(0)
             if (last != null && last.optString("type") == safeType && last.optString("detail") == safeDetail && now - last.optLong("at") < 60_000L) return
-            val updated = JSONArray().put(JSONObject().put("type", safeType).put("detail", safeDetail).put("at", now))
+            val updated = JSONArray().put(JSONObject().put("type", safeType).put("detail", safeDetail).put("printer", prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X").put("at", now))
             for (i in 0 until minOf(current.length(), MAX_EVENTS - 1)) current.optJSONObject(i)?.let { updated.put(it) }
             prefs.edit().putString(EVENTS_KEY, updated.toString()).apply()
         } catch (_: Exception) { /* Best-effort only; never block printing. */ }
@@ -34,7 +34,7 @@ object PrinterHistory {
             val now = System.currentTimeMillis()
             val last = current.optJSONObject(0)
             if (last != null && now - last.optLong("at") < 45_000L) return
-            val sample = JSONObject().put("at", now)
+            val sample = JSONObject().put("at", now).put("printer", prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X")
             if (progress != null) sample.put("progress", progress.coerceIn(0, 100))
             if (nozzle != null && nozzle.isFinite() && nozzle in 0f..350f) sample.put("nozzle", nozzle.toDouble())
             if (bed != null && bed.isFinite() && bed in 0f..150f) sample.put("bed", bed.toDouble())
@@ -50,7 +50,7 @@ object PrinterHistory {
         val dateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM, Locale.FRANCE)
         return (0 until events.length()).mapNotNull { index ->
             events.optJSONObject(index)?.let { item ->
-                dateFormat.format(Date(item.optLong("at"))) + "\n[" + item.optString("type") + "] " + item.optString("detail")
+                dateFormat.format(Date(item.optLong("at"))) + " · " + item.optString("printer", "Kobra X") + "\n[" + item.optString("type") + "] " + item.optString("detail")
             }
         }.joinToString("\n\n")
     }
@@ -72,7 +72,14 @@ object PrinterHistory {
         }
         val nozzle = if (nozzleCount > 0) String.format(Locale.FRANCE, "%.1f °C", nozzleTotal / nozzleCount) else "indisponible"
         val bed = if (bedCount > 0) String.format(Locale.FRANCE, "%.1f °C", bedTotal / bedCount) else "indisponible"
-        return "Événements conservés : " + events.length() + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nÉchantillons de télémétrie : " + samples.length() + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
+        val perPrinter = linkedMapOf<String, Int>()
+        for (i in 0 until events.length()) {
+            val item = events.optJSONObject(i) ?: continue
+            val printer = item.optString("printer", "Kobra X")
+            perPrinter[printer] = (perPrinter[printer] ?: 0) + 1
+        }
+        val printerSummary = if (perPrinter.isEmpty()) "Aucune donnée par imprimante" else perPrinter.entries.joinToString("\n") { it.key + " : " + it.value + " événement(s)" }
+        return "Événements conservés : " + events.length() + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nÉchantillons de télémétrie : " + samples.length() + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nÉvénements par imprimante :\n" + printerSummary + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
     }
 
     fun clear(prefs: SharedPreferences) { prefs.edit().remove(EVENTS_KEY).remove(SAMPLES_KEY).apply() }
