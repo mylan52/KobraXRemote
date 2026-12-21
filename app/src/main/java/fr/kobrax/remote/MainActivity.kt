@@ -128,7 +128,21 @@ class MainActivity : Activity() {
         scroll.addView(root)
         setContentView(scroll)
 
-        root.addView(label("KOBRA X REMOTE", if (tabletMode) 30f else 25f, Color.WHITE, true))
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val printerIconSize = (38 * resources.displayMetrics.density).toInt()
+        val printerIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher_foreground)
+            contentDescription = "Imprimante 3D"
+            layoutParams = LinearLayout.LayoutParams(printerIconSize, printerIconSize).apply {
+                marginEnd = (9 * resources.displayMetrics.density).toInt()
+            }
+        }
+        header.addView(printerIcon)
+        header.addView(label("KX REMOTE", if (tabletMode) 30f else 25f, Color.WHITE, true))
+        root.addView(header)
         root.addView(
             label(
                 "Contrôle local via Home Assistant + Tailscale",
