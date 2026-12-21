@@ -1456,7 +1456,7 @@ class MainActivity : Activity() {
         panel.addView(first)
         panel.addView(second)
         val dialog = android.app.AlertDialog.Builder(this).setTitle("Activer le verrouillage")
-            .setMessage("Le code est stocké sous forme dérivée dans le stockage chiffré Android. Il sera demandé avant chaque commande sensible.")
+            .setMessage("Le code est stocké sous forme dérivée dans le stockage chiffré Android. Il sera demandé avant les commandes sensibles. Il ne peut pas être récupéré : son changement ou sa désactivation exige le code actuel.")
             .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Enregistrer", null).create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
