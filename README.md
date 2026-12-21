@@ -1,6 +1,6 @@
 # Kobra X Remote
 
-[![Ajouter à Home Assistant](https://img.shields.io/badge/Home%20Assistant-Ajouter%20l%27add--on-41BDF5?logo=homeassistant&logoColor=white)](kobra_slicer/README.md#installation-sur-home-assistant-os)
+[![Ajouter le dépôt à Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmylan52%2FKobraXRemote)
 
 Projet Android + Home Assistant pour préparer des fichiers d'impression destinés à l'Anycubic Kobra X, avec OrcaSlicer exécuté localement sur un Raspberry Pi 5.
 
@@ -12,7 +12,7 @@ Projet Android + Home Assistant pour préparer des fichiers d'impression destin�
 - **Add-on Home Assistant OS** (dossier `kobra_slicer/`) : API privée sur le port TCP 8098, moteur OrcaSlicer 2.5.4 et profils Anycubic, dont le profil Kobra X 0,4 mm.
 - **Réseau** : accès prévu via le réseau privé/Tailscale. Le port 8098 utilise HTTP ; ne pas l'exposer sur Internet et ne pas créer de redirection de port sur le routeur.
 
-Le guide d'installation, la configuration, les routes API et les limites de sécurité du module sont décrits dans [kobra_slicer/README.md](kobra_slicer/README.md).
+Le guide d'installation, la configuration, les routes API et les limites de sécurité du module sont décrits dans [kobra_slicer/README.md](kobra_slicer/README.md).\n\n> **Important :** ce bouton ouvre la boîte de dialogue officielle d'ajout de dépôt Home Assistant avec l'URL préremplie. Le dépôt GitHub étant privé, Supervisor ne peut pas le cloner directement : l'ajout ne fonctionnera qu'après publication du dépôt ou mise à disposition d'un dépôt public dédié.
 
 ## Fonctions disponibles
 
