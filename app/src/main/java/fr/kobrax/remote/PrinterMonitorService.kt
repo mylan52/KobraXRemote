@@ -186,7 +186,7 @@ class PrinterMonitorService : Service() {
                 } else if (!isPrintingNow && progress == 0) {
                     prefs.edit().putBoolean("monitor_first_layer_alerted", false).apply()
                 }
-                if (isPrintingNow) {
+                if (isPrintingNow && progress in 1..99) {
                     val previousProgress = prefs.getInt("monitor_progress_last", -1)
                     val changedAt = prefs.getLong("monitor_progress_changed_at", System.currentTimeMillis())
                     val now = System.currentTimeMillis()
