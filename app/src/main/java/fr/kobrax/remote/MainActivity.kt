@@ -1698,7 +1698,6 @@ class MainActivity : Activity() {
                 val pricePerKg = prefs.getFloat("filament_price_per_kg", 25f).toDouble()
                 val cost = metrics.filamentGrams?.let { it / 1000.0 * pricePerKg }
                 runOnUiThread {
-                    val stats = result.optJSONObject("statistics")
                     val supportSummary = if (supportEnabled) {
                         "Supports : activés · $supportTypeValue · $supportStyleValue · angle $supportAngleValue°" +
                             (if (supportOnBedValue) " · plateau uniquement" else "") +
@@ -1709,8 +1708,7 @@ class MainActivity : Activity() {
                         "Durée estimée : ${metrics.durationText}\n" +
                         "Filament estimé : ${metrics.filamentText}\n" +
                         "Coût estimé : ${cost?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it) } ?: "Indisponible (poids absent du G-code)"}\n" +
-                        (if (stats != null) "Statistiques slicer : $stats\n" else "") +
-                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé à partir du poids indiqué dans le G-code et du prix €/kg configuré. L’envoi utilise Home Assistant / OctoPrint."
+                        "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe fichier complet reste disponible pour l’enregistrement ou l’envoi à l’imprimante."
                     val resultPanel = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(20, 8, 20, 12)
