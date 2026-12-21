@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2 — 2026-12-21
+
+### Added
+- Configurable notification quiet hours, with preset 22:00–07:00 or custom start and end times.
+- Printer anomaly notifications remain enabled during quiet hours; other monitoring alerts are silenced without losing event history.
+
+
 ## 1.2.1 — 2026-12-21
 
 ### Added
