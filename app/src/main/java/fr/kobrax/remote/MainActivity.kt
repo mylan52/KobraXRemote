@@ -1221,12 +1221,12 @@ class MainActivity : Activity() {
         val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
         val isFinished = current.contains("idle") || current.contains("finished") || current.contains("complete") || current.contains("terminé") || current.contains("ready")
         if (wasPrinting && isFinished) {
-            sendStatusNotification("Impression terminée", "La Kobra X est revenue à l’état : $state.")
+            if (prefs.getBoolean("alert_completed", true)) sendStatusNotification("Impression terminée", "La Kobra X est revenue à l’état : $state.")
             PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $state.")
         }
         val isAnomaly = current.contains("error") || current.contains("failed") || current.contains("fault") || current.contains("anomal")
         if (isAnomaly && previous != current) {
-            sendStatusNotification("Anomalie imprimante", "État signalé par Home Assistant : $state.")
+            if (prefs.getBoolean("alert_anomaly", true)) sendStatusNotification("Anomalie imprimante", "État signalé par Home Assistant : $state.")
             PrinterHistory.recordEvent(prefs, "anomaly", "État signalé par Home Assistant : $state.")
         }
         prefs.edit().putString("monitor_last_state", state.take(120)).apply()
