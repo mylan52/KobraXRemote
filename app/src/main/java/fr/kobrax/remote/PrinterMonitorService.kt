@@ -146,16 +146,19 @@ class PrinterMonitorService : Service() {
                     normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
                 if (wasPrinting && finished) {
                     showAlert("Impression terminée", "La Kobra X est revenue à l'état : $current.")
+                    PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $current.")
                 }
                 val anomaly = normalized.contains("error") || normalized.contains("failed") ||
                     normalized.contains("fault") || normalized.contains("anomal")
                 if (anomaly && previous != normalized) {
                     showAlert("Anomalie imprimante", "État signalé par Home Assistant : $current.")
+                    PrinterHistory.recordEvent(prefs, "anomaly", "État signalé par Home Assistant : $current.")
                 }
                 val hadConnectionBefore = prefs.getBoolean("monitor_service_seen_connection", false)
                 val wasConnected = prefs.getBoolean("monitor_service_connected", false)
                 if (hadConnectionBefore && !wasConnected) {
                     showAlert("Connexion rétablie", "Home Assistant répond de nouveau.")
+                    PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant rétablie.")
                 }
                 prefs.edit().putString("monitor_service_last_state", current.take(120))
                     .putBoolean("monitor_service_connected", true)
@@ -175,11 +178,21 @@ class PrinterMonitorService : Service() {
                 val progress = try {
                     state("sensor.anycubic_kobra_x_progress", host, token).toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                 } catch (_: Exception) { 0 }
+                val nozzle = try {
+                    state("sensor.anycubic_kobra_x_nozzle_temperature", host, token).toFloatOrNull()
+                } catch (_: Exception) { null }
+                val bed = try {
+                    state("sensor.anycubic_kobra_x_bed_temperature", host, token).toFloatOrNull()
+                } catch (_: Exception) { null }
+                PrinterHistory.recordSample(prefs, progress, nozzle, bed)
                 KobraStatusWidget.updateWidgets(this, "État : $current · $progress %", progress)
                 updateForeground("État : $current · $progress %")
             } catch (e: Exception) {
                 val wasConnected = prefs.getBoolean("monitor_service_connected", false)
-                if (wasConnected) showAlert("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
+                if (wasConnected) {
+                    showAlert("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
+                    PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
+                }
                 prefs.edit().putBoolean("monitor_service_connected", false).apply()
                 KobraStatusWidget.updateWidgets(this, "Connexion Home Assistant indisponible", 0)
                 updateForeground("Connexion Home Assistant indisponible")
