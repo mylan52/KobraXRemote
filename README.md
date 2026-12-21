@@ -84,7 +84,7 @@ L'application refuse les URL HTTP publiques pour Home Assistant et limite l'URL 
 ## Limites fonctionnelles connues
 
 - Le tranchage expose les réglages courants listés plus haut, pas l'intégralité des centaines de paramètres de l'interface OrcaSlicer.
-- La peinture manuelle force/bloque des triangles entiers via les attributs 3MF OrcaSlicer ; elle nécessite d'activer les supports automatiques. Elle n'offre pas encore de pinceau à rayon ni de structures de supports dessinées librement.
+- La peinture manuelle force/bloque des triangles entiers via les attributs 3MF OrcaSlicer ; elle nécessite d'activer les supports automatiques. Le pinceau à rayon (0,5 à 30 mm) sélectionne les centres de triangles proches et de normales compatibles ; il ne dessine pas des structures de supports libres.
 - La découpe produit des surfaces ouvertes ; elle ne calcule pas de bouchons polygonaux ni de connecteurs d'assemblage. Les trous d'inserts sont limités à des perçages verticaux depuis le dessus ; les connecteurs géométriques automatiques entre deux parties restent absents.
 - L'analyse de risques et les diagnostics IA sont indicatifs. L'analyse IA caméra peut être ponctuelle ou planifiée toutes les 10 minutes si elle est activée ; elle peut manquer un défaut ou produire un faux positif et ne commande jamais l'imprimante. La comparaison d'image toutes les 5 minutes est un indicateur visuel simple.
 - Le statut LAN Anycubic direct reste désactivé tant que le bootstrap HTTP non chiffré n'est pas remplacé par un échange authentifié et chiffré.
