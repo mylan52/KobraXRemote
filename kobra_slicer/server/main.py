@@ -48,8 +48,12 @@ FILAMENT_PRESETS = {
     "Anycubic PLA Matte": "Anycubic PLA Matte @Anycubic Kobra X 0.4 nozzle.json",
     "Anycubic PLA Silk": "Anycubic PLA Silk @Anycubic Kobra X 0.4 nozzle.json",
     "Anycubic PLA High Speed": "Anycubic PLA High Speed @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic PLA Glow": "Anycubic PLA Glow @Anycubic Kobra X 0.4 nozzle.json",
     "Anycubic PETG": "Anycubic PETG @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic PVA": "Anycubic PVA @Anycubic Kobra X 0.4 nozzle.json",
     "Anycubic TPU 95A": "Anycubic TPU 95A @Anycubic Kobra X 0.4 nozzle.json",
+    "Anycubic TPU for ACE": "Anycubic TPU for ACE @Anycubic Kobra X 0.4 nozzle.json",
+    "Generic PETG": "Generic PETG @Anycubic Kobra X 0.4 nozzle.json",
     "Anycubic ABS": "Anycubic ABS @Anycubic Kobra X 0.4 nozzle.json",
     "Anycubic ASA": "Anycubic ASA @Anycubic Kobra X 0.4 nozzle.json",
 }
