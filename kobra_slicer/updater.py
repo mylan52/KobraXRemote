@@ -122,14 +122,22 @@ def check_once():
         return
     latest = fetch_latest()
     state = current_state()
-    if state.get("commit") == latest:
+    if state.get("commit") == latest and state.get("status") == "rebuilt":
         LOG.info("Add-on déjà à jour (commit %s).", latest[:12])
+        return
+    if state.get("commit") == latest and state.get("status") == "rebuild_pending":
+        LOG.warning("La reconstruction du commit %s était en attente ; nouvelle tentative.", latest[:12])
+        rebuild()
+        save_state({"commit": latest, "updated_at": int(time.time()), "status": "rebuilt"})
         return
     LOG.info("Nouvelle version détectée sur GitHub (%s).", latest[:12])
     install_commit(latest)
-    save_state({"commit": latest, "updated_at": int(time.time()), "status": "installed_rebuild_requested"})
+    # Persist the pending state before asking Supervisor to rebuild. If the
+    # request fails or the container restarts early, the next cycle retries it.
+    save_state({"commit": latest, "updated_at": int(time.time()), "status": "rebuild_pending"})
     LOG.info("Sources mises à jour. Demande de reconstruction de l'add-on au Supervisor.")
     rebuild()
+    save_state({"commit": latest, "updated_at": int(time.time()), "status": "rebuilt"})
 
 def run():
     if not ENABLED:
