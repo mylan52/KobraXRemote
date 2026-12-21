@@ -282,6 +282,7 @@ class MainActivity : Activity() {
                 refresh()
             }
         })
+        root.addView(action("Personnaliser les notifications", false) { showAlertPreferences() })
         root.addView(action(
             if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
             false
@@ -1099,6 +1100,21 @@ class MainActivity : Activity() {
                 )
             }
         })
+    }
+
+    private fun showAlertPreferences() {
+        val keys = arrayOf("alert_completed", "alert_anomaly", "alert_connection", "alert_filament", "alert_first_layer", "alert_stalled")
+        val labels = arrayOf("Impression terminée", "Anomalie imprimante", "Connexion perdue / rétablie", "Fin de filament", "Première couche", "Progression bloquée")
+        val checked = BooleanArray(keys.size) { prefs.getBoolean(keys[it], true) }
+        android.app.AlertDialog.Builder(this).setTitle("Notifications de surveillance")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val edit = prefs.edit()
+                keys.forEachIndexed { index, key -> edit.putBoolean(key, checked[index]) }
+                edit.apply()
+                message("Préférences de notification enregistrées.")
+            }.show()
     }
 
     private fun toggleMonitoring() {
