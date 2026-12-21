@@ -178,6 +178,30 @@ class PrinterMonitorService : Service() {
                 val progress = try {
                     state("sensor.anycubic_kobra_x_progress", host, token).toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                 } catch (_: Exception) { 0 }
+                val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
+                if (isPrintingNow && progress in 1..5 && !prefs.getBoolean("monitor_first_layer_alerted", false)) {
+                    showAlert("Première couche en cours", "Vérifie visuellement l'adhérence et le dépôt de la première couche.")
+                    PrinterHistory.recordEvent(prefs, "first_layer", "Début de la première couche ; vérification visuelle recommandée.")
+                    prefs.edit().putBoolean("monitor_first_layer_alerted", true).apply()
+                } else if (!isPrintingNow && progress == 0) {
+                    prefs.edit().putBoolean("monitor_first_layer_alerted", false).apply()
+                }
+                if (isPrintingNow) {
+                    val previousProgress = prefs.getInt("monitor_progress_last", -1)
+                    val changedAt = prefs.getLong("monitor_progress_changed_at", System.currentTimeMillis())
+                    val now = System.currentTimeMillis()
+                    if (previousProgress != progress) {
+                        prefs.edit().putInt("monitor_progress_last", progress).putLong("monitor_progress_changed_at", now)
+                            .putBoolean("monitor_stall_alerted", false).apply()
+                    } else if (now - changedAt >= 10 * 60_000L && !prefs.getBoolean("monitor_stall_alerted", false)) {
+                        showAlert("Progression possiblement bloquée", "La progression est restée à $progress % pendant au moins 10 minutes. Vérifie la caméra et l'imprimante avant toute action.")
+                        PrinterHistory.recordEvent(prefs, "stalled", "Progression inchangée à $progress % pendant au moins 10 minutes.")
+                        prefs.edit().putBoolean("monitor_stall_alerted", true).apply()
+                    }
+                } else {
+                    prefs.edit().putInt("monitor_progress_last", -1).putLong("monitor_progress_changed_at", System.currentTimeMillis())
+                        .putBoolean("monitor_stall_alerted", false).apply()
+                }
                 val nozzle = try {
                     state("sensor.anycubic_kobra_x_nozzle_temperature", host, token).toFloatOrNull()
                 } catch (_: Exception) { null }
