@@ -92,6 +92,37 @@ class CertificateImportTests(unittest.TestCase):
         finally:
             main.SLICE_LOCK.release()
 
+    def test_job_identifier_requires_generated_lowercase_hex_format(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with mock.patch.object(main, "JOBS", Path(temp)):
+                for invalid in ("../0123456789abcde", "G123456789abcdef", "１２３４５６７８９０１２３４５"):
+                    with self.assertRaises(main.HTTPException) as err:
+                        main.job_folder(invalid)
+                    self.assertEqual(err.exception.status_code, 400)
+
+    def test_job_metadata_corruption_returns_client_conflict(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "0123456789abcdef"
+            folder.mkdir()
+            token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            with mock.patch.object(main, "TOKEN", token), mock.patch.object(main, "JOBS", Path(temp)):
+                with self.assertRaises(main.HTTPException) as err:
+                    main.get_job(folder.name, "Bearer " + token)
+            self.assertEqual(err.exception.status_code, 409)
+
+    def test_gcode_download_rejects_path_traversal_in_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "0123456789abcdef"
+            folder.mkdir()
+            (folder / "job.json").write_text(json.dumps({
+                "status": "sliced", "gcode": "../../outside.gcode"
+            }))
+            token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            with mock.patch.object(main, "TOKEN", token), mock.patch.object(main, "JOBS", Path(temp)):
+                with self.assertRaises(main.HTTPException) as err:
+                    main.download_gcode(folder.name, "Bearer " + token)
+            self.assertEqual(err.exception.status_code, 409)
+
     def test_printer_identity_fails_closed_without_http_request(self):
         import urllib.request
         with mock.patch.object(
