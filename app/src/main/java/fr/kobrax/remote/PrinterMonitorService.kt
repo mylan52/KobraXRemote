@@ -174,6 +174,7 @@ class PrinterMonitorService : Service() {
             val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return
             val small = android.graphics.Bitmap.createScaledBitmap(bitmap, 16, 12, true)
             if (small !== bitmap) bitmap.recycle()
+            if (!polling) { small.recycle(); return }
             val pixels = IntArray(16 * 12)
             small.getPixels(pixels, 0, 16, 0, 0, 16, 12)
             small.recycle()
@@ -286,6 +287,7 @@ class PrinterMonitorService : Service() {
                 text
             }
             val answer = JSONObject(raw).optString("response")
+            if (!polling) return
             val assessment = JSONObject(answer)
             if (assessment.optString("status").equals("anomaly", true)) {
                 val lastAlert = prefs.getLong("camera_ai_last_alert", 0L)
