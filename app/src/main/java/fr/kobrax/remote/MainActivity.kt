@@ -1149,9 +1149,10 @@ class MainActivity : Activity() {
 
     private fun sendStatusNotification(title: String, text: String) {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val printerLabel = prefs.getString("active_printer_profile", "Kobra X")?.takeIf { it.isNotBlank() } ?: "Kobra X"
         val notification = Notification.Builder(this, "kobra_status")
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle(title)
+            .setContentTitle("$printerLabel · $title")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
