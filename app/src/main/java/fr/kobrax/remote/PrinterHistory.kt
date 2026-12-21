@@ -1,0 +1,79 @@
+package fr.kobrax.remote
+
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Bounded local telemetry and event history; authentication tokens are never stored here. */
+object PrinterHistory {
+    private const val EVENTS_KEY = "printer_event_history"
+    private const val SAMPLES_KEY = "printer_telemetry_history"
+    private const val MAX_EVENTS = 200
+    private const val MAX_SAMPLES = 1440
+
+    fun recordEvent(prefs: SharedPreferences, type: String, detail: String) {
+        try {
+            val current = JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]")
+            val safeType = type.take(32)
+            val safeDetail = detail.replace(Regex("\\s+"), " ").trim().take(220)
+            val now = System.currentTimeMillis()
+            val last = current.optJSONObject(0)
+            if (last != null && last.optString("type") == safeType && last.optString("detail") == safeDetail && now - last.optLong("at") < 60_000L) return
+            val updated = JSONArray().put(JSONObject().put("type", safeType).put("detail", safeDetail).put("at", now))
+            for (i in 0 until minOf(current.length(), MAX_EVENTS - 1)) current.optJSONObject(i)?.let { updated.put(it) }
+            prefs.edit().putString(EVENTS_KEY, updated.toString()).apply()
+        } catch (_: Exception) { /* Best-effort only; never block printing. */ }
+    }
+
+    fun recordSample(prefs: SharedPreferences, progress: Int?, nozzle: Float?, bed: Float?) {
+        try {
+            val current = JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]")
+            val now = System.currentTimeMillis()
+            val last = current.optJSONObject(0)
+            if (last != null && now - last.optLong("at") < 45_000L) return
+            val sample = JSONObject().put("at", now)
+            if (progress != null) sample.put("progress", progress.coerceIn(0, 100))
+            if (nozzle != null && nozzle.isFinite() && nozzle in 0f..350f) sample.put("nozzle", nozzle.toDouble())
+            if (bed != null && bed.isFinite() && bed in 0f..150f) sample.put("bed", bed.toDouble())
+            val updated = JSONArray().put(sample)
+            for (i in 0 until minOf(current.length(), MAX_SAMPLES - 1)) current.optJSONObject(i)?.let { updated.put(it) }
+            prefs.edit().putString(SAMPLES_KEY, updated.toString()).apply()
+        } catch (_: Exception) { /* Best-effort only. */ }
+    }
+
+    fun formatEvents(prefs: SharedPreferences): String {
+        val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        if (events.length() == 0) return "Aucun événement enregistré."
+        val dateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM, Locale.FRANCE)
+        return (0 until events.length()).mapNotNull { index ->
+            events.optJSONObject(index)?.let { item ->
+                dateFormat.format(Date(item.optLong("at"))) + "\\n[" + item.optString("type") + "] " + item.optString("detail")
+            }
+        }.joinToString("\\n\\n")
+    }
+
+    fun formatStatistics(prefs: SharedPreferences): String {
+        val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        var completed = 0; var anomalies = 0; var filamentAlerts = 0
+        for (i in 0 until events.length()) when (events.optJSONObject(i)?.optString("type")) {
+            "completed" -> completed++
+            "anomaly" -> anomalies++
+            "filament" -> filamentAlerts++
+        }
+        var nozzleTotal = 0.0; var nozzleCount = 0; var bedTotal = 0.0; var bedCount = 0
+        for (i in 0 until samples.length()) {
+            val sample = samples.optJSONObject(i) ?: continue
+            if (sample.has("nozzle")) { nozzleTotal += sample.optDouble("nozzle"); nozzleCount++ }
+            if (sample.has("bed")) { bedTotal += sample.optDouble("bed"); bedCount++ }
+        }
+        val nozzle = if (nozzleCount > 0) String.format(Locale.FRANCE, "%.1f °C", nozzleTotal / nozzleCount) else "indisponible"
+        val bed = if (bedCount > 0) String.format(Locale.FRANCE, "%.1f °C", bedTotal / bedCount) else "indisponible"
+        return "Événements conservés : " + events.length() + "\\nImpressions terminées détectées : " + completed + "\\nAnomalies détectées : " + anomalies + "\\nAlertes filament : " + filamentAlerts + "\\nÉchantillons de télémétrie : " + samples.length() + "\\nTempérature moyenne buse : " + nozzle + "\\nTempérature moyenne plateau : " + bed + "\\n\\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
+    }
+
+    fun clear(prefs: SharedPreferences) { prefs.edit().remove(EVENTS_KEY).remove(SAMPLES_KEY).apply() }
+}
