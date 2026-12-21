@@ -1,4 +1,3 @@
-import importlib
 import os
 import unittest
 from unittest import mock
@@ -16,6 +15,13 @@ class UpdaterConfigurationTests(unittest.TestCase):
             self.assertEqual(updater.configured_interval_seconds(), 3600)
         with mock.patch.dict(os.environ, {"KX_UPDATE_INTERVAL_HOURS": "9999"}):
             self.assertEqual(updater.configured_interval_seconds(), 168 * 3600)
+
+    def test_invalid_branch_is_rejected_before_network_request(self):
+        with mock.patch.object(updater, "BRANCH", "../outside"), \
+             mock.patch.object(updater, "request") as request:
+            with self.assertRaises(RuntimeError):
+                updater.fetch_latest()
+        request.assert_not_called()
 
     def test_latest_commit_requires_full_git_sha(self):
         with mock.patch.object(updater, "request", return_value=(b'{"sha":"not-a-real-sha"}', {})):
