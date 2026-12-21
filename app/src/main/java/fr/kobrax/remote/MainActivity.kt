@@ -1221,34 +1221,6 @@ class MainActivity : Activity() {
         return if (start < end) minute >= start && minute < end else minute >= start || minute < end
     }
 
-    private fun handleFilamentState(state: String) {
-        if (!monitorActive || state == "—" || state == "Indisponible") return
-        // Notifications and filament event history are owned by PrinterMonitorService.
-        prefs.edit().putString("monitor_filament_state", state.trim().lowercase().take(80)).apply()
-    }
-
-    private fun handlePrinterState(state: String) {
-        if (!monitorActive) return
-        val previous = prefs.getString("monitor_last_state", null)?.lowercase().orEmpty()
-        val previousAt = prefs.getLong("monitor_last_state_at", 0L)
-        val current = state.lowercase()
-        // A stale state after an app/process restart is not reliable evidence of a completed print.
-        val previousIsFresh = previousAt > 0L && System.currentTimeMillis() - previousAt <= 3 * 60_000L
-        val wasPrinting = previousIsFresh &&
-            (previous.contains("printing") || previous.contains("impression") || previous.contains("busy"))
-        val isFinished = current.contains("idle") || current.contains("finished") || current.contains("complete") || current.contains("terminé") || current.contains("ready")
-        if (wasPrinting && isFinished) {
-            // PrinterMonitorService owns notifications while monitoring is active.
-            PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $state.")
-        }
-        val isAnomaly = current.contains("error") || current.contains("failed") || current.contains("fault") || current.contains("anomal")
-        if (isAnomaly && previous != current) {
-            PrinterHistory.recordEvent(prefs, "anomaly", "État signalé par Home Assistant : $state.")
-        }
-        prefs.edit().putString("monitor_last_state", state.take(120))
-            .putLong("monitor_last_state_at", System.currentTimeMillis()).apply()
-    }
-
     private fun saveConfig() {
         host = hostInput.text.toString().trim().trimEnd('/')
 
@@ -1344,13 +1316,14 @@ class MainActivity : Activity() {
                         result["Progression"]?.toFloatOrNull()?.toInt() ?: 0
 
                     progress.progress = percentage.coerceIn(0, 100)
-                    PrinterHistory.recordSample(prefs, percentage, result["Buse"]?.toFloatOrNull(), result["Plateau"]?.toFloatOrNull())
+                    // Background monitoring owns periodic telemetry while active; avoid duplicate samples.
+                    if (!monitorActive) {
+                        PrinterHistory.recordSample(prefs, percentage, result["Buse"]?.toFloatOrNull(), result["Plateau"]?.toFloatOrNull())
+                    }
 
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
                     }
-                    handlePrinterState(result["État"] ?: "—")
-                    handleFilamentState(result["Filament"] ?: "—")
                     prefs.edit().putBoolean("monitor_last_connected", true).apply()
                     KobraStatusWidget.updateWidgets(
                         this@MainActivity,
@@ -1365,7 +1338,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     val wasConnected = prefs.getBoolean("monitor_last_connected", false)
                     // Background monitoring owns connection notifications to avoid duplicate alerts.
-                    if (wasConnected) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
+                    if (wasConnected && !monitorActive) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
                     prefs.edit().putBoolean("monitor_last_connected", false).apply()
                     KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
                     message("Connexion impossible : ${e.message}")
