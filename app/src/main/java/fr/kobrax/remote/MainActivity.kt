@@ -964,23 +964,36 @@ class MainActivity : Activity() {
             val material = field("Matière (PLA, PETG, TPU…)", existing?.optString("material").orEmpty())
             val color = field("Couleur", existing?.optString("color").orEmpty())
             val remaining = field("Poids restant en grammes", existing?.opt("remaining_g")?.toString().orEmpty(), true)
+            val initial = field("Poids initial de la bobine (g)", (existing?.opt("initial_g") ?: existing?.opt("remaining_g"))?.toString().orEmpty(), true)
+            val diameter = field("Diamètre du filament (mm)", existing?.opt("diameter_mm")?.toString() ?: "1.75", true)
+            val slicerProfile = field("Profil filament OrcaSlicer (nom exact, facultatif)", existing?.optString("slicer_profile").orEmpty())
             val price = field("Prix en €/kg", existing?.opt("price_per_kg")?.toString().orEmpty(), true)
-            listOf("Nom", "Matière", "Couleur", "Stock restant (g)", "Prix (€/kg)").forEachIndexed { i, title ->
+            val inputs = listOf(name, material, color, remaining, initial, diameter, slicerProfile, price)
+            listOf("Nom / marque", "Matière", "Couleur", "Stock restant (g)", "Poids initial (g)", "Diamètre (mm)", "Profil OrcaSlicer", "Prix (€/kg)").forEachIndexed { i, title ->
                 panel.addView(label(title, 12f, Color.DKGRAY, true))
-                panel.addView(listOf(name, material, color, remaining, price)[i])
+                panel.addView(inputs[i])
             }
             val dialog = android.app.AlertDialog.Builder(this).setTitle(if (existing == null) "Ajouter une bobine" else "Modifier la bobine")
                 .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Enregistrer", null).create()
             dialog.setOnShowListener { dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val title = name.text.toString().trim().take(80)
                 val grams = remaining.text.toString().trim().replace(',', '.').toFloatOrNull()
+                val initialGrams = initial.text.toString().trim().replace(',', '.').toFloatOrNull()
+                val diameterMm = diameter.text.toString().trim().replace(',', '.').toFloatOrNull()
                 val euros = price.text.toString().trim().replace(',', '.').toFloatOrNull()
-                if (title.isBlank() || grams == null || grams !in 0f..20_000f || euros == null || euros !in 0f..1000f) {
-                    message("Nom, poids restant (0–20 000 g) ou prix (0–1000 €/kg) invalide.")
+                if (title.isBlank() || grams == null || grams !in 0f..20_000f ||
+                    initialGrams == null || initialGrams !in 1f..20_000f || grams > initialGrams ||
+                    diameterMm == null || diameterMm !in 1f..3f ||
+                    euros == null || euros !in 0f..1000f) {
+                    message("Vérifie le nom, les poids (stock ≤ poids initial), le diamètre (1–3 mm) et le prix.")
                     return@setOnClickListener
                 }
                 val item = JSONObject().put("name", title).put("material", material.text.toString().trim().take(40))
-                    .put("color", color.text.toString().trim().take(40)).put("remaining_g", grams.toDouble()).put("price_per_kg", euros.toDouble())
+                    .put("color", color.text.toString().trim().take(40))
+                    .put("remaining_g", grams.toDouble()).put("initial_g", initialGrams.toDouble())
+                    .put("diameter_mm", diameterMm.toDouble())
+                    .put("slicer_profile", slicerProfile.text.toString().trim().take(100))
+                    .put("price_per_kg", euros.toDouble())
                 val updated = org.json.JSONArray()
                 for (i in 0 until items.length()) if (i != index) items.optJSONObject(i)?.let { updated.put(it) }
                 updated.put(item)
@@ -1001,7 +1014,8 @@ class MainActivity : Activity() {
         val labels = (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.let { item ->
             val grams = String.format(java.util.Locale.FRANCE, "%.0f g", item.optDouble("remaining_g"))
             val price = String.format(java.util.Locale.FRANCE, "%.2f €/kg", item.optDouble("price_per_kg"))
-            "${item.optString("name")} · ${item.optString("material")} · ${item.optString("color")} · $grams · $price"
+            "${item.optString("name")} · ${item.optString("material")} · ${item.optString("color")} · " +
+                String.format(java.util.Locale.FRANCE, "%.2f mm", item.optDouble("diameter_mm", 1.75)) + " · $grams · $price"
         } }.toTypedArray()
         android.app.AlertDialog.Builder(this).setTitle("Bobines enregistrées (" + labels.size + ")")
             .setItems(labels) { _, selected ->
