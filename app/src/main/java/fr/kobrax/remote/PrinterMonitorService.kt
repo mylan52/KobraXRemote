@@ -452,8 +452,16 @@ class PrinterMonitorService : Service() {
         return if (start < end) minute >= start && minute < end else minute >= start || minute < end
     }
 
+    private fun alertPreferenceStorageKey(baseKey: String): String {
+        val printer = (prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X").trim().ifBlank { "Kobra X" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(printer.toByteArray(Charsets.UTF_8))
+        val suffix = digest.take(8).joinToString("") { "%02x".format(it) }
+        return "${baseKey}_printer_${suffix}"
+    }
+
     private fun showAlert(title: String, text: String, preferenceKey: String? = null) {
-        if (preferenceKey != null && !prefs.getBoolean(preferenceKey, true)) return
+        if (preferenceKey != null &&
+            !prefs.getBoolean(alertPreferenceStorageKey(preferenceKey), prefs.getBoolean(preferenceKey, true))) return
         // Les anomalies imprimante restent prioritaires, même pendant la plage silencieuse.
         if (isWithinQuietHours() && preferenceKey != "alert_anomaly") return
         val manager = getSystemService(NotificationManager::class.java)
