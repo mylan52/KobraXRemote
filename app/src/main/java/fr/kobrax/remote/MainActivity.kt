@@ -368,6 +368,23 @@ class MainActivity : Activity() {
             }
         }
         root.addView(cameraChangeSwitch)
+        val cameraAiSwitch = Switch(this).apply {
+            text = "Analyse automatique IA locale (toutes les 10 min pendant l'impression)"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("camera_ai_monitor_enabled", false)
+            setOnCheckedChangeListener { button, enabled ->
+                if (enabled && (prefs.getString("local_ai_model", "") ?: "").isBlank()) {
+                    button.isChecked = false
+                    message("Configure d'abord un modèle Ollama compatible vision.")
+                    showLocalAiSettings()
+                } else {
+                    prefs.edit().putBoolean("camera_ai_monitor_enabled", enabled).putLong("camera_ai_last_check", 0L).apply()
+                    message(if (enabled) "Analyse visuelle automatique activée. Les alertes restent informatives." else "Analyse visuelle automatique désactivée.")
+                }
+            }
+        }
+        root.addView(cameraAiSwitch)
+        root.addView(label("L'analyse IA est facultative, utilise le serveur Ollama local configuré, peut se tromper et ne commande jamais l'imprimante.", 11f, Color.LTGRAY))
         root.addView(action("Analyser la caméra avec l'IA locale", false) {
             analyzeCameraWithLocalAi()
         })
@@ -1164,8 +1181,8 @@ class MainActivity : Activity() {
     }
 
     private fun showAlertPreferences() {
-        val keys = arrayOf("alert_completed", "alert_anomaly", "alert_connection", "alert_filament", "alert_first_layer", "alert_stalled", "alert_camera_change")
-        val labels = arrayOf("Impression terminée", "Anomalie imprimante", "Connexion perdue / rétablie", "Fin de filament", "Première couche", "Progression bloquée", "Changement visuel important de la caméra")
+        val keys = arrayOf("alert_completed", "alert_anomaly", "alert_connection", "alert_filament", "alert_first_layer", "alert_stalled", "alert_camera_change", "alert_visual_anomaly")
+        val labels = arrayOf("Impression terminée", "Anomalie imprimante", "Connexion perdue / rétablie", "Fin de filament", "Première couche", "Progression bloquée", "Changement visuel important de la caméra", "Anomalie visuelle signalée par l'IA locale")
         val checked = BooleanArray(keys.size) { prefs.getBoolean(keys[it], true) }
         android.app.AlertDialog.Builder(this).setTitle("Notifications de surveillance")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
