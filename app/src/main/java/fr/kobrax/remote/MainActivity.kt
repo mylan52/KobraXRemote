@@ -986,15 +986,22 @@ class MainActivity : Activity() {
         return finish.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
     }
     private fun showPrinterHistory() {
-        val choices = arrayOf("Statistiques impression", "Journal des événements", "Effacer historique")
+        val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Effacer historique")
         android.app.AlertDialog.Builder(this).setTitle("Historique local KX REMOTE")
             .setItems(choices) { _, selected ->
                 when (selected) {
                     0 -> android.app.AlertDialog.Builder(this).setTitle("Statistiques observées")
                         .setMessage(PrinterHistory.formatStatistics(prefs)).setPositiveButton("Fermer", null).show()
-                    1 -> android.app.AlertDialog.Builder(this).setTitle("Journal des événements")
+                    1 -> {
+                        val chart = TemperatureHistoryView(this, PrinterHistory.temperatureSamples(prefs))
+                        val height = (440 * resources.displayMetrics.density).toInt()
+                        android.app.AlertDialog.Builder(this).setTitle("Historique des températures")
+                            .setView(chart, 12, 8, 12, 8).setPositiveButton("Fermer", null).show()
+                            .window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, height)
+                    }
+                    2 -> android.app.AlertDialog.Builder(this).setTitle("Journal des événements")
                         .setMessage(PrinterHistory.formatEvents(prefs)).setPositiveButton("Fermer", null).show()
-                    2 -> android.app.AlertDialog.Builder(this).setTitle("Effacer les données locales ?")
+                    3 -> android.app.AlertDialog.Builder(this).setTitle("Effacer les données locales ?")
                         .setMessage("Les événements et échantillons de télémétrie seront supprimés. Les profils et fichiers de la bibliothèque ne seront pas touchés.")
                         .setNegativeButton("Annuler", null).setPositiveButton("Effacer") { _, _ ->
                             PrinterHistory.clear(prefs)
@@ -1003,7 +1010,6 @@ class MainActivity : Activity() {
                 }
             }.setNegativeButton("Fermer", null).show()
     }
-
     private fun runNetworkDiagnostics() {
         message("Diagnostic des connexions en cours…")
         thread {
