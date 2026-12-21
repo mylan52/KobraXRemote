@@ -179,7 +179,10 @@ class MainActivity : Activity() {
         }
         root.addView(action("Gérer plusieurs imprimantes / profils", false) { showPrinterProfiles() })
 
-        feedback = label("Prêt", 13f, Color.LTGRAY)
+        feedback = label("Prêt", 13f, Color.LTGRAY).apply {
+            setPadding(12, 8, 12, 8)
+            background = roundedBackground(paletteSurface(), 10f)
+        }
         root.addView(feedback)
         root.addView(gap(12))
 
@@ -203,6 +206,12 @@ class MainActivity : Activity() {
         root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
         filamentSensorEntityInput = EditText(this).apply {
             hint = "binary_sensor.capteur_filament"
+            textSize = 14f
+            setTextColor(paletteText())
+            setHintTextColor(paletteMuted())
+            background = roundedBackground(paletteSurface(), 12f, if (darkTheme) Color.rgb(51, 68, 91) else Color.rgb(211, 221, 234))
+            setPadding(16, 10, 16, 10)
+            minHeight = (48 * resources.displayMetrics.density).toInt()
             setSingleLine(true)
             setText(prefs.getString("filament_sensor_entity", ""))
         }
