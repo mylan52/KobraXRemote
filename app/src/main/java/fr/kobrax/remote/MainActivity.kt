@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
     @Volatile private var timelapseRunning = false
     private var darkTheme = true
     private var monitorActive = false
+    @Volatile private var refreshInFlight = false
     private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
     private var host = "http://100.119.86.121:80"
@@ -1267,7 +1269,8 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
-        if (!::statusText.isInitialized) return
+        if (!::statusText.isInitialized || refreshInFlight) return
+        refreshInFlight = true
 
         statusText.text = "Récupération des données…"
 
@@ -1332,6 +1335,8 @@ class MainActivity : Activity() {
                     KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
                     message("Connexion impossible : ${e.message}")
                 }
+            } finally {
+                refreshInFlight = false
             }
         }
     }
