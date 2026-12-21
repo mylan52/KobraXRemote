@@ -1027,23 +1027,30 @@ class MainActivity : Activity() {
     private fun upload(uri: android.net.Uri) {
         message("Préparation du fichier G-code…")
         thread {
-            var temp: File? = null
+            var tempFile: File? = null
             try {
                 val name = selectedFileName(uri)
-                if (!name.lowercase().endsWith(".gcode") && !name.lowercase().endsWith(".gco")) {
-                    throw IOException("Seuls les fichiers G-code (.gcode, .gco) sont acceptés.")
-                }
-                val tempFile = File(cacheDir, name.replace(Regex("[^A-Za-z0-9._()+ -]"), "_"))
-                temp = tempFile
-                val input = contentResolver.openInputStream(uri)
-                    ?: throw IOException("Impossible de lire le fichier sélectionné.")
-                input.use { source -> tempFile.outputStream().use { output -> source.copyTo(output) } }
-                if (tempFile.length() == 0L || tempFile.length() > 100L * 1024 * 1024) {
-                    throw IOException("Fichier vide ou supérieur à 100 Mo.")
-                }
-                val multipart = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("file", tempFile.name, tempFile.asRequestBody("application/octet-stream".toMediaType()))
+                if (!name.lowercase().endsWith(".gcode") && !name.lowercase().endsWith(".gco")) throw IOException("Seuls les fichiers G-code (.gcode, .gco) sont acceptés.")
+                val temp = File(cacheDir, name.replace(Regex("[^A-Za-z0-9._()+ -]"), "_"))
+                tempFile = temp
+                val input = contentResolver.openInputStream(uri) ?: throw IOException("Impossible de lire le fichier sélectionné.")
+                input.use { source -> temp.outputStream().use { output -> source.copyTo(output) } }
+                sendGcodeFile(temp, deleteWhenFinished = true)
+            } catch (e: Exception) {
+                tempFile?.delete()
+                runOnUiThread { message("Échec de la préparation : ${e.message}") }
+            }
+        }
+    }
+
+    private fun sendGcodeFile(file: File, deleteWhenFinished: Boolean = false) {
+        message("Envoi du G-code à Home Assistant…")
+        thread {
+            try {
+                if (!file.isFile || file.length() == 0L || file.length() > 100L * 1024 * 1024) throw IOException("Fichier absent, vide ou supérieur à 100 Mo.")
+                if (!file.name.lowercase().endsWith(".gcode") && !file.name.lowercase().endsWith(".gco")) throw IOException("Seuls les fichiers G-code (.gcode, .gco) sont acceptés.")
+                val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
                     .addFormDataPart("select", "true")
                     .addFormDataPart("print", "true")
                     .build()
@@ -1051,13 +1058,13 @@ class MainActivity : Activity() {
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw IOException("Envoi refusé (HTTP ${response.code}) : $raw")
                 runOnUiThread {
-                    message("G-code envoyé. Vérifie l'écran de l'imprimante et surveille la première couche.")
+                    message("G-code envoyé à Home Assistant. La demande de démarrage a été transmise ; vérifie l’écran de la Kobra X et surveille la première couche.")
                     refresh()
                 }
             } catch (e: Exception) {
-                runOnUiThread { message("Échec de l'envoi : ${e.message}") }
+                runOnUiThread { message("Échec de l’envoi : ${e.message}") }
             } finally {
-                temp?.delete()
+                if (deleteWhenFinished) file.delete()
             }
         }
     }
@@ -1703,10 +1710,18 @@ class MainActivity : Activity() {
                         "Filament estimé : ${metrics.filamentText}\n" +
                         "Coût estimé : ${cost?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it) } ?: "Indisponible (poids absent du G-code)"}\n" +
                         (if (stats != null) "Statistiques slicer : $stats\n" else "") +
-                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé à partir du poids indiqué dans le G-code et du prix €/kg configuré. L'envoi direct à la Kobra X n'est pas disponible : enregistre le G-code sur ton téléphone."
+                        "G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé à partir du poids indiqué dans le G-code et du prix €/kg configuré. L’envoi utilise Home Assistant / OctoPrint."
                     android.app.AlertDialog.Builder(this).setTitle("G-code prêt").setMessage(info)
                         .setNegativeButton("Fermer", null)
-                        .setPositiveButton("Enregistrer le G-code") { _, _ -> saveGcodeToDevice(gcodeFile) }
+                        .setNeutralButton("Enregistrer") { _, _ -> saveGcodeToDevice(gcodeFile) }
+                        .setPositiveButton("Envoyer et démarrer") { _, _ ->
+                            android.app.AlertDialog.Builder(this)
+                                .setTitle("Confirmer le lancement")
+                                .setMessage("Le G-code sera envoyé à Home Assistant avec une demande de démarrage. Vérifie que le plateau est libre, que le fichier correspond bien à la Kobra X et que l’imprimante est prête.")
+                                .setNegativeButton("Annuler", null)
+                                .setPositiveButton("Confirmer l’envoi") { _, _ -> sendGcodeFile(gcodeFile) }
+                                .show()
+                        }
                         .show()
                     message("Tranchage terminé. G-code prêt à être enregistré.")
                 }
