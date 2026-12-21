@@ -95,6 +95,7 @@ class ModelPreviewDialog(
     private lateinit var cutHeightInput: EditText
     private lateinit var cutKeepAbove: CheckBox
     private var alignLargestFace = false
+    private var orientationAnalysisSummary = ""
     private var selectedFaceNormal: FloatArray? = null
     private lateinit var duplicateInput: EditText
     private lateinit var positionXInput: EditText
@@ -1549,7 +1550,11 @@ class ModelPreviewDialog(
         textOperation?.let { source = applyTextToMesh(source, textContent, textDepth, it) }
         var transformed = source.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
         if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
-        else if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
+        else if (alignLargestFace) {
+            val result = transformed.bestPrintOrientation(offsetX, offsetY, offsetZ)
+            transformed = result.first
+            orientationAnalysisSummary = result.second
+        }
         val displayed = transformed.duplicated(duplicateCount)
         lastPreparedMesh = displayed
         preview.setModel(displayed)
@@ -1814,8 +1819,8 @@ class ModelPreviewDialog(
                     val b = (lastPreparedMesh ?: model).bounds
                     info.text = String.format(
                         java.util.Locale.FRANCE,
-                        "Dimensions : %.1f × %.1f × %.1f mm\nTriangles : %,d\nGlisse pour faire pivoter · Pince pour zoomer",
-                        b[3] - b[0], b[4] - b[1], b[5] - b[2], model.triangleCount
+                        "Dimensions : %.1f × %.1f × %.1f mm\nTriangles : %,d\n%s\nGlisse pour faire pivoter · Pince pour zoomer",
+                        b[3] - b[0], b[4] - b[1], b[5] - b[2], model.triangleCount, orientationAnalysisSummary
                     )
                 }
             } catch (e: Exception) {
