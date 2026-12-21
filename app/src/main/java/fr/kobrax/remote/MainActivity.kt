@@ -995,6 +995,7 @@ class MainActivity : Activity() {
                     1 -> {
                         val chart = TemperatureHistoryView(this, PrinterHistory.temperatureSamples(prefs))
                         val height = (440 * resources.displayMetrics.density).toInt()
+                        chart.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, height)
                         android.app.AlertDialog.Builder(this).setTitle("Historique des températures")
                             .setView(chart, 12, 8, 12, 8).setPositiveButton("Fermer", null).show()
                             .window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, height)
