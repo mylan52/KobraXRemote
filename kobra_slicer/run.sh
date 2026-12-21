@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 mkdir -p /share/kobra_slicer/uploads /share/kobra_slicer/output /share/kobra_slicer/jobs /share/kobra_slicer/config
-ADDON_VERSION="$(sed -n 's/^version:[[:space:]]*"\\([^"]*\\)".*/\\1/p' /addons/kobra_slicer/config.yaml 2>/dev/null | head -n 1)"
+ADDON_VERSION="$(sed -n 's/^version:[[:space:]]*"\([^"]*\)".*/\1/p' /addons/kobra_slicer/config.yaml 2>/dev/null | head -n 1)"
 export KOBRA_ADDON_VERSION="${ADDON_VERSION:-unknown}"
 export KX_GITHUB_TOKEN="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("github_token", ""))')"
 export KX_AUTO_UPDATE="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("auto_update", True))')"
