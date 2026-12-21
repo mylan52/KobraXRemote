@@ -97,6 +97,17 @@ def job_folder(job_id: str) -> Path:
     return path
 
 
+def prepare_slice_output(folder: Path) -> Path:
+    """Remove prior output before a retry so an old G-code can never masquerade as a new slice."""
+    output_dir = folder / "output"
+    if output_dir.is_symlink() or output_dir.is_file():
+        output_dir.unlink()
+    elif output_dir.exists():
+        shutil.rmtree(output_dir)
+    output_dir.mkdir()
+    return output_dir
+
+
 def profile_status():
     return {
         "machine": (MACHINE_DIR / (MACHINE + ".json")).is_file(),
@@ -393,8 +404,10 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     if len(models) != 1:
         raise HTTPException(400, "Le fichier modèle est absent ou ambigu.")
 
-    output_dir = folder / "output"
-    output_dir.mkdir(exist_ok=True)
+    output_dir = prepare_slice_output(folder)
+    (folder / "job.json").write_text(json.dumps({
+        "id": job_id, "status": "slicing", "process": process_name, "filament": filament_name
+    }))
     machine_file = MACHINE_DIR / (MACHINE + ".json")
     process_file = PROCESS_DIR / PROCESS_PRESETS[process_name]
     filament_file = FILAMENT_DIR / FILAMENT_PRESETS[filament_name]
@@ -481,8 +494,10 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
                     if original_filament_settings is not None:
                         filament_file.write_bytes(original_filament_settings)
     except subprocess.TimeoutExpired:
+        (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "error": "timeout"}))
         raise HTTPException(504, "Tranchage interrompu après 30 minutes.")
     except (OSError, ValueError) as exc:
+        (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "error": str(exc)[:500]}))
         raise HTTPException(503, f"Impossible de préparer ou démarrer OrcaSlicer : {exc}")
     log = (result.stdout + "\n" + result.stderr)[-16000:]
     (folder / "slice.log").write_text(log)
@@ -493,6 +508,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
 
     gcode = next(iter(output_dir.glob("*.gcode")), None)
     if gcode is None:
+        (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "error": "no_gcode"}))
         raise HTTPException(500, "OrcaSlicer n'a généré aucun G-code. Consultez le journal.")
     stats = {}
     stats_file = next(iter(output_dir.glob("*statistics*.json")), None)
