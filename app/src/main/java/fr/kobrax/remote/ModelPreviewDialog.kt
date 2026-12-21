@@ -806,7 +806,6 @@ class ModelPreviewDialog(
                     offsetX = 0f; offsetY = 0f; offsetZ = 0f
                     positionXInput.setText("0"); positionYInput.setText("0"); positionZInput.setText("0")
                     updateTransformedPreview()
-                    info.text = "Disposition automatique : $count exemplaire(s), espacés et centrés en grille. Vérifie les limites du plateau."
                 }
             }
         })
@@ -1564,8 +1563,8 @@ class ModelPreviewDialog(
         val dimensions = String.format(java.util.Locale.FRANCE,
             "%d exemplaire(s) · encombrement %.1f × %.1f × %.1f mm · X %.0f° / Y %.0f° / Z %.0f°",
             duplicateCount, sizeX, sizeY, sizeZ, rotationX, rotationY, rotationZ)
-        info.text = if (outside) "$dimensions\\n⚠ Hors volume Kobra X (260 × 260 × 260 mm) : réduis ou réoriente le modèle."
-            else "$dimensions\\nDans le volume nominal Kobra X (260 × 260 × 260 mm). Vérifie aussi les supports et les marges."
+        info.text = if (outside) "$dimensions\n⚠ Hors volume Kobra X (260 × 260 × 260 mm) : réduis ou réoriente le modèle."
+            else "$dimensions\nDans le volume nominal Kobra X (260 × 260 × 260 mm). Vérifie aussi les supports et les marges."
     }
 
     private fun exportSplitParts(): List<File> {
