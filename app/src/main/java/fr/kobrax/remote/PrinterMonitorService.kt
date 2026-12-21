@@ -127,6 +127,60 @@ class PrinterMonitorService : Service() {
         }
     }
 
+    private fun checkCameraImageChange(host: String, token: String, now: Long) {
+        if (!prefs.getBoolean("camera_change_alert_enabled", false)) return
+        val lastCheck = prefs.getLong("camera_change_last_sample", 0L)
+        if (now - lastCheck < 5 * 60_000L) return
+        prefs.edit().putLong("camera_change_last_sample", now).apply()
+        val entity = (prefs.getString("camera_entity", "camera.anycubic_kobra_x_camera") ?: "").trim()
+        if (!entity.matches(Regex("^camera\\.[a-zA-Z0-9_]+$"))) return
+        try {
+            val request = Request.Builder().url("$host/api/camera_proxy/$entity")
+                .header("Authorization", "Bearer $token").header("Accept", "image/*").get().build()
+            val bytes = client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return
+                val body = response.body ?: return
+                if (body.contentLength() > 8L * 1024 * 1024) return
+                body.bytes().takeIf { it.isNotEmpty() && it.size <= 8 * 1024 * 1024 } ?: return
+            }
+            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
+            val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return
+            val small = android.graphics.Bitmap.createScaledBitmap(bitmap, 16, 12, true)
+            if (small !== bitmap) bitmap.recycle()
+            val pixels = IntArray(16 * 12)
+            small.getPixels(pixels, 0, 16, 0, 0, 16, 12)
+            small.recycle()
+            val luminance = ByteArray(pixels.size) { index ->
+                val color = pixels[index]
+                (((android.graphics.Color.red(color) * 30 +
+                    android.graphics.Color.green(color) * 59 +
+                    android.graphics.Color.blue(color) * 11) / 100).coerceIn(0, 255)).toByte()
+            }
+            val previous = try {
+                android.util.Base64.decode(prefs.getString("camera_change_reference", ""), android.util.Base64.NO_WRAP)
+            } catch (_: Exception) { ByteArray(0) }
+            if (previous.size == luminance.size) {
+                var changed = 0
+                for (index in luminance.indices) {
+                    if (kotlin.math.abs((luminance[index].toInt() and 0xff) - (previous[index].toInt() and 0xff)) >= 32) changed++
+                }
+                val lastAlert = prefs.getLong("camera_change_last_alert", 0L)
+                if (changed >= 58 && now - lastAlert >= 30 * 60_000L) {
+                    showAlert(
+                        "Changement visuel de la caméra",
+                        "L'image de la Kobra X a changé de façon importante depuis le dernier contrôle. Vérifie le cliché et l'impression.",
+                        "alert_camera_change"
+                    )
+                    PrinterHistory.recordEvent(prefs, "camera_change", "Changement visuel important détecté sur la caméra ; vérification manuelle recommandée.")
+                    prefs.edit().putLong("camera_change_last_alert", now).apply()
+                }
+            }
+            prefs.edit().putString("camera_change_reference", android.util.Base64.encodeToString(luminance, android.util.Base64.NO_WRAP)).apply()
+        } catch (_: Exception) {
+            // Camera access is optional: never interrupt printer monitoring on camera failure.
+        }
+    }
+
     private fun pollHomeAssistant() {
         if (!polling || pollInFlight) return
         pollInFlight = true
@@ -189,6 +243,10 @@ class PrinterMonitorService : Service() {
                 } catch (_: Exception) { 0 }
                 if (!polling) return@thread
                 val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
+                if (isPrintingNow) checkCameraImageChange(host, token, System.currentTimeMillis())
+                else if (prefs.getBoolean("camera_change_alert_enabled", false)) {
+                    prefs.edit().remove("camera_change_reference").putLong("camera_change_last_sample", 0L).apply()
+                }
                 val activePrinterName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
                 if (prefs.getString("monitor_progress_printer", "") != activePrinterName) {
                     prefs.edit().putString("monitor_progress_printer", activePrinterName)
