@@ -28,10 +28,10 @@ options:
   update_interval_hours: 24
 schema:
   api_token: password
-  max_upload_mb: int
+  max_upload_mb: int(1, 2000)
   printer_host: str
   printer_tls_fingerprint: str
   auto_update: bool
   github_token: password
   update_branch: str
-  update_interval_hours: int
+  update_interval_hours: int(1, 168)
