@@ -11,7 +11,7 @@
 - Prevent a tampered job metadata filename from escaping the job output directory during G-code download; reject symbolic links.
 - Clear a previous G-code result before retrying a slice and mark the job as `slicing`/`error`, so a failed retry cannot expose an older G-code as the new result.
 - Clamp slicer upload limits to 1–2000 MB and validate add-on option ranges.
-- Harden the private-repository updater with bounded polling intervals, validated branch names and full Git commit SHA verification.
+- Harden the private-repository updater with bounded polling intervals, validated branch names and full Git commit SHA verification. Branch names containing `/` are URL-encoded correctly.
 - Add regression tests for upload limits, job metadata/path validation and updater configuration.
 
 ### Slicer add-on 0.5.7
