@@ -2,18 +2,12 @@ workflows:
   android-debug:
     name: Kobra X Remote Debug APK
     max_build_duration: 30
-    instance_type: linux
+    instance_type: mac_mini_m2
     environment:
       java: 17
     scripts:
       - name: Make gradlew executable
-        script: |
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-          else
-            echo "No gradlew found"
-            exit 1
-          fi
+        script: chmod +x gradlew
       - name: Build debug APK
         script: ./gradlew assembleDebug --no-daemon --stacktrace
     artifacts:
