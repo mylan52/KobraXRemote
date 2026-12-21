@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.3 — 2026-12-21
+
+### Improved
+- Quiet hours now also apply to notifications generated while the app is open; printer anomaly alerts remain exempt.
+- Different foreground alert types use distinct notification identifiers, preventing one alert from replacing another.
+
+
 ## 1.2.2 — 2026-12-21
 
 ### Added
