@@ -5,6 +5,11 @@
 ### Fixed
 - The foreground connection-lost notification now respects the dedicated connection-alert preference, matching background monitoring.
 - The quiet-hours dialog explicitly explains that identical start and end times mean silence all day.
+- Background monitoring now establishes a fresh printer-state baseline after service recreation, preventing stale states from generating false completion alerts.
+- Foreground polling no longer duplicates notifications already handled by the background monitoring service.
+- Temperature charts show only samples belonging to the currently selected printer.
+- The background service ignores late polling results after it has been stopped.
+- Slicer add-on 0.5.4 automatically removes inactive job folders after 14 days without access; viewing, slicing or downloading a job renews its retention period.
 
 
 ## 1.2.3 — 2026-12-21
