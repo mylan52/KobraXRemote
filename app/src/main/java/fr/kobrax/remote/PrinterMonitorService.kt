@@ -179,6 +179,12 @@ class PrinterMonitorService : Service() {
                     state("sensor.anycubic_kobra_x_progress", host, token).toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                 } catch (_: Exception) { 0 }
                 val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
+                val activePrinterName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+                if (prefs.getString("monitor_progress_printer", "") != activePrinterName) {
+                    prefs.edit().putString("monitor_progress_printer", activePrinterName)
+                        .putInt("monitor_progress_last", -1).putBoolean("monitor_first_layer_alerted", false)
+                        .putBoolean("monitor_stall_alerted", false).apply()
+                }
                 if (isPrintingNow && progress in 1..5 && !prefs.getBoolean("monitor_first_layer_alerted", false)) {
                     showAlert("Première couche en cours", "Vérifie visuellement l'adhérence et le dépôt de la première couche.")
                     PrinterHistory.recordEvent(prefs, "first_layer", "Début de la première couche ; vérification visuelle recommandée.")
