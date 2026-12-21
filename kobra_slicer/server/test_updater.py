@@ -1,0 +1,32 @@
+import importlib
+import os
+import unittest
+from unittest import mock
+
+import updater
+
+
+class UpdaterConfigurationTests(unittest.TestCase):
+    def test_invalid_update_interval_uses_safe_default(self):
+        with mock.patch.dict(os.environ, {"KX_UPDATE_INTERVAL_HOURS": "invalid"}):
+            self.assertEqual(updater.configured_interval_seconds(), 24 * 3600)
+
+    def test_update_interval_is_bounded(self):
+        with mock.patch.dict(os.environ, {"KX_UPDATE_INTERVAL_HOURS": "-50"}):
+            self.assertEqual(updater.configured_interval_seconds(), 3600)
+        with mock.patch.dict(os.environ, {"KX_UPDATE_INTERVAL_HOURS": "9999"}):
+            self.assertEqual(updater.configured_interval_seconds(), 168 * 3600)
+
+    def test_latest_commit_requires_full_git_sha(self):
+        with mock.patch.object(updater, "request", return_value=(b'{"sha":"not-a-real-sha"}', {})):
+            with self.assertRaises(RuntimeError):
+                updater.fetch_latest()
+
+    def test_latest_commit_accepts_full_git_sha(self):
+        expected = "a" * 40
+        with mock.patch.object(updater, "request", return_value=((f'{{"sha":"{expected}"}}').encode(), {})):
+            self.assertEqual(updater.fetch_latest(), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()
