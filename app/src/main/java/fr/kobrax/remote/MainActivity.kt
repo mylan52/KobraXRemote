@@ -1166,7 +1166,7 @@ class MainActivity : Activity() {
 
     private fun enableMonitoring() {
         monitorActive = true
-        prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).remove("monitor_last_state").remove("monitor_last_state_at").apply()
+        prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).apply()
         createNotificationChannel()
         KobraStatusWidget.updateWidgets(this, "Surveillance active · connexion en attente", 0)
         startMonitorService()
@@ -1209,16 +1209,6 @@ class MainActivity : Activity() {
         pendingProfileBackupPassword?.fill(0.toChar())
         pendingProfileBackupPassword = null
         super.onDestroy()
-    }
-
-    private fun isWithinQuietHours(): Boolean {
-        if (!prefs.getBoolean("quiet_hours_enabled", false)) return false
-        val start = prefs.getInt("quiet_hours_start", 22 * 60).coerceIn(0, 1439)
-        val end = prefs.getInt("quiet_hours_end", 7 * 60).coerceIn(0, 1439)
-        if (start == end) return true
-        val now = java.util.Calendar.getInstance()
-        val minute = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
-        return if (start < end) minute >= start && minute < end else minute >= start || minute < end
     }
 
     private fun saveConfig() {
