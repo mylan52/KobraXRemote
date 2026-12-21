@@ -1124,6 +1124,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pendingProfileBackupPassword?.fill(0.toChar())
+        pendingProfileBackupPassword = null
         super.onDestroy()
     }
 
