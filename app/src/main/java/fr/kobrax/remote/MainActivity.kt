@@ -552,6 +552,29 @@ class MainActivity : Activity() {
             finally { password.fill(0.toChar()) }
         }
     }
+    private fun showHomeAssistantConfigDialog() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 4) }
+        val address = EditText(this).apply { hint = "Adresse Home Assistant"; setSingleLine(true); setText(host) }
+        val token = EditText(this).apply { hint = "Jeton longue durée Home Assistant"; inputType = textPasswordType(); setText(prefs.getString("token", "")) }
+        panel.addView(label("Adresse privée ou Tailscale (port 80)", 12f, Color.DKGRAY, true)); panel.addView(address)
+        panel.addView(label("Jeton HA — conservé chiffré sur le téléphone", 12f, Color.DKGRAY, true)); panel.addView(token)
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Configurer Home Assistant")
+            .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Enregistrer", null).create()
+        dialog.setOnShowListener { dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val newHost = address.text.toString().trim().trimEnd('/')
+            val newToken = token.text.toString().trim()
+            if (!isAllowedHomeAssistantUrl(newHost) || newToken.isBlank()) {
+                message("Adresse refusée ou jeton HA manquant. Utilise une adresse privée/Tailscale valide.")
+                return@setOnClickListener
+            }
+            host = newHost
+            prefs.edit().putString("host", newHost).putString("token", newToken).apply()
+            dialog.dismiss()
+            refresh()
+            message("Configuration Home Assistant enregistrée de manière chiffrée.")
+        } }
+        dialog.show()
+    }
     private fun showConfigurationAssistant() {
         val haOk = isAllowedHomeAssistantUrl(host) && (prefs.getString("token", "") ?: "").isNotBlank()
         val slicerUrl = (prefs.getString("slicer_url", "") ?: "").trim()
@@ -568,7 +591,7 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this).setTitle("Assistant KX REMOTE").setMessage(summary)
             .setItems(arrayOf("Configurer Home Assistant", "Configurer le slicer", "Gérer les imprimantes", "Gérer le stock filament", "Activer / désactiver la surveillance")) { _, choice ->
                 when (choice) {
-                    0 -> message("Ouvre l’onglet Réglages pour modifier Home Assistant.")
+                    0 -> showHomeAssistantConfigDialog()
                     1 -> showSlicerSettings()
                     2 -> showPrinterProfiles()
                     3 -> showFilamentInventory()
