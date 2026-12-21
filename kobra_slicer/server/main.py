@@ -321,6 +321,9 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     status = profile_status()
     if not status["engine"] or not status["machine"]:
         raise HTTPException(503, f"Moteur/profil machine indisponible : {status}")
+    for key in ("process", "filament", "infill_pattern", "support_type", "support_style"):
+        if key in options and not isinstance(options[key], str):
+            raise HTTPException(400, f"Le paramètre « {key} » doit être une chaîne de caractères.")
     process_name = options.get("process", "0.20mm Standard")
     filament_name = options.get("filament", "Anycubic PLA")
     layer_height = options.get("layer_height")
@@ -334,7 +337,8 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     support_on_bed = options.get("support_on_build_plate_only", False)
     try:
         integer_options = ("infill", "plate", "wall_loops", "top_shell_layers",
-                           "bottom_shell_layers", "support_threshold_angle")
+                           "bottom_shell_layers", "support_threshold_angle",
+                           "support_base_pattern_spacing")
         if any(isinstance(options.get(key), bool) for key in integer_options if key in options):
             raise ValueError("bool is not an integer option")
         infill = int(options.get("infill", 15))
