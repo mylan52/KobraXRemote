@@ -1215,6 +1215,10 @@ class MainActivity : Activity() {
     }
 
     private fun enableMonitoring() {
+        if (isOfflineMode()) {
+            message("Désactive d'abord le mode hors ligne pour activer la surveillance.")
+            return
+        }
         monitorActive = true
         prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).apply()
         KobraStatusWidget.updateWidgets(this, "Surveillance active · connexion en attente", 0)
@@ -1241,7 +1245,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         val wasMonitoring = monitorActive
-        monitorActive = prefs.getBoolean("monitor_enabled", monitorActive)
+        monitorActive = prefs.getBoolean("monitor_enabled", monitorActive) && !isOfflineMode()
         if (wasMonitoring != monitorActive) buildUi()
         if (monitorActive) {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
