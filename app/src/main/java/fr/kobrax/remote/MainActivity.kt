@@ -1120,15 +1120,23 @@ class MainActivity : Activity() {
                 return null
             }
             if (!isAllowedHomeAssistantUrl(currentHost) || currentHaToken.isBlank()) {
-                message("Enregistre d'abord une adresse Home Assistant privée/Tailscale valide et un jeton HA.")
+                message("Renseigne une adresse Home Assistant privée/Tailscale valide et un jeton HA dans Réglages.")
                 return null
             }
-            if (!isAllowedSlicerUrl(currentSlicerUrl) || currentSlicerToken.length < 32) {
-                message("Configure d'abord l'adresse du slicer sur le port 8098 et son jeton API (32 caractères minimum).")
+            if (currentSlicerUrl.isNotBlank() && !isAllowedSlicerUrl(currentSlicerUrl)) {
+                message("L'adresse du slicer est invalide. Utilise une adresse privée sur le port 8098.")
+                return null
+            }
+            if (currentSlicerToken.isNotBlank() && currentSlicerToken.length < 32) {
+                message("Le jeton API du slicer doit contenir au moins 32 caractères.")
+                return null
+            }
+            if (currentSlicerUrl.isNotBlank() != currentSlicerToken.isNotBlank()) {
+                message("Renseigne à la fois l'adresse et le jeton du slicer, ou laisse les deux vides.")
                 return null
             }
             return JSONObject()
-                .put("name", name.take(40))
+                .put("name", name.trim().take(40))
                 .put("ha_host", currentHost)
                 .put("ha_token", currentHaToken)
                 .put("slicer_url", currentSlicerUrl)
@@ -1164,38 +1172,38 @@ class MainActivity : Activity() {
             return true
         }
 
-        panel.addView(action("Ajouter une imprimante", true) {
+        panel.addView(action("Enregistrer la configuration actuelle", true) {
             val nameInput = EditText(this).apply {
                 hint = "Nom, ex. Kobra X atelier"
                 setSingleLine(true)
             }
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Nouvelle imprimante")
+            val addDialog = android.app.AlertDialog.Builder(this)
+                .setTitle("Enregistrer une imprimante")
+                .setMessage("La configuration Home Assistant actuelle sera enregistrée. Le slicer est facultatif.")
                 .setView(nameInput)
                 .setNegativeButton("Annuler", null)
                 .setPositiveButton("Enregistrer", null)
-                .create().also { addDialog ->
-                    addDialog.setOnShowListener {
-                        addDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                            val profile = currentConfiguration(nameInput.text.toString().trim())
-                                ?: return@setOnClickListener
-                            if (!persistProfile(profile)) return@setOnClickListener
-                            host = profile.optString("ha_host")
-                            prefs.edit()
-                                .putString("host", profile.optString("ha_host"))
-                                .putString("token", profile.optString("ha_token"))
-                                .putString("slicer_url", profile.optString("slicer_url"))
-                                .putString("slicer_token", profile.optString("slicer_token"))
-                                .putString("active_printer_profile", profile.optString("name"))
-                                .apply()
-                            addDialog.dismiss()
-                            dialog.dismiss()
-                            message("Imprimante « ${profile.optString("name")} » enregistrée et activée.")
-                            dialogRefreshAfterPrinterProfile()
-                        }
-                    }
-                    addDialog.show()
+                .create()
+            addDialog.setOnShowListener {
+                addDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val profile = currentConfiguration(nameInput.text.toString())
+                        ?: return@setOnClickListener
+                    if (!persistProfile(profile)) return@setOnClickListener
+                    host = profile.optString("ha_host")
+                    prefs.edit()
+                        .putString("host", profile.optString("ha_host"))
+                        .putString("token", profile.optString("ha_token"))
+                        .putString("slicer_url", profile.optString("slicer_url"))
+                        .putString("slicer_token", profile.optString("slicer_token"))
+                        .putString("active_printer_profile", profile.optString("name"))
+                        .apply()
+                    addDialog.dismiss()
+                    dialog.dismiss()
+                    message("Configuration « ${profile.optString("name")} » enregistrée et activée.")
+                    dialogRefreshAfterPrinterProfile()
                 }
+            }
+            addDialog.show()
         })
 
         panel.addView(action("Mettre à jour le profil sélectionné", false) {
@@ -1227,7 +1235,7 @@ class MainActivity : Activity() {
             val selectedSlicerUrl = selected.optString("slicer_url").trim().trimEnd('/')
             val selectedSlicerToken = selected.optString("slicer_token")
             if (!isAllowedHomeAssistantUrl(selectedHost) || selectedHaToken.isBlank() ||
-                !isAllowedSlicerUrl(selectedSlicerUrl) || selectedSlicerToken.length < 32) {
+                (selectedSlicerUrl.isNotBlank() && !isAllowedSlicerUrl(selectedSlicerUrl)) || (selectedSlicerToken.isNotBlank() && selectedSlicerToken.length < 32) || (selectedSlicerUrl.isNotBlank() != selectedSlicerToken.isNotBlank())) {
                 message("Profil incomplet : vérifie l'adresse HA, le jeton HA, l'URL du slicer et son jeton API.")
                 return@action
             }
