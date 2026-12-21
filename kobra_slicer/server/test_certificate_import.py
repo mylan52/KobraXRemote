@@ -143,6 +143,42 @@ class CertificateImportTests(unittest.TestCase):
                     main.download_gcode(folder.name, "Bearer " + token)
             self.assertEqual(err.exception.status_code, 409)
 
+    def test_job_metadata_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root / "0123456789abcdef"
+            folder.mkdir()
+            outside = root / "outside.json"
+            outside.write_text('{"status":"sliced"}')
+            try:
+                (folder / "job.json").symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symbolic links are unavailable on this platform")
+            token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            with mock.patch.object(main, "TOKEN", token), mock.patch.object(main, "JOBS", root):
+                with self.assertRaises(main.HTTPException) as err:
+                    main.get_job(folder.name, "Bearer " + token)
+            self.assertEqual(err.exception.status_code, 409)
+
+    def test_gcode_download_rejects_symlinked_output_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root / "0123456789abcdef"
+            folder.mkdir()
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "print.gcode").write_text("G28\\n")
+            (folder / "job.json").write_text(json.dumps({"status": "sliced", "gcode": "print.gcode"}))
+            try:
+                (folder / "output").symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symbolic links are unavailable on this platform")
+            token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            with mock.patch.object(main, "TOKEN", token), mock.patch.object(main, "JOBS", root):
+                with self.assertRaises(main.HTTPException) as err:
+                    main.download_gcode(folder.name, "Bearer " + token)
+            self.assertEqual(err.exception.status_code, 404)
+
     def test_printer_identity_fails_closed_without_http_request(self):
         import urllib.request
         with mock.patch.object(
