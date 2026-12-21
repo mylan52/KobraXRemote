@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import hmac
+import math
 import re
 import shutil
 import ssl
@@ -345,7 +346,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         raise HTTPException(400, "Type de support invalide.")
     if support_style not in {"default", "grid", "snug", "organic", "tree_slim", "tree_strong", "tree_hybrid"}:
         raise HTTPException(400, "Style de support invalide.")
-    if not 0 <= support_angle <= 90 or not __import__("math").isfinite(support_spacing) or not 0.5 <= support_spacing <= 10:
+    if not 0 <= support_angle <= 90 or not math.isfinite(support_spacing) or not 0.5 <= support_spacing <= 10:
         raise HTTPException(400, "Angle ou espacement des supports invalide.")
     if process_name not in PROCESS_PRESETS or not (PROCESS_DIR / PROCESS_PRESETS[process_name]).is_file():
         raise HTTPException(400, "Profil de qualité indisponible.")
