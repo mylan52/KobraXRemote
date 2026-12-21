@@ -39,7 +39,7 @@ Le script ne déclenche aucune action sur l'imprimante. Ne jamais publier ni par
 
 ## API
 
-- `GET /health` : disponibilité du moteur et état des profils (sans authentification).
+- `GET /health` : disponibilité du moteur, état des profils, version de l'add-on et état de l'auto-updater (sans authentification). Aucun identifiant GitHub ni SHA privé n'est exposé.
 - `GET /api/profiles` : profils de couche et filaments disponibles (Bearer requis).
 - `GET /api/printer/status` : volontairement désactivé (HTTP 503). Le bootstrap des identifiants MQTT utilise actuellement HTTP non chiffré ; la présence d'un certificat MQTT ne protège pas cet échange initial. Aucun identifiant n'est demandé à l'imprimante.
 - `GET /api/printer/identify` : volontairement désactivé (HTTP 503). L'endpoint Anycubic `/info` transmet un jeton LAN tournant en HTTP non chiffré ; aucune requête n'est donc envoyée tant qu'un mécanisme de bootstrap authentifié/chiffré n'a pas été vérifié.
