@@ -16,6 +16,17 @@ android {
         versionName = "1.1.2"
     }
 
+    // Clé de signature de débogage stable pour permettre les mises à jour APK
+    // successives depuis Codemagic sans désinstaller l'application.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("kxremote-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
