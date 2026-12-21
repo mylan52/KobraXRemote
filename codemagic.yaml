@@ -5,16 +5,17 @@ workflows:
     instance_type: mac_mini_m2
     environment:
       java: 17
-      vars:
-        GRADLE_OPTS: "-Dorg.gradle.daemon=false"
     scripts:
       - name: Make gradlew executable
         script: chmod +x gradlew
       - name: Build debug APK
         script: |
+          set -e
           unset JAVA_TOOL_OPTIONS
           unset _JAVA_OPTIONS
-          export GRADLE_OPTS="-Dorg.gradle.daemon=false"
+          unset GRADLE_OPTS
+          # Force clean JVM opts inside wrapper
+          sed -i.bak 's/^DEFAULT_JVM_OPTS=.*/DEFAULT_JVM_OPTS="-Xmx1536m"/' gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
     artifacts:
       - app/build/outputs/apk/debug/*.apk
