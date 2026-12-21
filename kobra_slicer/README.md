@@ -2,7 +2,9 @@
 
 [![Ajouter le dépôt à Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmylan52%2FKobraXRemote)
 
-Le service embarque OrcaSlicer 2.5.4 et les profils officiels Anycubic, dont **Anycubic Kobra X 0.4 nozzle**. Il expose une API privée sur le port TCP 8098.\n\n> **Important :** le bouton ouvre la boîte de dialogue officielle d'ajout de dépôt Home Assistant. Le dépôt GitHub étant privé, Supervisor ne peut pas le cloner directement ; il faudra un dépôt public dédié pour permettre l'installation en un clic.
+Le service embarque OrcaSlicer 2.5.4 et les profils officiels Anycubic, dont **Anycubic Kobra X 0.4 nozzle**. Il expose une API privée sur le port TCP 8098.
+
+> **Important :** le bouton ouvre la boîte de dialogue officielle d'ajout de dépôt Home Assistant. Le dépôt GitHub étant privé, Supervisor ne peut pas le cloner directement ; il faudra un dépôt public dédié pour permettre l'installation en un clic.
 
 ## Installation sur Home Assistant OS
 
