@@ -7,6 +7,7 @@
 - Use the background monitoring service as the single source of printer notifications while monitoring is enabled, preventing duplicate foreground/background alerts.
 - Record filament-runout events in the persistent history from background monitoring.
 - Filter temperature charts to the active printer instead of mixing telemetry from multiple printers.
+- Extend printer statistics to include first-layer reminders, stalled-progress alerts and connection events.
 - Ignore late polling results after the background service has been stopped.
 
 ### Slicer add-on 0.5.5
