@@ -1414,7 +1414,9 @@ class MainActivity : Activity() {
                 }
                 val chars = pin.toCharArray()
                 val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
-                val hash = deriveSensitivePin(chars, salt)
+                val hash = try { deriveSensitivePin(chars, salt) } finally { chars.fill('\u0000') }
+                first.text?.clear()
+                second.text?.clear()
                 prefs.edit()
                     .putString("sensitive_pin_salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
                     .putString("sensitive_pin_hash", android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP))
