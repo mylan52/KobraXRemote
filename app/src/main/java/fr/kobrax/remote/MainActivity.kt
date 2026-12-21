@@ -1227,16 +1227,8 @@ class MainActivity : Activity() {
 
     private fun handleFilamentState(state: String) {
         if (!monitorActive || state == "—" || state == "Indisponible") return
-        val previous = prefs.getString("monitor_filament_state", null)?.lowercase().orEmpty()
-        val current = state.trim().lowercase()
-        val detected = current in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
-        val wasDetected = previous in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
-        // The foreground service is the single alert source while monitoring is enabled.
-        if (detected && !wasDetected && !monitorActive && prefs.getBoolean("alert_filament", true) && !isWithinQuietHours()) {
-            sendStatusNotification("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
-            PrinterHistory.recordEvent(prefs, "filament", "Fin de filament détectée par Home Assistant.")
-        }
-        prefs.edit().putString("monitor_filament_state", current.take(80)).apply()
+        // Notifications and filament event history are owned by PrinterMonitorService.
+        prefs.edit().putString("monitor_filament_state", state.trim().lowercase().take(80)).apply()
     }
 
     private fun createNotificationChannel() {
