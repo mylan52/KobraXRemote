@@ -12,8 +12,8 @@ android {
         applicationId = "fr.kobrax.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.2.8"
+        versionCode = 14
+        versionName = "1.2.9"
     }
 
     // Clé de signature de débogage stable pour permettre les mises à jour APK
