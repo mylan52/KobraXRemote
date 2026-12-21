@@ -295,11 +295,11 @@ class PrinterMonitorService : Service() {
             val answer = JSONObject(raw).optString("response")
             if (!polling) return
             val assessment = JSONObject(answer)
-            if (assessment.optString("status").equals("anomaly", true)) {
+            val confidence = assessment.optInt("confidence", 0).coerceIn(0, 100)
+            if (assessment.optString("status").equals("anomaly", true) && confidence >= 60) {
                 val lastAlert = prefs.getLong(cameraAiAlertKey, 0L)
                 if (now - lastAlert >= 30 * 60_000L) {
                     val details = assessment.optString("details", "Anomalie visuelle possible.").take(350)
-                    val confidence = assessment.optInt("confidence", 0).coerceIn(0, 100)
                     showAlert(
                         "Anomalie visuelle possible",
                         "$details (confiance annoncée par le modèle : $confidence %). Vérifie physiquement l'impression ; aucune commande n'a été envoyée.",
