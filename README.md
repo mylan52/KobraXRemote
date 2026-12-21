@@ -34,7 +34,7 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Graphiques hors ligne de l'historique des températures de buse et de plateau.
 - Alertes de première couche et de progression possiblement bloquée ; les alertes restent informatives et ne déclenchent aucune action automatique.
 - Préférences individuelles pour activer/désactiver chaque type de notification : fin d'impression, anomalie, connexion, filament, première couche et progression bloquée.
-- Plage silencieuse configurable (horaires personnalisés ou 22:00–07:00) ; les anomalies imprimante restent prioritaires.
+- Plage silencieuse configurable (horaires personnalisés ou 22:00–07:00) ; les anomalies imprimante restent prioritaires. Les alertes affichées lorsque l'application est ouverte respectent également cette plage ; les alertes d'anomalie restent prioritaires.
 - Vue globale multi-imprimantes en lecture seule, détection des machines indisponibles et affectation proposée d'un G-code à une imprimante libre après confirmation.
 - File d'attente locale de G-code avec ajout depuis la bibliothèque et envoi manuel confirmé.
 - Gestion du stock de filament (matière, couleur, poids restant et prix), avec prix réutilisé dans les estimations de coût.
