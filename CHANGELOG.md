@@ -16,7 +16,6 @@
 - Duplicate printer profile action.
 
 ### Improved
-- Duplicate saved printer profiles.
 - Synchronized camera/chamber night-lighting toggle.
 - Local G-code queue with explicit manual send confirmation and availability-based printer assignment across saved Home Assistant profiles.
 - Background monitoring now records telemetry and events even when the app is not in the foreground.
