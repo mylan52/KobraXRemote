@@ -30,8 +30,7 @@ PRINTER_HOST = os.environ.get("KOBRA_PRINTER_HOST", "").strip()
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "200"))
 MAX_CERT_REQUEST_BYTES = 1024 * 1024
 SLICE_LOCK = threading.Lock()
-MAX_RETAINED_JOBS = 30
-JOB_RETENTION_SECONDS = 7 * 24 * 60 * 60
+JOB_RETENTION_SECONDS = 14 * 24 * 60 * 60
 
 MACHINE = "Anycubic Kobra X 0.4 nozzle"
 PROCESS_PRESETS = {
@@ -105,14 +104,9 @@ def prune_old_jobs():
             except OSError:
                 continue
         folders.sort(key=lambda item: item[0], reverse=True)
-        retained = []
         for modified, folder in folders:
             if now - modified > JOB_RETENTION_SECONDS:
                 shutil.rmtree(folder, ignore_errors=True)
-            else:
-                retained.append(folder)
-        for folder in retained[MAX_RETAINED_JOBS:]:
-            shutil.rmtree(folder, ignore_errors=True)
 
 
 @app.get("/health")
