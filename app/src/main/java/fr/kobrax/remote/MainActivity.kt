@@ -183,10 +183,23 @@ class MainActivity : Activity() {
         root.addView(feedback)
         root.addView(gap(12))
 
-        root.addView(label("SURVEILLANCE", 15f, Color.CYAN, true))
+        root.addView(label("TABLEAU DE BORD", 15f, Color.CYAN, true))
 
+        val overviewCard = dashboardCard()
         statusText = label("Connexion en attente…", 15f, Color.WHITE)
-        root.addView(statusText)
+        statusText.setPadding(16, 14, 16, 14)
+        overviewCard.addView(statusText)
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(paletteAccent())
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(if (darkTheme) Color.rgb(51, 65, 85) else Color.rgb(218, 226, 237))
+            setPadding(16, 0, 16, 14)
+        }
+        overviewCard.addView(progress)
+        root.addView(overviewCard)
+        root.addView(gap(8))
+        root.addView(label("SURVEILLANCE & ALERTES", 15f, Color.CYAN, true))
         root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
         filamentSensorEntityInput = EditText(this).apply {
             hint = "binary_sensor.capteur_filament"
@@ -211,16 +224,6 @@ class MainActivity : Activity() {
 
         root.addView(label("La surveillance utilise un service Android au premier plan et continue en arrière-plan. Android 15 limite ce type de service à 6 h par période de 24 h ; si le système l’arrête, rouvre l'application pour réactiver la surveillance.", 11f, Color.LTGRAY))
 
-        progress = ProgressBar(
-            this,
-            null,
-            android.R.attr.progressBarStyleHorizontal
-        ).apply {
-            max = 100
-            progress = 0
-        }
-
-        root.addView(progress)
         root.addView(gap(12))
 
         root.addView(label("SURVEILLANCE LAN DIRECTE — LECTURE SEULE", 15f, Color.CYAN, true))
@@ -2925,6 +2928,17 @@ class MainActivity : Activity() {
     private fun paletteAccent(): Int = if (darkTheme) Color.rgb(91, 190, 255) else Color.rgb(0, 112, 184)
     private fun paletteSurface(): Int = if (darkTheme) Color.rgb(23, 32, 47) else Color.rgb(255, 255, 255)
     private fun paletteRaised(): Int = if (darkTheme) Color.rgb(31, 43, 61) else Color.rgb(232, 238, 246)
+
+    private fun dashboardCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedBackground(paletteSurface(), 20f, if (darkTheme) Color.rgb(39, 54, 75) else Color.rgb(222, 230, 240))
+        val inset = (8 * resources.displayMetrics.density).toInt()
+        setPadding(inset, inset, inset, inset)
+        elevation = 2f * resources.displayMetrics.density
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, 4, 0, 8)
+        }
+    }
 
     private fun roundedBackground(color: Int, radiusDp: Float = 14f, strokeColor: Int? = null) = android.graphics.drawable.GradientDrawable().apply {
         setColor(color)
