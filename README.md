@@ -123,4 +123,4 @@ Voir [le guide du module Home Assistant](kobra_slicer/README.md) pour les détai
 
 ## Compilation Android
 
-Le workflow Codemagic `android-debug` reste disponible pour produire l'APK Debug. Le déclenchement automatique sur chaque push a été retiré : une compilation doit être lancée manuellement depuis Codemagic, au moment choisi par l'utilisateur.
+Le workflow Codemagic `android-debug` reste disponible pour produire l'APK Debug. Les déclenchements automatiques sur push ont été retirés de Codemagic et des workflows GitHub Actions : les compilations et validations ne démarrent que sur lancement manuel (`workflow_dispatch` pour GitHub Actions), au moment choisi par l'utilisateur.
