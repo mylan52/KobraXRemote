@@ -52,6 +52,9 @@ class PrinterMonitorService : Service() {
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
             createChannel()
+            // A newly created service must establish a fresh state baseline before
+            // interpreting a transition as a completed print.
+            prefs.edit().putBoolean("monitor_service_has_baseline", false).apply()
         } catch (_: Exception) {
             stopSelf()
         }
@@ -140,17 +143,18 @@ class PrinterMonitorService : Service() {
             try {
                 val current = state("sensor.anycubic_kobra_x_status", host, token)
                 val previous = prefs.getString("monitor_service_last_state", "")?.lowercase().orEmpty()
+                val hasBaseline = prefs.getBoolean("monitor_service_has_baseline", false)
                 val normalized = current.lowercase()
                 val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
                 val finished = normalized.contains("idle") || normalized.contains("finished") ||
                     normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
-                if (wasPrinting && finished) {
+                if (hasBaseline && wasPrinting && finished) {
                     showAlert("Impression terminée", "La Kobra X est revenue à l'état : $current.", "alert_completed")
                     PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $current.")
                 }
                 val anomaly = normalized.contains("error") || normalized.contains("failed") ||
                     normalized.contains("fault") || normalized.contains("anomal")
-                if (anomaly && previous != normalized) {
+                if (anomaly && (!hasBaseline || previous != normalized)) {
                     showAlert("Anomalie imprimante", "État signalé par Home Assistant : $current.", "alert_anomaly")
                     PrinterHistory.recordEvent(prefs, "anomaly", "État signalé par Home Assistant : $current.")
                 }
@@ -161,6 +165,7 @@ class PrinterMonitorService : Service() {
                     PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant rétablie.")
                 }
                 prefs.edit().putString("monitor_service_last_state", current.take(120))
+                    .putBoolean("monitor_service_has_baseline", true)
                     .putBoolean("monitor_service_connected", true)
                     .putBoolean("monitor_service_seen_connection", true).apply()
 
