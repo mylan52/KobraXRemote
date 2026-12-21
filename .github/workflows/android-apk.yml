@@ -3,16 +3,6 @@ name: Build Kobra X Remote APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ "main", "feature/pi-orcaslicer" ]
-    paths:
-      - "app/**"
-      - "kobra_slicer/**"
-      - "build.gradle*"
-      - "settings.gradle*"
-      - "gradle.properties"
-      - "gradle/**"
-      - ".github/workflows/android-apk.yml"
 
 permissions:
   contents: read
