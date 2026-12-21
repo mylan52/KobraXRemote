@@ -137,7 +137,7 @@ class PrinterMonitorService : Service() {
     }
 
     private fun checkCameraImageChange(host: String, token: String, now: Long) {
-        if (!prefs.getBoolean("camera_change_alert_enabled", false)) return
+        if (!polling || !prefs.getBoolean("camera_change_alert_enabled", false)) return
         val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
         if (prefs.getString("camera_change_reference_printer", "") != printerName) {
             prefs.edit().remove("camera_change_reference").putString("camera_change_reference_printer", printerName)
@@ -229,7 +229,7 @@ class PrinterMonitorService : Service() {
     }
 
     private fun checkCameraWithLocalAi(host: String, token: String, now: Long) {
-        if (!prefs.getBoolean("camera_ai_monitor_enabled", false)) return
+        if (!polling || !prefs.getBoolean("camera_ai_monitor_enabled", false)) return
         val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
         if (prefs.getString("camera_ai_reference_printer", "") != printerName) {
             prefs.edit().putString("camera_ai_reference_printer", printerName).putLong("camera_ai_last_check", 0L).apply()
