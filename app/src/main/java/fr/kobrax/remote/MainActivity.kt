@@ -261,6 +261,9 @@ class MainActivity : Activity() {
         }
         overviewCard.addView(progress)
         root.addView(overviewCard)
+        root.addView(action("Santé imprimante & diagnostic", false) { showPrinterHealth() })
+        root.addView(action("Maintenance préventive", false) { showMaintenanceTracker() })
+        root.addView(action("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
         root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
         root.addView(action("Vue globale multi-imprimantes", false) { showMultiPrinterOverview() })
         root.addView(gap(8))
@@ -1042,6 +1045,190 @@ class MainActivity : Activity() {
         val finish = java.time.LocalTime.now().plusMinutes(safeMinutes)
         return finish.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
     }
+    private fun showPrinterHealth() {
+        if (isOfflineMode()) {
+            message("Mode hors ligne : diagnostic imprimante indisponible.")
+            return
+        }
+        message("Lecture des capteurs Home Assistant…")
+        thread {
+            val fields = listOf(
+                "État" to ids["État"],
+                "Progression" to ids["Progression"],
+                "Buse" to ids["Buse"],
+                "Plateau" to ids["Plateau"],
+                "Temps restant" to ids["Temps restant"],
+                "Fichier" to ids["Fichier"]
+            )
+            val report = StringBuilder("DIAGNOSTIC IMPRIMANTE · HOME ASSISTANT\n")
+            var failures = 0
+            fields.forEach { (label, entity) ->
+                try {
+                    val entityId = entity ?: throw IOException("entité non configurée")
+                    http.newCall(request("/api/states/$entityId")).execute().use { response ->
+                        val raw = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) throw IOException("HTTP " + response.code)
+                        val json = JSONObject(raw)
+                        val value = json.optString("state", "unknown")
+                        report.append(label).append(" : ").append(value)
+                        val attrs = json.optJSONObject("attributes")
+                        if (attrs != null && label == "État") {
+                            attrs.optString("friendly_name").takeIf { it.isNotBlank() }?.let {
+                                report.append(" (").append(it).append(")")
+                            }
+                        }
+                        report.append("\n")
+                        if (value == "unavailable" || value == "unknown") failures++
+                    }
+                } catch (e: Exception) {
+                    failures++
+                    report.append(label).append(" : indisponible (").append(e.message ?: "erreur").append(")\n")
+                }
+            }
+            report.append("\nMaintenance suivie : ").append(MaintenanceTracker.formatHours(MaintenanceTracker.currentHours(prefs)))
+            report.append("\nAlertes automatiques : ").append(if (monitorActive) "actives" else "inactives")
+            report.append("\nRésultat : ").append(if (failures == 0) "capteurs accessibles" else "$failures capteur(s) à vérifier")
+            val safe = report.toString()
+            runOnUiThread {
+                android.app.AlertDialog.Builder(this).setTitle("Santé de la Kobra X")
+                    .setMessage(safe)
+                    .setPositiveButton("Fermer", null)
+                    .setNeutralButton("Historique") { _, _ -> showPrinterHistory() }
+                    .show()
+                PrinterHistory.recordEvent(prefs, "health_check", "Diagnostic des capteurs Home Assistant.")
+            }
+        }
+    }
+
+    private fun showMaintenanceTracker() {
+        val current = MaintenanceTracker.currentHours(prefs)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 8, 20, 4)
+        }
+        panel.addView(label("Heures cumulées d'impression (à renseigner ou corriger)", 12f, Color.DKGRAY, true))
+        val hoursInput = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setSingleLine(true)
+            setText(String.format(java.util.Locale.US, "%.1f", current))
+            hint = "Heures cumulées"
+        }
+        panel.addView(hoursInput)
+        panel.addView(label("Les échéances sont calculées à partir de ce compteur. Les opérations sont enregistrées localement ; aucune action mécanique n'est déclenchée.", 11f, Color.DKGRAY))
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Maintenance préventive")
+            .setView(panel).setNegativeButton("Fermer", null)
+            .setPositiveButton("Enregistrer les heures", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = hoursInput.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                if (value == null || !value.isFinite() || value !in 0.0..100000.0) {
+                    message("Saisis un total d'heures compris entre 0 et 100 000.")
+                    return@setOnClickListener
+                }
+                MaintenanceTracker.setCurrentHours(prefs, value)
+                dialog.dismiss()
+                showMaintenanceTasks()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showMaintenanceTasks() {
+        val current = MaintenanceTracker.currentHours(prefs)
+        val tasks = MaintenanceTracker.tasks(prefs)
+        val labels = tasks.map { task ->
+            val remaining = task.remaining(current)
+            val state = if (remaining <= 0.0) "À faire" else "dans " + MaintenanceTracker.formatHours(remaining)
+            task.title + "\n" + state + " · intervalle " + MaintenanceTracker.formatHours(task.intervalHours)
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Entretien · " + MaintenanceTracker.formatHours(current))
+            .setItems(labels) { _, selected ->
+                val task = tasks[selected]
+                android.app.AlertDialog.Builder(this).setTitle(task.title)
+                    .setItems(arrayOf("Marquer comme effectué", "Modifier l'intervalle", "Annuler")) { _, choice ->
+                        when (choice) {
+                            0 -> {
+                                MaintenanceTracker.markServiced(prefs, task.id)
+                                PrinterHistory.recordEvent(prefs, "maintenance", task.title + " : entretien enregistré.")
+                                message("Entretien enregistré à " + MaintenanceTracker.formatHours(current) + ".")
+                                showMaintenanceTasks()
+                            }
+                            1 -> {
+                                val input = EditText(this).apply {
+                                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                                    setText(String.format(java.util.Locale.US, "%.1f", task.intervalHours))
+                                    hint = "Intervalle en heures"
+                                }
+                                android.app.AlertDialog.Builder(this).setTitle("Intervalle · " + task.title)
+                                    .setView(input).setNegativeButton("Annuler", null)
+                                    .setPositiveButton("Enregistrer") { _, _ ->
+                                        val value = input.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                                        if (value == null || !value.isFinite() || value !in 1.0..10000.0) {
+                                            message("Intervalle invalide (1 à 10 000 heures).")
+                                        } else {
+                                            MaintenanceTracker.updateInterval(prefs, task.id, value)
+                                            showMaintenanceTasks()
+                                        }
+                                    }.show()
+                            }
+                        }
+                    }.show()
+            }.setNegativeButton("Fermer", null)
+            .setPositiveButton("Modifier le compteur") { _, _ -> showMaintenanceTracker() }
+            .show()
+    }
+
+    private fun showHomeAssistantScenarios() {
+        if (isOfflineMode()) {
+            message("Mode hors ligne : scénarios Home Assistant désactivés.")
+            return
+        }
+        val camera = "light.salle_a_manger_anycubic_kobra_x_camera_light"
+        val chamber = "light.salle_a_manger_anycubic_kobra_x_chamber_light"
+        val plug = (prefs.getString("automation_plug_entity", "") ?: "").trim()
+        val choices = arrayOf(
+            "Préparation impression · allumer les deux éclairages",
+            "Surveillance nocturne · caméra allumée, enceinte éteinte",
+            "Fin d'impression · éteindre les deux éclairages",
+            if (plug.isBlank()) "Configurer une prise connectée" else "Prise connectée · $plug",
+            "Désactiver la prise connectée"
+        )
+        android.app.AlertDialog.Builder(this).setTitle("Scénarios Home Assistant")
+            .setItems(choices) { _, selected ->
+                when (selected) {
+                    0 -> callService("light", "turn_on", JSONObject().put("entity_id", org.json.JSONArray().put(camera).put(chamber)))
+                    1 -> {
+                        callService("light", "turn_on", JSONObject().put("entity_id", camera))
+                        callService("light", "turn_off", JSONObject().put("entity_id", chamber))
+                    }
+                    2 -> callService("light", "turn_off", JSONObject().put("entity_id", org.json.JSONArray().put(camera).put(chamber)))
+                    3 -> {
+                        val input = EditText(this).apply {
+                            hint = "switch.nom_de_la_prise"
+                            setSingleLine(true)
+                            setText(plug)
+                        }
+                        android.app.AlertDialog.Builder(this).setTitle("Entité de prise Home Assistant")
+                            .setMessage("Renseigne l'identifiant exact d'une entité switch.* existante. Aucune entité n'est devinée.")
+                            .setView(input).setNegativeButton("Annuler", null)
+                            .setPositiveButton("Enregistrer") { _, _ ->
+                                val entity = input.text.toString().trim()
+                                if (!entity.matches(Regex("^switch\\.[a-z0-9_]+$"))) {
+                                    message("Entité invalide. Exemple : switch.prise_imprimante")
+                                } else {
+                                    prefs.edit().putString("automation_plug_entity", entity).apply()
+                                    message("Prise enregistrée.")
+                                    showHomeAssistantScenarios()
+                                }
+                            }.show()
+                    }
+                    4 -> if (plug.isBlank()) message("Aucune prise connectée configurée.") else
+                        callService("switch", "turn_off", JSONObject().put("entity_id", plug))
+                }
+                if (selected in 0..2) PrinterHistory.recordEvent(prefs, "ha_scenario", choices[selected])
+            }.setNegativeButton("Fermer", null).show()
+    }
+
     private fun showPrinterHistory() {
         val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Exporter historique JSON", "Effacer historique")
         android.app.AlertDialog.Builder(this).setTitle("Historique local KX REMOTE")
