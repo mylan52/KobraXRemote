@@ -1,3 +1,32 @@
+# Changelog
+
+## 1.2.0 — 2026-12-21
+
+### Added
+- Local printer event history with bounded storage and observed completion, anomaly, filament, connection and G-code events.
+- Printer telemetry samples and aggregate nozzle / bed temperature statistics.
+- Estimated print completion clock time derived from the Home Assistant remaining-time sensor.
+- Background first-layer reminder and stalled-progress warning (10 minutes without progress, only when valid progress is reported).
+- Read-only multi-printer overview using each saved Home Assistant profile.
+- Camera snapshot gallery with local viewing and deletion.
+- Filament inventory with material, color, remaining weight and price per kilogram.
+- Password-protected AES-GCM printer configuration backups using PBKDF2-HMAC-SHA256; export and restore include printer profiles, current connection settings and filament inventory.
+- Guided setup for Home Assistant, slicer, printer profiles and filament inventory.
+- Component status view and network diagnostics that do not expose authentication tokens.
+- Duplicate printer profile action.
+
+### Improved
+- Background monitoring now records telemetry and events even when the app is not in the foreground.
+- Multi-printer status requests run concurrently with a shared timeout.
+- Existing camera timelapse, local model library, G-code analysis, slicing history, slicer profile comparison, cost estimation, model transforms and existing stop confirmation remain in place.
+
+### Safety and limitations
+- The Anycubic direct-LAN control path remains disabled; no insecure printer bootstrap or direct command endpoint was added.
+- Multi-printer overview is read-only.
+- Visual AI analysis remains advisory and does not automatically stop or alter an impression.
+- The add-on health endpoint does not publish an add-on version; the component screen reports this rather than inventing one.
+- No build or compilation was run for this update.
+
 # Journal des modifications
 
 ## 1.1.2 — intégration complète et envoi G-code
