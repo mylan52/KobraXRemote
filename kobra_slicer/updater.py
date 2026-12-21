@@ -61,7 +61,7 @@ def fetch_latest():
 def install_commit(sha):
     archive_url = f"https://api.github.com/repos/{REPO}/zipball/{sha}"
     raw, _ = request(archive_url, github_headers(), timeout=180)
-    with tempfile.TemporaryDirectory(prefix="kx-update-", dir="/share/kobra_slicer") as temp:
+    with tempfile.TemporaryDirectory(prefix=".kx-update-", dir="/addons") as temp:
         temp_path = Path(temp)
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             names = archive.namelist()
