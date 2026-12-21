@@ -1396,8 +1396,19 @@ class MainActivity : Activity() {
             .setPositiveButton("Choisir le modèle") { _, _ ->
                 val base = url.text.toString().trim().trimEnd('/')
                 val apiToken = token.text.toString().trim()
-                if (!isAllowedSlicerUrl(base) || apiToken.length < 32) {
-                    message("URL refusée : utilise une IPv4 privée ou Tailscale sur le port 8098. Le jeton API doit contenir au moins 32 caractères aléatoires.");
+                if (!isAllowedSlicerUrl(base)) {
+                    message(
+                        "URL slicer refusée. Format attendu : http://100.x.x.x:8098 " +
+                        "(IPv4 privée ou Tailscale, port 8098 obligatoire, sans chemin). " +
+                        "Valeur actuelle : « " + base + " »"
+                    )
+                    return@setPositiveButton
+                }
+                if (apiToken.length < 32) {
+                    message(
+                        "Jeton API trop court (" + apiToken.length + " caractères). " +
+                        "Il faut au moins 32 caractères (celui de l'add-on kobra_slicer)."
+                    )
                     return@setPositiveButton
                 }
                 val pricePerKg = filamentPrice.text.toString().trim().replace(',', '.').toFloatOrNull()
@@ -1474,12 +1485,20 @@ class MainActivity : Activity() {
     // Les seules destinations autorisées sont des IPv4 RFC1918 ou Tailscale (100.64/10).
     private fun isAllowedSlicerUrl(value: String): Boolean {
         return try {
-            val uri = java.net.URI(value)
-            if (uri.scheme !in listOf("http", "https") ||
-                uri.userInfo != null || uri.query != null || uri.fragment != null ||
-                (uri.path != null && uri.path.isNotEmpty()) || uri.port != 8098) {
-                return false
+            // Normalise les saisies courantes : espaces, slash final, oubli de schéma
+            var raw = value.trim().trimEnd('/')
+            if (raw.isEmpty()) return false
+            if (!raw.contains("://")) {
+                raw = "http://$raw"
             }
+            val uri = java.net.URI(raw)
+            val scheme = uri.scheme?.lowercase() ?: return false
+            if (scheme !in listOf("http", "https")) return false
+            if (uri.userInfo != null || uri.query != null || uri.fragment != null) return false
+            val path = uri.path
+            if (path != null && path.isNotEmpty() && path != "/") return false
+            // Port 8098 obligatoire (défaut HTTP 80 / HTTPS 443 refusés)
+            if (uri.port != 8098) return false
             val host = uri.host ?: return false
             val parts = host.split(".")
             if (parts.size != 4 || parts.any { part ->
@@ -1490,6 +1509,7 @@ class MainActivity : Activity() {
             val octets = parts.map { it.toInt() }
             val a = octets[0]
             val b = octets[1]
+            // RFC1918 + Tailscale CGNAT 100.64.0.0/10
             (a == 10) ||
                 (a == 172 && b in 16..31) ||
                 (a == 192 && b == 168) ||
