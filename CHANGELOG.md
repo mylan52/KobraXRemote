@@ -10,7 +10,7 @@
 - Repair literal escaped newline sequences in the root and slicer documentation so Markdown renders correctly.
 
 ### Slicer add-on 0.5.6
-- Harden validation of numeric slicing options before invoking OrcaSlicer.
+- Harden validation of numeric slicing options before invoking OrcaSlicer. Integer-only options now require actual integer JSON values; malformed text, booleans and fractional values are rejected with HTTP 400.
 - Run old-job cleanup only when the slicing lock is immediately available, so the asynchronous model-upload endpoint never blocks the API event loop behind a long-running slice.
 - Add regression coverage for nonblocking cleanup while OrcaSlicer owns the lock.
 
