@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.5 — 2026-12-21
+
+### Fixed
+- Prevent false print-completion alerts when the background monitoring service is recreated or the foreground app resumes with an old printer state.
+- Use the background monitoring service as the single source of printer notifications while monitoring is enabled, preventing duplicate foreground/background alerts.
+- Record filament-runout events in the persistent history from background monitoring.
+- Filter temperature charts to the active printer instead of mixing telemetry from multiple printers.
+- Ignore late polling results after the background service has been stopped.
+
+### Slicer add-on 0.5.5
+- Automatically remove inactive slicer jobs after 14 days without access; viewing, slicing or downloading a job renews its retention period.
+- Retry the Supervisor rebuild request when a previous automatic update left the add-on in a pending-rebuild state.
+
 ## 1.2.4 — 2026-12-21
 
 ### Fixed
