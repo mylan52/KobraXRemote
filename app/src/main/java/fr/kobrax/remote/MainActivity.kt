@@ -384,7 +384,7 @@ class MainActivity : Activity() {
             }
         }
         root.addView(cameraAiSwitch)
-        root.addView(label("L'analyse IA est facultative, utilise le serveur Ollama local configuré, peut se tromper et ne commande jamais l'imprimante.", 11f, Color.LTGRAY))
+        root.addView(label("Ces deux surveillances nécessitent aussi l'activation des alertes automatiques sur la page Accueil. L'analyse IA est facultative, utilise le serveur Ollama local configuré, peut se tromper et ne commande jamais l'imprimante.", 11f, Color.LTGRAY))
         root.addView(action("Analyser la caméra avec l'IA locale", false) {
             analyzeCameraWithLocalAi()
         })
