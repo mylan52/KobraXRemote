@@ -27,7 +27,7 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Surveillance Home Assistant en arrière-plan via un service Android au premier plan : perte/rétablissement de connexion, fin d'impression, état d'erreur et capteur de fin de filament facultatif. Android 15 peut limiter la durée quotidienne d'un service de type synchronisation ; l'application signale son interruption.
 - Widget Android de statut/progression, thèmes sombre et clair, disposition tablette et icône dédiée.
 - Jusqu'à 12 profils de connexion multi-imprimantes. Chaque profil mémorise l'adresse Home Assistant, son jeton, l'URL du service slicer et son jeton API dans les préférences chiffrées Android. Chaque profil doit pointer vers un service slicer configuré pour son imprimante.
-- Caméra Home Assistant configurable par identifiant d'entité, aperçu en direct, instantané local, timelapse GIF et analyse visuelle ponctuelle par Ollama local compatible vision.
+- Caméra Home Assistant configurable par identifiant d'entité, aperçu vidéo plein écran, instantané local, timelapse GIF, galerie, analyse visuelle ponctuelle par Ollama local compatible vision et alerte facultative de changement visuel important (échantillonnage toutes les 5 minutes pendant l'impression, alerte limitée à une par 30 minutes).
 - Bibliothèque privée STL/3MF/G-code avec import, recherche, filtres, miniatures, historique et assemblage côte à côte de plusieurs STL.
 - Aperçu G-code passif avec navigation par couche, simulation et affichage séparé des segments de supports.
 - Réglages slicer courants : profils de qualité et filament, températures, hauteur de couche, remplissage/motif, parois, couches supérieures/inférieures, supports automatiques normaux/arborescents, angle, style, espacement et facteur de vitesse. Profils personnalisés, comparaison de remplissages et estimation de durée/filament/coût.
@@ -42,14 +42,16 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Gestion du stock de filament (matière, couleur, poids restant et prix), avec prix réutilisé dans les estimations de coût.
 - Galerie locale des instantanés caméra et commande groupée de l'éclairage caméra/enceinte.
 - Sauvegarde/restauration chiffrée par mot de passe des profils et paramètres de connexion (AES-GCM, dérivation PBKDF2). Le mot de passe n'est pas récupérable.
-- Assistant de configuration, état des composants et diagnostic réseau copiable sans divulguer les jetons.
+- Assistant de configuration, centre de composants/mises à jour de l'add-on, diagnostic réseau copiable ou exportable sans divulguer les jetons.
+- Mode hors ligne explicite : coupe la surveillance et bloque les connexions Home Assistant, slicer, multi-imprimantes et IA locale, tout en conservant l'accès aux profils, historiques et fichiers locaux.
+- Verrouillage facultatif des commandes sensibles par PIN (PBKDF2 dans les préférences Android chiffrées), couvrant commandes imprimante, réglages vitesse/température/ventilateurs et envoi/démarrage des G-code.
 - Comparaison côte à côte des profils slicer personnalisés et duplication des profils imprimante.
 
 Pour autoriser l'envoi depuis l'application, activer « Allow slicer uploads » dans la configuration de l'intégration Anycubic. Seuls les fichiers `.gcode` et `.gco` sont acceptés. Le G-code doit être tranché pour la Kobra X. Vérifier le plateau, l'outil, les températures et les macros avant confirmation ; surveiller la première couche et ne jamais lancer une première impression sans surveillance. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
 
 ## Préparation et analyse locale des modèles
 
-L'aperçu Android prend en charge les transformations suivantes avant l'envoi au slicer : redimensionnement uniforme ou par axe, dimensions en millimètres, rotations, décalages XYZ, symétries, duplication, mise à plat et sélection d'une face à poser. Les transformations géométriques sont exportées dans un STL temporaire ; les peintures de supports et trous d'inserts utilisent un 3MF OrcaSlicer avec volumes négatifs lorsque nécessaire. Le fichier source reste inchangé.
+L'aperçu Android vérifie les limites réelles du volume Kobra X (X/Y ±130 mm, Z 0–260 mm), y compris les décalages de position, et prend en charge les transformations suivantes avant l'envoi au slicer : redimensionnement uniforme ou par axe, dimensions en millimètres, rotations, décalages XYZ, symétries, duplication, mise à plat et sélection d'une face à poser. Les transformations géométriques sont exportées dans un STL temporaire ; les peintures de supports et trous d'inserts utilisent un 3MF OrcaSlicer avec volumes négatifs lorsque nécessaire. Le fichier source reste inchangé.
 
 L'outil de coupe planaire permet de conserver l'un ou l'autre côté d'un plan parallèle aux axes X, Y ou Z, ou d'un plan personnalisé défini par une normale et un décalage, puis d'exporter les deux parties dans la bibliothèque locale. **Les surfaces de coupe ne sont pas refermées automatiquement** : le maillage résultant peut être ouvert et doit être inspecté/réparé dans un outil adapté avant toute impression. L'export STL respecte le même axe et le même côté que l'aperçu.
 
@@ -84,12 +86,12 @@ L'application refuse les URL HTTP publiques pour Home Assistant et limite l'URL 
 - Le tranchage expose les réglages courants listés plus haut, pas l'intégralité des centaines de paramètres de l'interface OrcaSlicer.
 - La peinture manuelle force/bloque des triangles entiers via les attributs 3MF OrcaSlicer ; elle nécessite d'activer les supports automatiques. Elle n'offre pas encore de pinceau à rayon ni de structures de supports dessinées librement.
 - La découpe produit des surfaces ouvertes ; elle ne calcule pas de bouchons polygonaux ni de connecteurs d'assemblage. Les trous d'inserts sont limités à des perçages verticaux depuis le dessus ; les connecteurs géométriques automatiques entre deux parties restent absents.
-- L'analyse de risques et les diagnostics IA sont indicatifs. L'IA ne surveille pas automatiquement chaque image en continu et ne commande jamais l'imprimante.
+- L'analyse de risques et les diagnostics IA sont indicatifs. L'analyse IA reste ponctuelle ; la surveillance périodique des changements d'image est un indicateur visuel simple, pas une détection fiable de spaghetti ou un diagnostic d'échec. Elle ne commande jamais l'imprimante.
 - Le statut LAN Anycubic direct reste désactivé tant que le bootstrap HTTP non chiffré n'est pas remplacé par un échange authentifié et chiffré.
 
 ## Compilation Android
 
-Le workflow [Build Kobra X Remote APK](.github/workflows/android-apk.yml) compile l'APK debug avec Java 17, Gradle 8.9 et Android SDK 35. Il est déclenché par les changements pertinents sur les branches configurées ou manuellement depuis GitHub Actions.
+Le workflow [Build Kobra X Remote APK](.github/workflows/android-apk.yml) compile l'APK debug avec Java 17, Gradle 8.9 et Android SDK 35. Il est disponible uniquement sur lancement manuel (`workflow_dispatch`) ; aucun push ni pull request ne déclenche automatiquement une compilation.
 
 Après une exécution réussie, télécharger l'artefact **KobraXRemote-debug-apk** depuis la page de l'exécution. L'APK debug est destiné aux essais ; ce n'est pas une publication Play Store.
 
@@ -115,11 +117,6 @@ Ces tests valident le comportement logiciel dans l'environnement CI ; ils ne rem
 
 Voir [le guide du module Home Assistant](kobra_slicer/README.md) pour les détails techniques et les limitations actuelles.
 
-
-## Correctifs de la version 1.1.2
-
-- Port Home Assistant par défaut corrigé vers `8123`, avec migration automatique de l'ancienne valeur enregistrée.
-- Contrôles de configuration et sécurité des connexions renforcés.
 
 ## Compilation Android
 
