@@ -316,29 +316,36 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         raise HTTPException(503, f"Moteur/profil machine indisponible : {status}")
     process_name = options.get("process", "0.20mm Standard")
     filament_name = options.get("filament", "Anycubic PLA")
-    infill = int(options.get("infill", 15))
-    plate = int(options.get("plate", 0))
     layer_height = options.get("layer_height")
     infill_pattern = options.get("infill_pattern", "gyroid")
-    wall_loops = int(options.get("wall_loops", 2))
-    top_layers = int(options.get("top_shell_layers", 5))
-    bottom_layers = int(options.get("bottom_shell_layers", 4))
     speed_percent = options.get("speed_percent", 100)
     nozzle_temperature = options.get("nozzle_temperature")
     bed_temperature = options.get("bed_temperature")
     supports = options.get("supports", False)
     support_type = options.get("support_type", "normal(auto)")
     support_style = options.get("support_style", "default")
-    support_angle = int(options.get("support_threshold_angle", 30))
     support_on_bed = options.get("support_on_build_plate_only", False)
-    support_spacing = float(options.get("support_base_pattern_spacing", 2.5))
+    try:
+        integer_options = ("infill", "plate", "wall_loops", "top_shell_layers",
+                           "bottom_shell_layers", "support_threshold_angle")
+        if any(isinstance(options.get(key), bool) for key in integer_options if key in options):
+            raise ValueError("bool is not an integer option")
+        infill = int(options.get("infill", 15))
+        plate = int(options.get("plate", 0))
+        wall_loops = int(options.get("wall_loops", 2))
+        top_layers = int(options.get("top_shell_layers", 5))
+        bottom_layers = int(options.get("bottom_shell_layers", 4))
+        support_angle = int(options.get("support_threshold_angle", 30))
+        support_spacing = float(options.get("support_base_pattern_spacing", 2.5))
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(400, "Un ou plusieurs paramètres numériques sont invalides.")
     if not isinstance(supports, bool) or not isinstance(support_on_bed, bool):
         raise HTTPException(400, "Les options de supports doivent être booléennes.")
     if support_type not in {"normal(auto)", "tree(auto)"}:
         raise HTTPException(400, "Type de support invalide.")
     if support_style not in {"default", "grid", "snug", "organic", "tree_slim", "tree_strong", "tree_hybrid"}:
         raise HTTPException(400, "Style de support invalide.")
-    if not 0 <= support_angle <= 90 or not 0.5 <= support_spacing <= 10:
+    if not 0 <= support_angle <= 90 or not __import__("math").isfinite(support_spacing) or not 0.5 <= support_spacing <= 10:
         raise HTTPException(400, "Angle ou espacement des supports invalide.")
     if process_name not in PROCESS_PRESETS or not (PROCESS_DIR / PROCESS_PRESETS[process_name]).is_file():
         raise HTTPException(400, "Profil de qualité indisponible.")
