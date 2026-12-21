@@ -1711,18 +1711,36 @@ class MainActivity : Activity() {
                         "Coût estimé : ${cost?.let { String.format(java.util.Locale.FRANCE, "%.2f €", it) } ?: "Indisponible (poids absent du G-code)"}\n" +
                         (if (stats != null) "Statistiques slicer : $stats\n" else "") +
                         "G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé à partir du poids indiqué dans le G-code et du prix €/kg configuré. L’envoi utilise Home Assistant / OctoPrint."
-                    android.app.AlertDialog.Builder(this).setTitle("G-code prêt").setMessage(info)
-                        .setNegativeButton("Fermer", null)
-                        .setNeutralButton("Enregistrer") { _, _ -> saveGcodeToDevice(gcodeFile) }
-                        .setPositiveButton("Envoyer et démarrer") { _, _ ->
-                            android.app.AlertDialog.Builder(this)
-                                .setTitle("Confirmer le lancement")
-                                .setMessage("Le G-code sera envoyé à Home Assistant avec une demande de démarrage. Vérifie que le plateau est libre, que le fichier correspond bien à la Kobra X et que l’imprimante est prête.")
-                                .setNegativeButton("Annuler", null)
-                                .setPositiveButton("Confirmer l’envoi") { _, _ -> sendGcodeFile(gcodeFile) }
-                                .show()
-                        }
-                        .show()
+                    val resultPanel = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(20, 8, 20, 12)
+                    }
+                    val infoView = label(info, 13f, paletteText())
+                    resultPanel.addView(infoView, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ))
+                    val resultDialog = android.app.AlertDialog.Builder(this)
+                        .setTitle("G-code prêt")
+                        .setView(resultPanel)
+                        .create()
+                    resultPanel.addView(action("Envoyer et démarrer", true) {
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Confirmer le lancement")
+                            .setMessage("Le G-code sera envoyé à Home Assistant avec une demande de démarrage. Vérifie que le plateau est libre, que le fichier correspond bien à la Kobra X et que l’imprimante est prête.")
+                            .setNegativeButton("Annuler", null)
+                            .setPositiveButton("Confirmer l’envoi") { _, _ ->
+                                resultDialog.dismiss()
+                                sendGcodeFile(gcodeFile)
+                            }
+                            .show()
+                    })
+                    resultPanel.addView(action("Enregistrer", false) {
+                        saveGcodeToDevice(gcodeFile)
+                    })
+                    resultPanel.addView(action("Fermer", false) {
+                        resultDialog.dismiss()
+                    })
+                    resultDialog.show()
                     message("Tranchage terminé. G-code prêt à être enregistré.")
                 }
             } catch (e: Exception) {
