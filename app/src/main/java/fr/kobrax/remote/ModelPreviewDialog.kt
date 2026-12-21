@@ -375,14 +375,14 @@ class ModelPreviewDialog(
         alignButton2("Arrière", 270, 0, 0)
         panel.addView(alignRow2)
         panel.addView(Button(activity).apply {
-            text = "Aligner automatiquement la plus grande face triangulaire"
+            text = "Analyser et optimiser l’orientation"
             isAllCaps = false
             setOnClickListener {
                 alignLargestFace = true
                 selectedFaceNormal = null
                 preview.setFaceSelectionMode(false) {}
                 updateTransformedPreview()
-                info.text = "Alignement approximatif : normale du plus grand triangle placée vers le haut. Vérifie le résultat visuellement."
+                info.text = "Analyse géométrique terminée : surfaces, contact plateau, surplombs et encombrement évalués."
             }
         })
         panel.addView(Button(activity).apply {
@@ -398,11 +398,11 @@ class ModelPreviewDialog(
                 panel.findViewWithTag<TextView>("rotation_Y")?.text = "Rotation Y : 0°"
                 panel.findViewWithTag<TextView>("rotation_Z")?.text = "Rotation Z : 0°"
                 updateTransformedPreview()
-                info.text = "Orientation automatique appliquée. Contrôle visuellement la surface de contact avant tranchage."
+                info.text = "Orientation recalculée par analyse géométrique complète. Vérifie le résultat et les supports avant tranchage."
             }
         })
         panel.addView(TextView(activity).apply {
-            text = "Cette fonction aligne le triangle de plus grande aire ; elle ne détecte pas les faces planes connectées."
+            text = "Analyse multi-critères du maillage complet : regroupement des normales, surface au contact, surplombs et encombrement. Le résultat reste une estimation géométrique, à valider dans le slicer."
             textSize = 11f; setTextColor(Color.LTGRAY)
         })
 
@@ -1273,7 +1273,7 @@ class ModelPreviewDialog(
                 layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
             if (selectedFaceNormal != null) transformed = transformed.alignedToNormal(
                 selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ
-            ) else if (alignLargestFace) transformed = transformed.alignedToLargestFace(offsetX, offsetY, offsetZ)
+            ) else if (alignLargestFace) transformed = transformed.bestPrintOrientation(offsetX, offsetY, offsetZ).first
             val displayed = transformed.duplicated(duplicateCount)
             lastPreparedMesh = displayed
             preview.setModel(displayed)
@@ -1577,7 +1577,7 @@ class ModelPreviewDialog(
             textOperation?.let { part = applyTextToMesh(part, textContent, textDepth, it) }
             part = part.transformed(scaleX, scaleY, scaleZ, rotationX, rotationY, rotationZ, layFlat.isChecked, offsetX, offsetY, offsetZ, mirrorX, mirrorY, mirrorZ)
             if (selectedFaceNormal != null) part = part.alignedToNormal(selectedFaceNormal!![0], selectedFaceNormal!![1], selectedFaceNormal!![2], offsetX, offsetY, offsetZ)
-            else if (alignLargestFace) part = part.alignedToLargestFace(offsetX, offsetY, offsetZ)
+            else if (alignLargestFace) part = part.bestPrintOrientation(offsetX, offsetY, offsetZ).first
             part = part.duplicated(duplicateCount)
             val output = File(directory, fileName.substringBeforeLast('.', fileName) + "_partie_" + label + "_" + System.currentTimeMillis() + ".stl")
             writeMeshStl(part, output)
@@ -2327,6 +2327,111 @@ private data class PreviewMesh(
             placed[i + 2] = placed[i + 2] - minZ + offsetZ
         }
         return fromTriangles(placed)
+    }
+
+    /**
+     * Recherche d'orientation multi-critères à partir de la géométrie complète.
+     * Les normales sont regroupées par direction, puis chaque orientation candidate
+     * est évaluée sur l'ensemble du maillage (surface réellement au contact, surplombs,
+     * encombrement XY et hauteur). Ce n'est pas une simple sélection du plus grand triangle.
+     */
+    fun bestPrintOrientation(offsetX: Float, offsetY: Float, offsetZ: Float): Pair<PreviewMesh, String> {
+        data class NormalBin(var x: Double = 0.0, var y: Double = 0.0, var z: Double = 0.0, var area: Double = 0.0)
+        data class Candidate(val x: Float, val y: Float, val z: Float, val area: Double)
+        val bins = HashMap<String, NormalBin>()
+        var totalSurface = 0.0
+        for (i in triangles.indices step 9) {
+            val ax = triangles[i]; val ay = triangles[i + 1]; val az = triangles[i + 2]
+            val ux = triangles[i + 3] - ax; val uy = triangles[i + 4] - ay; val uz = triangles[i + 5] - az
+            val vx = triangles[i + 6] - ax; val vy = triangles[i + 7] - ay; val vz = triangles[i + 8] - az
+            var nx = uy * vz - uz * vy; var ny = uz * vx - ux * vz; var nz = ux * vy - uy * vx
+            val area2 = sqrt((nx * nx + ny * ny + nz * nz).toDouble())
+            if (area2 <= 1e-8) continue
+            val area = area2 * 0.5
+            totalSurface += area
+            nx /= area2.toFloat(); ny /= area2.toFloat(); nz /= area2.toFloat()
+            // Une normale et son opposée décrivent la même possibilité de pose.
+            if (nz < -1e-5f || (kotlin.math.abs(nz) <= 1e-5f && (ny < -1e-5f || (kotlin.math.abs(ny) <= 1e-5f && nx < 0f)))) {
+                nx = -nx; ny = -ny; nz = -nz
+            }
+            val qx = (nx * 12f).roundToLong()
+            val qy = (ny * 12f).roundToLong()
+            val qz = (nz * 12f).roundToLong()
+            val bin = bins.getOrPut("$qx,$qy,$qz") { NormalBin() }
+            bin.x += nx * area; bin.y += ny * area; bin.z += nz * area; bin.area += area
+        }
+        if (bins.isEmpty()) throw IOException("Aucune surface exploitable pour calculer une orientation.")
+        val candidates = bins.values.mapNotNull { bin ->
+            val length = sqrt(bin.x * bin.x + bin.y * bin.y + bin.z * bin.z)
+            if (length <= 1e-9) null else Candidate((bin.x / length).toFloat(), (bin.y / length).toFloat(), (bin.z / length).toFloat(), bin.area)
+        }.sortedByDescending { it.area }.take(18)
+
+        val cx = (bounds[0] + bounds[3]) * 0.5f
+        val cy = (bounds[1] + bounds[4]) * 0.5f
+        val cz = (bounds[2] + bounds[5]) * 0.5f
+        data class Evaluation(val candidate: Candidate, val score: Double, val contact: Double, val overhang: Double, val width: Double, val depth: Double, val height: Double)
+        fun evaluate(candidate: Candidate): Evaluation {
+            var nx = candidate.x; var ny = candidate.y; var nz = candidate.z
+            if (nz < 0f) { nx = -nx; ny = -ny; nz = -nz }
+            var ax = ny; var ay = -nx
+            val axisLength = sqrt(ax * ax + ay * ay)
+            val angle = kotlin.math.acos(nz.coerceIn(-1f, 1f))
+            if (axisLength > 1e-6f) { ax /= axisLength; ay /= axisLength } else { ax = 1f; ay = 0f }
+            val c = cos(angle); val sn = sin(angle)
+            fun rotatedZ(x: Float, y: Float, z: Float): Float {
+                val px = x - cx; val py = y - cy; val pz = z - cz
+                val dot = ax * px + ay * py
+                val crossZ = ax * py - ay * px
+                return -sn * crossZ + c * pz + cz
+            }
+            var minZ = Float.POSITIVE_INFINITY
+            var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+            var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+            for (i in triangles.indices step 3) {
+                val x = triangles[i] - cx; val y = triangles[i + 1] - cy; val z = triangles[i + 2] - cz
+                val dot = ax * x + ay * y
+                val rx = x * c + (ay * z) * sn + ax * dot * (1f - c) + cx
+                val ry = y * c - (ax * z) * sn + ay * dot * (1f - c) + cy
+                val rz = rotatedZ(triangles[i], triangles[i + 1], triangles[i + 2])
+                minX = min(minX, rx); maxX = max(maxX, rx)
+                minY = min(minY, ry); maxY = max(maxY, ry)
+                minZ = min(minZ, rz)
+            }
+            var contact = 0.0
+            var overhang = 0.0
+            val tolerance = max(0.03f, (bounds[5] - bounds[2]) * 0.0005f)
+            for (i in triangles.indices step 9) {
+                val z0 = rotatedZ(triangles[i], triangles[i + 1], triangles[i + 2])
+                val z1 = rotatedZ(triangles[i + 3], triangles[i + 4], triangles[i + 5])
+                val z2 = rotatedZ(triangles[i + 6], triangles[i + 7], triangles[i + 8])
+                val ux = triangles[i + 3] - triangles[i]; val uy = triangles[i + 4] - triangles[i + 1]; val uz = triangles[i + 5] - triangles[i + 2]
+                val vx = triangles[i + 6] - triangles[i]; val vy = triangles[i + 7] - triangles[i + 1]; val vz = triangles[i + 8] - triangles[i + 2]
+                val tx = uy * vz - uz * vy; val ty = uz * vx - ux * vz; val tz = ux * vy - uy * vx
+                val area = sqrt((tx * tx + ty * ty + tz * tz).toDouble()) * 0.5
+                if (area <= 1e-10) continue
+                if (z0 <= minZ + tolerance && z1 <= minZ + tolerance && z2 <= minZ + tolerance) contact += area
+                val normalZ = (tx * ax + ty * ay + tz * c) / (2.0 * area)
+                if (normalZ < -0.5) overhang += area
+            }
+            val width = (maxX - minX).toDouble().coerceAtLeast(0.01)
+            val depth = (maxY - minY).toDouble().coerceAtLeast(0.01)
+            val height = (maxZ - minZ).toDouble().coerceAtLeast(0.01)
+            val contactRatio = (contact / totalSurface.coerceAtLeast(1e-9)).coerceIn(0.0, 1.0)
+            val overhangRatio = (overhang / totalSurface.coerceAtLeast(1e-9)).coerceIn(0.0, 1.0)
+            val footprintPenalty = (width * depth / (260.0 * 260.0)).coerceAtMost(2.0)
+            val heightPenalty = (height / 260.0).coerceAtMost(2.0)
+            val score = contactRatio * 6.0 - overhangRatio * 2.2 - footprintPenalty * 0.7 - heightPenalty * 0.35
+            return Evaluation(candidate, score, contact, overhang, width, depth, height)
+        }
+        val best = candidates.map { evaluate(it) }.maxByOrNull { it.score }
+            ?: throw IOException("Impossible d'évaluer les orientations du modèle.")
+        val mesh = alignedToNormal(best.candidate.x, best.candidate.y, best.candidate.z, offsetX, offsetY, offsetZ)
+        val contactPercent = if (totalSurface > 0.0) best.contact / totalSurface * 100.0 else 0.0
+        val overhangPercent = if (totalSurface > 0.0) best.overhang / totalSurface * 100.0 else 0.0
+        val details = String.format(java.util.Locale.FRANCE,
+            "Analyse de %d triangles · %d orientations candidates · contact géométrique %.1f %% · surplombs estimés %.1f %% · empreinte %.1f × %.1f mm · hauteur %.1f mm",
+            triangleCount, candidates.size, contactPercent, overhangPercent, best.width, best.depth, best.height)
+        return mesh to details
     }
 
     fun alignedToLargestFace(offsetX: Float, offsetY: Float, offsetZ: Float): PreviewMesh {
