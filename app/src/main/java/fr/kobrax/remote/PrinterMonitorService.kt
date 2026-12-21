@@ -142,6 +142,7 @@ class PrinterMonitorService : Service() {
         thread {
             try {
                 val current = state("sensor.anycubic_kobra_x_status", host, token)
+                if (!polling) return@thread
                 val previous = prefs.getString("monitor_service_last_state", "")?.lowercase().orEmpty()
                 val hasBaseline = prefs.getBoolean("monitor_service_has_baseline", false)
                 val normalized = current.lowercase()
@@ -183,6 +184,7 @@ class PrinterMonitorService : Service() {
                 val progress = try {
                     state("sensor.anycubic_kobra_x_progress", host, token).toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                 } catch (_: Exception) { 0 }
+                if (!polling) return@thread
                 val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
                 val activePrinterName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
                 if (prefs.getString("monitor_progress_printer", "") != activePrinterName) {
@@ -223,6 +225,7 @@ class PrinterMonitorService : Service() {
                 KobraStatusWidget.updateWidgets(this, "État : $current · $progress %", progress)
                 updateForeground("État : $current · $progress %")
             } catch (e: Exception) {
+                if (!polling) return@thread
                 val wasConnected = prefs.getBoolean("monitor_service_connected", false)
                 if (wasConnected) {
                     showAlert("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.", "alert_connection")
