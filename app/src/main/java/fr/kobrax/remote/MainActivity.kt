@@ -1132,9 +1132,12 @@ class MainActivity : Activity() {
         val enabled = prefs.getBoolean("quiet_hours_enabled", false)
         val start = prefs.getInt("quiet_hours_start", 22 * 60).coerceIn(0, 1439)
         val end = prefs.getInt("quiet_hours_end", 7 * 60).coerceIn(0, 1439)
-        val current = if (enabled) "Actuellement : ${(start / 60).toString().padStart(2, '0')}:${(start % 60).toString().padStart(2, '0')} – ${(end / 60).toString().padStart(2, '0')}:${(end % 60).toString().padStart(2, '0')}" else "Actuellement désactivée"
+        val current = if (enabled) {
+            val range = "${(start / 60).toString().padStart(2, '0')}:${(start % 60).toString().padStart(2, '0')} – ${(end / 60).toString().padStart(2, '0')}:${(end % 60).toString().padStart(2, '0')}"
+            "Actuellement : $range" + if (start == end) " (silence 24 h/24)" else ""
+        } else "Actuellement désactivée"
         android.app.AlertDialog.Builder(this).setTitle("Plage silencieuse")
-            .setMessage("$current\nLes anomalies imprimante restent notifiées.")
+            .setMessage("$current\nChoisir la même heure de début et de fin active le silence toute la journée.\nLes anomalies imprimante restent notifiées.")
             .setItems(arrayOf("Désactiver", "Activer 22:00 – 07:00", "Personnaliser les horaires")) { _, which ->
                 when (which) {
                     0 -> save(false, start, end)
