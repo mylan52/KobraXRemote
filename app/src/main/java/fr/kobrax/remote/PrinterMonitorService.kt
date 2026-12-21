@@ -455,7 +455,7 @@ class PrinterMonitorService : Service() {
     private fun alertPreferenceStorageKey(baseKey: String): String {
         val printer = (prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X").trim().ifBlank { "Kobra X" }
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(printer.toByteArray(Charsets.UTF_8))
-        val suffix = digest.take(8).joinToString("") { "%02x".format(it) }
+        val suffix = digest.take(8).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         return "${baseKey}_printer_${suffix}"
     }
 
