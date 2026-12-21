@@ -26,6 +26,13 @@ class UpdaterConfigurationTests(unittest.TestCase):
                 updater.fetch_latest()
         request.assert_not_called()
 
+    def test_branch_slashes_are_url_encoded(self):
+        expected = "a" * 40
+        with mock.patch.object(updater, "BRANCH", "feature/pi-orcaslicer"), \
+             mock.patch.object(updater, "request", return_value=((f'{{"sha":"{expected}"}}').encode(), {})) as request:
+            self.assertEqual(updater.fetch_latest(), expected)
+        self.assertIn("commits/feature%2Fpi-orcaslicer", request.call_args.args[0])
+
     def test_latest_commit_requires_full_git_sha(self):
         with mock.patch.object(updater, "request", return_value=(b'{"sha":"not-a-real-sha"}', {})):
             with self.assertRaises(RuntimeError):
