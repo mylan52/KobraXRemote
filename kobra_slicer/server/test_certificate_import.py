@@ -123,6 +123,25 @@ class CertificateImportTests(unittest.TestCase):
             self.assertTrue(output.is_dir())
             self.assertEqual(list(output.iterdir()), [])
 
+    def test_health_exposes_addon_version_and_update_state_without_secrets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp)
+            state_file = config / "auto_update_state.json"
+            state_file.write_text(json.dumps({
+                "commit": "a" * 40, "status": "rebuilt", "updated_at": 1760000000
+            }))
+            with mock.patch.object(main, "CONFIG", config), \
+                 mock.patch.object(main, "UPDATE_STATE_FILE", state_file), \
+                 mock.patch.object(main, "ADDON_VERSION", "0.5.8"), \
+                 mock.patch.object(main, "profile_status", return_value={
+                     "engine": True, "machine": True, "process_count": 1, "filament_count": 1
+                 }):
+                result = main.health()
+            self.assertEqual(result["addon_version"], "0.5.8")
+            self.assertEqual(result["update_status"], "rebuilt")
+            self.assertEqual(result["updated_at"], 1760000000)
+            self.assertNotIn("commit", result)
+
     def test_job_identifier_requires_generated_lowercase_hex_format(self):
         with tempfile.TemporaryDirectory() as temp:
             with mock.patch.object(main, "JOBS", Path(temp)):
