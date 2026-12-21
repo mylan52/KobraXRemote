@@ -1564,11 +1564,16 @@ class ModelPreviewDialog(
         val sizeX = b[3] - b[0]
         val sizeY = b[4] - b[1]
         val sizeZ = b[5] - b[2]
-        val outside = sizeX > 260f || sizeY > 260f || sizeZ > 260f
+        // La surface utile est centrée sur X/Y (±130 mm) et le plateau commence à Z=0.
+        // Vérifier les coordonnées réelles détecte aussi un modèle déplacé hors plateau,
+        // même lorsque ses dimensions seules restent inférieures à 260 mm.
+        val outside = sizeX > 260f || sizeY > 260f || sizeZ > 260f ||
+            b[0] < -130f || b[3] > 130f || b[1] < -130f || b[4] > 130f ||
+            b[2] < -0.05f || b[5] > 260f
         val dimensions = String.format(java.util.Locale.FRANCE,
             "%d exemplaire(s) · encombrement %.1f × %.1f × %.1f mm · X %.0f° / Y %.0f° / Z %.0f°",
             duplicateCount, sizeX, sizeY, sizeZ, rotationX, rotationY, rotationZ)
-        info.text = if (outside) "$dimensions\n⚠ Hors volume Kobra X (260 × 260 × 260 mm) : réduis ou réoriente le modèle."
+        info.text = if (outside) "$dimensions\n⚠ Hors volume Kobra X : vérifie les limites X/Y (±130 mm) et Z (0–260 mm), puis recentre ou réduis le modèle."
             else "$dimensions\nDans le volume nominal Kobra X (260 × 260 × 260 mm). Vérifie aussi les supports et les marges."
     }
 
