@@ -239,9 +239,10 @@ class PrinterMonitorService : Service() {
 
     private fun showAlert(title: String, text: String) {
         val manager = getSystemService(NotificationManager::class.java)
+        val printerLabel = prefs.getString("active_printer_profile", "Kobra X")?.takeIf { it.isNotBlank() } ?: "Kobra X"
         val notification = Notification.Builder(this, ALERT_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle(title)
+            .setContentTitle("$printerLabel · $title")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
