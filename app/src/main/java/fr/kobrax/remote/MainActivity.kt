@@ -386,6 +386,7 @@ class MainActivity : Activity() {
             showSliceHistory()
         })
         root.addView(action("Gestion des bobines et du stock de filament", false) { showFilamentInventory() })
+        root.addView(action("File d’attente des G-code", false) { showPrintQueue() })
         root.addView(action("Analyser un fichier G-code", false) {
             pickGcodeForAnalysis()
         })
@@ -713,6 +714,56 @@ class MainActivity : Activity() {
                 PrinterHistory.recordEvent(prefs, "multi_status", "Vue multi-imprimantes actualisée.")
             }
         }
+    }
+    private fun addToPrintQueue(file: File) {
+        try {
+            val library = libraryDirectory().canonicalFile
+            if (file.canonicalFile.parentFile != library || !file.extension.equals("gcode", true) && !file.extension.equals("gc", true)) {
+                message("Seuls les G-code de la bibliothèque locale peuvent être mis en file.")
+                return
+            }
+            val queue = try { org.json.JSONArray(prefs.getString("print_queue", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+            if ((0 until queue.length()).any { queue.optString(it).equals(file.name, true) }) { message("Ce G-code est déjà dans la file."); return }
+            if (queue.length() >= 50) { message("La file est limitée à 50 G-code."); return }
+            queue.put(file.name)
+            prefs.edit().putString("print_queue", queue.toString()).apply()
+            message("${file.name} ajouté à la file d’attente.")
+        } catch (e: Exception) { message("Ajout à la file impossible : ${e.message}") }
+    }
+
+    private fun showPrintQueue() {
+        val queue = try { org.json.JSONArray(prefs.getString("print_queue", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+        if (queue.length() == 0) { message("La file d’attente est vide. Ajoute des G-code depuis la bibliothèque locale."); return }
+        val names = (0 until queue.length()).map { queue.optString(it) }
+        val details = names.mapIndexed { index, name ->
+            val file = File(libraryDirectory(), name)
+            "${index + 1}. $name" + if (file.isFile) " · " + android.text.format.Formatter.formatShortFileSize(this, file.length()) else " · fichier absent"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("File d’attente (" + names.size + ")")
+            .setItems(details) { _, selected ->
+                val name = names[selected]
+                val file = File(libraryDirectory(), name)
+                android.app.AlertDialog.Builder(this).setTitle(name)
+                    .setItems(arrayOf("Envoyer à l’imprimante active", "Retirer de la file")) { _, action ->
+                        if (action == 0) {
+                            if (!file.isFile || file.parentFile?.canonicalFile != libraryDirectory().canonicalFile) {
+                                message("Fichier absent de la bibliothèque. Réimporte-le avant envoi.")
+                            } else {
+                                android.app.AlertDialog.Builder(this).setTitle("Confirmer l’envoi")
+                                    .setMessage("Le G-code sera envoyé à l’imprimante actuellement active via Home Assistant. Vérifie le fichier et surveille le démarrage.")
+                                    .setNegativeButton("Annuler", null)
+                                    .setPositiveButton("Envoyer") { _, _ -> sendGcodeFile(file) }.show()
+                            }
+                        } else {
+                            val updated = org.json.JSONArray()
+                            for (i in 0 until queue.length()) if (i != selected) updated.put(queue.optString(i))
+                            prefs.edit().putString("print_queue", updated.toString()).apply()
+                            message("Élément retiré de la file.")
+                        }
+                    }.setNegativeButton("Fermer", null).show()
+            }.setNegativeButton("Fermer", null)
+            .setNeutralButton("Vider la file") { _, _ -> prefs.edit().remove("print_queue").apply(); message("File d’attente vidée.") }
+            .show()
     }
     private fun showFilamentInventory() {
         fun readInventory(): org.json.JSONArray = try { org.json.JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
@@ -3143,6 +3194,10 @@ class MainActivity : Activity() {
                 item.addView(label(file.name, 14f, Color.WHITE, true))
                 item.addView(label("$category · ${file.length() / 1024} Ko · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}", 11f, Color.LTGRAY))
                 val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                if (ext == "GCODE" || ext == "GC") {
+                    controls.addView(action("Ajouter à la file", false) { addToPrintQueue(file) },
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                }
                 controls.addView(action(if (ext == "GCODE" || ext == "GC") "Analyser" else "Ouvrir / préparer", false) {
                     if (ext == "GCODE" || ext == "GC") {
                         val uri = android.net.Uri.fromFile(file)
