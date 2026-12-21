@@ -91,6 +91,8 @@ class CertificateImportTests(unittest.TestCase):
                 with main.slice_guard(job_id):
                     pass
             self.assertEqual(err.exception.status_code, 409)
+        self.assertIn(job_id, main.ACTIVE_JOBS)
+        main.release_slice_job(job_id)
         self.assertNotIn(job_id, main.ACTIVE_JOBS)
 
     def test_job_cleanup_does_not_wait_for_active_slice_lock(self):
