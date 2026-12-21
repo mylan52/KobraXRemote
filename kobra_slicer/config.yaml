@@ -1,5 +1,5 @@
 name: "Kobra X Remote - Slicer"
-version: "0.5.3"
+version: "0.5.4"
 slug: "kobra_x_slicer"
 description: "Module de tranchage OrcaSlicer de Kobra X Remote pour Anycubic Kobra X, avec mises à jour automatiques depuis GitHub."
 url: "https://github.com/mylan52/KobraXRemote"
