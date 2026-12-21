@@ -1,5 +1,7 @@
 # Kobra X Remote - Slicer — add-on local Home Assistant OS (Raspberry Pi 5)
 
+[![Ajouter à Home Assistant](https://img.shields.io/badge/Home%20Assistant-Guide%20d%27installation-41BDF5?logo=homeassistant&logoColor=white)](#installation-sur-home-assistant-os)
+
 Le service embarque OrcaSlicer 2.5.4 et les profils officiels Anycubic, dont **Anycubic Kobra X 0.4 nozzle**. Il expose une API privée sur le port TCP 8098.
 
 ## Installation sur Home Assistant OS
