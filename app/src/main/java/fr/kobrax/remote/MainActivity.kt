@@ -120,7 +120,7 @@ class MainActivity : Activity() {
     private fun buildUi() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(if (darkTheme) Color.rgb(15, 18, 24) else Color.rgb(245, 247, 250))
+            setBackgroundColor(if (darkTheme) Color.rgb(10, 15, 26) else Color.rgb(242, 245, 250))
             setPadding(if (tabletMode) 32 else 18, if (tabletMode) 28 else 18, if (tabletMode) 32 else 18, if (tabletMode) 36 else 24)
         }
 
@@ -141,7 +141,7 @@ class MainActivity : Activity() {
             }
         }
         header.addView(printerIcon)
-        header.addView(label("KX REMOTE", if (tabletMode) 30f else 25f, Color.WHITE, true))
+        header.addView(label("KX REMOTE", if (tabletMode) 30f else 25f, paletteText(), true))
         root.addView(header)
         root.addView(
             label(
@@ -2920,39 +2920,34 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun label(
-        text: String,
-        size: Float,
-        color: Int,
-        bold: Boolean = false
-    ) = TextView(this).apply {
-        this.text = text
-        textSize = size
-        setTextColor(if (darkTheme) color else when (color) {
-            Color.WHITE -> Color.rgb(28, 35, 44)
-            Color.LTGRAY -> Color.rgb(82, 91, 103)
-            Color.CYAN -> Color.rgb(0, 105, 130)
-            else -> color
-        })
+    private fun paletteText(): Int = if (darkTheme) Color.rgb(239, 244, 252) else Color.rgb(25, 34, 48)
+    private fun paletteMuted(): Int = if (darkTheme) Color.rgb(155, 169, 190) else Color.rgb(100, 113, 132)
+    private fun paletteAccent(): Int = if (darkTheme) Color.rgb(91, 190, 255) else Color.rgb(0, 112, 184)
+    private fun paletteSurface(): Int = if (darkTheme) Color.rgb(23, 32, 47) else Color.rgb(255, 255, 255)
+    private fun paletteRaised(): Int = if (darkTheme) Color.rgb(31, 43, 61) else Color.rgb(232, 238, 246)
 
-        if (bold) {
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-
-        setPadding(0, 5, 0, 5)
+    private fun roundedBackground(color: Int, radiusDp: Float = 14f, strokeColor: Int? = null) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radiusDp * resources.displayMetrics.density
+        if (strokeColor != null) setStroke((1 * resources.displayMetrics.density).toInt().coerceAtLeast(1), strokeColor)
     }
 
-    private fun edit(
-        value: String,
-        hintText: String
-    ) = EditText(this).apply {
-        setText(value)
-        hint = hintText
-        setTextColor(if (darkTheme) Color.WHITE else Color.rgb(28, 35, 44))
-        setHintTextColor(if (darkTheme) Color.GRAY else Color.rgb(110, 118, 129))
-        setSingleLine(true)
-        setPadding(12, 8, 12, 8)
-        minHeight = if (tabletMode) (56 * resources.displayMetrics.density).toInt() else (44 * resources.displayMetrics.density).toInt()
+    private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        this.text = text
+        textSize = size
+        val section = text == text.uppercase() && text.length in 4..48 && text.any { it.isLetter() } && text.none { it.isLowerCase() }
+        setTextColor(if (section) paletteAccent() else when (color) { Color.WHITE -> paletteText(); Color.LTGRAY -> paletteMuted(); Color.CYAN -> paletteAccent(); else -> color })
+        if (bold || section) setTypeface(null, android.graphics.Typeface.BOLD)
+        if (section) { letterSpacing = 0.09f; setPadding(2, 20, 0, 8) } else setPadding(0, 6, 0, 6)
+        if (!section && size <= 12f) alpha = 0.92f
+    }
+
+    private fun edit(value: String, hintText: String) = EditText(this).apply {
+        setText(value); hint = hintText; textSize = 14f
+        setTextColor(paletteText()); setHintTextColor(paletteMuted()); setSingleLine(true)
+        setPadding(16, 10, 16, 10)
+        minHeight = if (tabletMode) (56 * resources.displayMetrics.density).toInt() else (48 * resources.displayMetrics.density).toInt()
+        background = roundedBackground(paletteSurface(), 12f, if (darkTheme) Color.rgb(51, 68, 91) else Color.rgb(211, 221, 234))
     }
 
     private fun textPasswordType() =
@@ -2980,41 +2975,18 @@ class MainActivity : Activity() {
         root.addView(layout)
     }
 
-    private fun action(
-        text: String,
-        primary: Boolean,
-        click: () -> Unit
-    ) = Button(this).apply {
-        this.text = text
-        isAllCaps = false
-        textSize = if (tabletMode) 14f else 12f
-        minHeight = if (tabletMode) (54 * resources.displayMetrics.density).toInt() else (44 * resources.displayMetrics.density).toInt()
+    private fun action(text: String, primary: Boolean, click: () -> Unit) = Button(this).apply {
+        this.text = text; isAllCaps = false
+        textSize = if (tabletMode) 14f else 13f; letterSpacing = 0.01f
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        minHeight = if (tabletMode) (54 * resources.displayMetrics.density).toInt() else (48 * resources.displayMetrics.density).toInt()
         minWidth = if (tabletMode) (112 * resources.displayMetrics.density).toInt() else 0
-
-        setTextColor(if (darkTheme || primary) Color.WHITE else Color.rgb(28, 35, 44))
-
-        setBackgroundColor(
-            if (primary) {
-                Color.rgb(0, 115, 145)
-            } else if (darkTheme) {
-                Color.rgb(43, 51, 63)
-            } else {
-                Color.rgb(224, 230, 237)
-            }
-        )
-
-        setOnClickListener {
-            click()
-        }
-
-        val params = layoutParams ?: LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-
-        if (params is LinearLayout.LayoutParams) {
-            params.setMargins(3, 4, 3, 4)
-            layoutParams = params
-        }
+        setPadding(14, 8, 14, 8)
+        setTextColor(if (primary) Color.WHITE else paletteText())
+        background = roundedBackground(if (primary) paletteAccent() else paletteRaised(), 13f, if (primary) null else if (darkTheme) Color.rgb(48, 65, 87) else Color.rgb(220, 228, 238))
+        stateListAnimator = null; elevation = 0f
+        setOnClickListener { click() }
+        val params = layoutParams ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        if (params is LinearLayout.LayoutParams) { params.setMargins(3, 5, 3, 5); layoutParams = params }
     }
 }
