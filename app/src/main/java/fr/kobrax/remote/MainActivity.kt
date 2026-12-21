@@ -1242,8 +1242,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun sendStatusNotification(title: String, text: String) {
+    private fun sendStatusNotification(title: String, text: String, preferenceKey: String? = null) {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (preferenceKey != null && !prefs.getBoolean(preferenceKey, true)) return
         val normalizedTitle = title.lowercase()
         val isAnomaly = normalizedTitle.contains("anomalie") || normalizedTitle.contains("erreur")
         if (isWithinQuietHours() && !isAnomaly) return
@@ -1393,7 +1394,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     val wasConnected = prefs.getBoolean("monitor_last_connected", false)
                     if (monitorActive && wasConnected) {
-                        sendStatusNotification("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
+                        sendStatusNotification("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.", "alert_connection")
                     }
                     if (wasConnected) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
                     prefs.edit().putBoolean("monitor_last_connected", false).apply()
