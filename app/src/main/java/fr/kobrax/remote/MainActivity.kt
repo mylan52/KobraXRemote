@@ -382,6 +382,7 @@ class MainActivity : Activity() {
         root.addView(action("Historique des tranchages", false) {
             showSliceHistory()
         })
+        root.addView(action("Gestion des bobines et du stock de filament", false) { showFilamentInventory() })
         root.addView(action("Analyser un fichier G-code", false) {
             pickGcodeForAnalysis()
         })
@@ -459,7 +460,83 @@ class MainActivity : Activity() {
         showPage("Accueil")
     }
 
-    private fun showCameraGallery() {\n        val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES) ?: filesDir\n        val captures = directory.listFiles()?.filter { it.isFile && it.name.startsWith("KobraX_") && it.extension.equals("jpg", true) }\n            ?.sortedByDescending { it.lastModified() } ?: emptyList()\n        if (captures.isEmpty()) { message("Aucune capture caméra enregistrée."); return }\n        val labels = captures.map { file ->\n            file.name + " · " + android.text.format.Formatter.formatShortFileSize(this, file.length()) +\n                " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))\n        }.toTypedArray()\n        android.app.AlertDialog.Builder(this).setTitle("Galerie caméra (" + captures.size + ")")\n            .setItems(labels) { _, index ->\n                val file = captures[index]\n                val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)\n                if (bitmap == null) { message("Image illisible."); return@setItems }\n                val image = android.widget.ImageView(this).apply {\n                    setImageBitmap(bitmap)\n                    adjustViewBounds = true\n                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER\n                }\n                android.app.AlertDialog.Builder(this).setTitle(file.name).setView(image)\n                    .setPositiveButton("Fermer") { _, _ -> if (!bitmap.isRecycled) bitmap.recycle() }\n                    .setNeutralButton("Supprimer") { _, _ ->\n                        if (file.delete()) message("Capture supprimée.") else message("Suppression impossible.")\n                        if (!bitmap.isRecycled) bitmap.recycle()\n                    }.show()\n            }.setNegativeButton("Fermer", null).show()\n    }\n\n    private fun showMultiPrinterOverview() {\n        val profiles = try { org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]") }\n            catch (_: Exception) { org.json.JSONArray() }\n        if (profiles.length() == 0) { message("Aucun profil multi-imprimante enregistré."); return }\n        message("Interrogation des imprimantes enregistrées…")\n        thread {\n            val results = java.util.Collections.synchronizedList(mutableListOf<String>())\n            val workers = mutableListOf<Thread>()\n            for (index in 0 until profiles.length()) {\n                val profile = profiles.optJSONObject(index) ?: continue\n                val name = profile.optString("name", "Imprimante ${index + 1}").take(40)\n                val base = profile.optString("ha_host").trim().trimEnd('/')\n                val token = profile.optString("ha_token")\n                workers += thread(start = true) {\n                    var line = "$name : indisponible"\n                    try {\n                        if (!isAllowedHomeAssistantUrl(base) || token.isBlank()) throw IOException("configuration invalide")\n                        fun readState(entity: String): String {\n                            val req = Request.Builder().url("$base/api/states/$entity")\n                                .header("Authorization", "Bearer $token").get().build()\n                            http.newCall(req).execute().use { response ->\n                                val raw = response.body?.string().orEmpty()\n                                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")\n                                return JSONObject(raw).optString("state", "—")\n                            }\n                        }\n                        val state = readState("sensor.anycubic_kobra_x_status")\n                        val percent = readState("sensor.anycubic_kobra_x_progress")\n                        line = "$name : $state · $percent %"\n                    } catch (e: Exception) { line = "$name : hors ligne (${e.message ?: "erreur"})" }\n                    results.add(line)\n                }\n            }\n            workers.forEach { it.join(35_000L) }\n            val report = results.sorted().joinToString("\\n").ifBlank { "Aucune réponse des imprimantes." }\n            runOnUiThread {\n                android.app.AlertDialog.Builder(this).setTitle("Vue globale multi-imprimantes")\n                    .setMessage(report + "\\n\\nVue en lecture seule. Les imprimantes non interrogées dans les 35 secondes peuvent encore répondre en arrière-plan.")\n                    .setPositiveButton("Fermer", null).show()\n                PrinterHistory.recordEvent(prefs, "multi_status", "Vue multi-imprimantes actualisée.")\n            }\n        }\n    }\n    private fun estimatedFinishLabel(rawValue: String): String {
+    private fun showCameraGallery() {\n        val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES) ?: filesDir\n        val captures = directory.listFiles()?.filter { it.isFile && it.name.startsWith("KobraX_") && it.extension.equals("jpg", true) }\n            ?.sortedByDescending { it.lastModified() } ?: emptyList()\n        if (captures.isEmpty()) { message("Aucune capture caméra enregistrée."); return }\n        val labels = captures.map { file ->\n            file.name + " · " + android.text.format.Formatter.formatShortFileSize(this, file.length()) +\n                " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))\n        }.toTypedArray()\n        android.app.AlertDialog.Builder(this).setTitle("Galerie caméra (" + captures.size + ")")\n            .setItems(labels) { _, index ->\n                val file = captures[index]\n                val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)\n                if (bitmap == null) { message("Image illisible."); return@setItems }\n                val image = android.widget.ImageView(this).apply {\n                    setImageBitmap(bitmap)\n                    adjustViewBounds = true\n                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER\n                }\n                android.app.AlertDialog.Builder(this).setTitle(file.name).setView(image)\n                    .setPositiveButton("Fermer") { _, _ -> if (!bitmap.isRecycled) bitmap.recycle() }\n                    .setNeutralButton("Supprimer") { _, _ ->\n                        if (file.delete()) message("Capture supprimée.") else message("Suppression impossible.")\n                        if (!bitmap.isRecycled) bitmap.recycle()\n                    }.show()\n            }.setNegativeButton("Fermer", null).show()\n    }\n\n    private fun showMultiPrinterOverview() {\n        val profiles = try { org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]") }\n            catch (_: Exception) { org.json.JSONArray() }\n        if (profiles.length() == 0) { message("Aucun profil multi-imprimante enregistré."); return }\n        message("Interrogation des imprimantes enregistrées…")\n        thread {\n            val results = java.util.Collections.synchronizedList(mutableListOf<String>())\n            val workers = mutableListOf<Thread>()\n            for (index in 0 until profiles.length()) {\n                val profile = profiles.optJSONObject(index) ?: continue\n                val name = profile.optString("name", "Imprimante ${index + 1}").take(40)\n                val base = profile.optString("ha_host").trim().trimEnd('/')\n                val token = profile.optString("ha_token")\n                workers += thread(start = true) {\n                    var line = "$name : indisponible"\n                    try {\n                        if (!isAllowedHomeAssistantUrl(base) || token.isBlank()) throw IOException("configuration invalide")\n                        fun readState(entity: String): String {\n                            val req = Request.Builder().url("$base/api/states/$entity")\n                                .header("Authorization", "Bearer $token").get().build()\n                            http.newCall(req).execute().use { response ->\n                                val raw = response.body?.string().orEmpty()\n                                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")\n                                return JSONObject(raw).optString("state", "—")\n                            }\n                        }\n                        val state = readState("sensor.anycubic_kobra_x_status")\n                        val percent = readState("sensor.anycubic_kobra_x_progress")\n                        line = "$name : $state · $percent %"\n                    } catch (e: Exception) { line = "$name : hors ligne (${e.message ?: "erreur"})" }\n                    results.add(line)\n                }\n            }\n            workers.forEach { it.join(35_000L) }\n            val report = results.sorted().joinToString("\\n").ifBlank { "Aucune réponse des imprimantes." }\n            runOnUiThread {\n                android.app.AlertDialog.Builder(this).setTitle("Vue globale multi-imprimantes")\n                    .setMessage(report + "\\n\\nVue en lecture seule. Les imprimantes non interrogées dans les 35 secondes peuvent encore répondre en arrière-plan.")\n                    .setPositiveButton("Fermer", null).show()\n                PrinterHistory.recordEvent(prefs, "multi_status", "Vue multi-imprimantes actualisée.")\n            }\n        }\n    }\n    private fun showFilamentInventory() {
+        fun readInventory(): org.json.JSONArray = try { org.json.JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+        fun saveInventory(items: org.json.JSONArray) { prefs.edit().putString("filament_inventory", items.toString()).apply() }
+        fun addOrEdit(index: Int? = null) {
+            val items = readInventory()
+            val existing = index?.let { items.optJSONObject(it) }
+            val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 4) }
+            fun field(hintText: String, value: String = "", numeric: Boolean = false): EditText = EditText(this).apply {
+                hint = hintText; setSingleLine(true); setText(value)
+                if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            }
+            val name = field("Nom / marque", existing?.optString("name").orEmpty())
+            val material = field("Matière (PLA, PETG, TPU…)", existing?.optString("material").orEmpty())
+            val color = field("Couleur", existing?.optString("color").orEmpty())
+            val remaining = field("Poids restant en grammes", existing?.opt("remaining_g")?.toString().orEmpty(), true)
+            val price = field("Prix en €/kg", existing?.opt("price_per_kg")?.toString().orEmpty(), true)
+            listOf("Nom", "Matière", "Couleur", "Stock restant (g)", "Prix (€/kg)").forEachIndexed { i, title ->
+                panel.addView(label(title, 12f, Color.DKGRAY, true))
+                panel.addView(listOf(name, material, color, remaining, price)[i])
+            }
+            val dialog = android.app.AlertDialog.Builder(this).setTitle(if (existing == null) "Ajouter une bobine" else "Modifier la bobine")
+                .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Enregistrer", null).create()
+            dialog.setOnShowListener { dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = name.text.toString().trim().take(80)
+                val grams = remaining.text.toString().trim().replace(',', '.').toFloatOrNull()
+                val euros = price.text.toString().trim().replace(',', '.').toFloatOrNull()
+                if (title.isBlank() || grams == null || grams !in 0f..20_000f || euros == null || euros !in 0f..1000f) {
+                    message("Nom, poids restant (0–20 000 g) ou prix (0–1000 €/kg) invalide.")
+                    return@setOnClickListener
+                }
+                val item = JSONObject().put("name", title).put("material", material.text.toString().trim().take(40))
+                    .put("color", color.text.toString().trim().take(40)).put("remaining_g", grams.toDouble()).put("price_per_kg", euros.toDouble())
+                val updated = org.json.JSONArray()
+                for (i in 0 until items.length()) if (i != index) items.optJSONObject(i)?.let { updated.put(it) }
+                updated.put(item)
+                saveInventory(updated)
+                dialog.dismiss()
+                message("Bobine enregistrée.")
+                showFilamentInventory()
+            } }
+            dialog.show()
+        }
+        val items = readInventory()
+        if (items.length() == 0) {
+            android.app.AlertDialog.Builder(this).setTitle("Stock de filament")
+                .setMessage("Aucune bobine enregistrée. Ajoute une bobine pour suivre sa matière, sa couleur, son poids restant et son prix.")
+                .setNegativeButton("Fermer", null).setPositiveButton("Ajouter") { _, _ -> addOrEdit() }.show()
+            return
+        }
+        val labels = (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.let { item ->
+            val grams = String.format(java.util.Locale.FRANCE, "%.0f g", item.optDouble("remaining_g"))
+            val price = String.format(java.util.Locale.FRANCE, "%.2f €/kg", item.optDouble("price_per_kg"))
+            "${item.optString("name")} · ${item.optString("material")} · ${item.optString("color")} · $grams · $price"
+        } }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Bobines enregistrées (" + labels.size + ")")
+            .setItems(labels) { _, selected ->
+                val item = items.optJSONObject(selected) ?: return@setItems
+                android.app.AlertDialog.Builder(this).setTitle(item.optString("name"))
+                    .setItems(arrayOf("Modifier", "Utiliser ce prix pour les estimations", "Supprimer")) { _, action ->
+                        when (action) {
+                            0 -> addOrEdit(selected)
+                            1 -> {
+                                prefs.edit().putFloat("filament_price_per_kg", item.optDouble("price_per_kg", 25.0).toFloat()).apply()
+                                message("Prix appliqué aux prochaines estimations de coût.")
+                            }
+                            2 -> android.app.AlertDialog.Builder(this).setTitle("Supprimer cette bobine ?")
+                                .setMessage(item.optString("name")).setNegativeButton("Annuler", null)
+                                .setPositiveButton("Supprimer") { _, _ ->
+                                    val updated = org.json.JSONArray()
+                                    for (i in 0 until items.length()) if (i != selected) items.optJSONObject(i)?.let { updated.put(it) }
+                                    saveInventory(updated); message("Bobine supprimée.")
+                                }.show()
+                        }
+                    }.setNegativeButton("Fermer", null).show()
+            }.setNegativeButton("Fermer", null).setPositiveButton("Ajouter une bobine") { _, _ -> addOrEdit() }.show()
+    }
+    private fun estimatedFinishLabel(rawValue: String): String {
         val raw = rawValue.trim().lowercase()
         if (raw.isBlank() || raw in setOf("unknown", "unavailable", "—", "none")) return "—"
         var minutes: Long? = null
