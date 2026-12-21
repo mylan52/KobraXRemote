@@ -7,6 +7,7 @@
 - Explicit offline mode: stops background monitoring and blocks Home Assistant, slicer, multi-printer and local-AI network requests while retaining local profiles, history and the model library.
 - Exportable network diagnostics in plain text, without authentication tokens.
 - Optional camera image-change monitoring during prints: a downsampled image is checked every five minutes, significant changes are rate-limited to one alert per 30 minutes, and camera errors never stop printer monitoring.
+- Optional scheduled local-Ollama camera analysis every ten minutes during prints, with a separate visual-anomaly alert preference and cooldown. Analysis is informational only and never sends printer commands.
 - Slicer update-center metadata: the health endpoint reports the add-on version and updater state without exposing the private Git commit identifier.
 
 ### Fixed
