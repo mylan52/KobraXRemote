@@ -75,6 +75,8 @@ class MainActivity : Activity() {
     private var darkTheme = true
     private var monitorActive = false
     @Volatile private var refreshInFlight = false
+    @Volatile private var sensitiveUnlockUntil = 0L
+    private var pendingDiagnosticsReport: String? = null
     private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
     private var host = "http://100.119.86.121:80"
@@ -109,7 +111,10 @@ class MainActivity : Activity() {
             prefs.edit().putString("host", host).apply()
         }
         darkTheme = prefs.getBoolean("dark_theme", true)
-        monitorActive = prefs.getBoolean("monitor_enabled", false)
+        monitorActive = prefs.getBoolean("monitor_enabled", false) && !prefs.getBoolean("offline_mode", false)
+        if (!monitorActive && prefs.getBoolean("offline_mode", false)) {
+            prefs.edit().putBoolean("monitor_enabled", false).apply()
+        }
 
         buildUi()
         if (monitorActive) startMonitorService()
@@ -235,6 +240,8 @@ class MainActivity : Activity() {
         root.addView(action("Diagnostic réseau et services", false) { runNetworkDiagnostics() })
         root.addView(action("Assistant de configuration guidée", true) { showConfigurationAssistant() })
         root.addView(action("Versions et état des composants", false) { showComponentStatus() })
+        root.addView(action(if (prefs.getBoolean("offline_mode", false)) "Désactiver le mode hors ligne" else "Activer le mode hors ligne", false) { toggleOfflineMode() })
+        root.addView(action("Verrouillage des commandes sensibles", false) { showSensitiveCommandLockSettings() })
         root.addView(gap(12))
 
         root = pages.getValue("Accueil")
@@ -1237,12 +1244,34 @@ class MainActivity : Activity() {
         message("Configuration enregistrée de manière chiffrée sur le téléphone.")
     }
 
+    private fun isOfflineMode(): Boolean = prefs.getBoolean("offline_mode", false)
+
+    private fun ensureNetworkAllowed() {
+        if (isOfflineMode()) throw IOException("Mode hors ligne activé : les connexions réseau sont suspendues.")
+    }
+
+    private fun toggleOfflineMode() {
+        val enable = !isOfflineMode()
+        prefs.edit().putBoolean("offline_mode", enable)
+            .putBoolean("monitor_enabled", if (enable) false else monitorActive).apply()
+        if (enable) {
+            monitorActive = false
+            stopService(Intent(this, PrinterMonitorService::class.java))
+            sensitiveUnlockUntil = 0L
+            message("Mode hors ligne activé. Bibliothèque, historiques et profils locaux restent accessibles.")
+        } else {
+            message("Mode hors ligne désactivé. Les connexions réseau peuvent reprendre.")
+        }
+        buildUi()
+    }
+
     private fun request(
         path: String,
         method: String = "GET",
         body: RequestBody? = null,
         contentType: String? = null
     ): Request {
+        ensureNetworkAllowed()
         val token = prefs.getString("token", "") ?: ""
         if (token.isBlank()) {
             throw IOException("Jeton Home Assistant manquant. Enregistre la configuration.")
@@ -1269,6 +1298,10 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
+        if (isOfflineMode()) {
+            if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
+            return
+        }
         if (!::statusText.isInitialized || refreshInFlight) return
         refreshInFlight = true
 
@@ -2367,6 +2400,7 @@ class MainActivity : Activity() {
     }
 
     private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
+        ensureNetworkAllowed()
         val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
         if (!isAllowedSlicerUrl(base)) {
             throw IOException("URL du slicer non autorisée : réseau privé/Tailscale requis sur le port 8098.")
@@ -3548,6 +3582,7 @@ class MainActivity : Activity() {
     }
 
     private fun analyzeCameraWithLocalAi() {
+        if (isOfflineMode()) { message("Mode hors ligne activé : analyse caméra indisponible."); return }
         val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
         val model = (prefs.getString("local_ai_model", "") ?: "").trim()
         if (!isAllowedLocalAiUrl(base)) {
