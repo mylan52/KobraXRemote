@@ -858,9 +858,28 @@ class MainActivity : Activity() {
             return
         }
 
-        if (requestCode == 42 && resultCode == Activity.RESULT_OK) {
-            data?.data?.let { uri ->
+        if (requestCode == 42) {
+            if (resultCode != Activity.RESULT_OK) {
+                message("Sélection de modèle annulée.")
+                return
+            }
+            val uri = data?.data
+            if (uri == null) {
+                message("Aucun fichier reçu du sélecteur.")
+                return
+            }
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Certains providers ne supportent pas les URI persistantes.
+            }
+            try {
                 ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+            } catch (e: Exception) {
+                message("Impossible d'ouvrir l'aperçu du modèle : " + (e.message ?: "erreur"))
             }
             return
         }
@@ -923,10 +942,45 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openModelDocumentPicker(requestCode: Int) {
+        // ACTION_OPEN_DOCUMENT (SAF) — plus fiable sur Android 13 Go / Redmi A2
+        val openDocument = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "*/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                "model/stl",
+                "model/3mf",
+                "application/sla",
+                "application/vnd.ms-pki.stl",
+                "application/octet-stream",
+                "*/*"
+            ))
+        }
+        try {
+            startActivityForResult(openDocument, requestCode)
+            return
+        } catch (e: Exception) {
+            // ignore and fall back
+        }
+        // Fallback: ACTION_GET_CONTENT (certains lanceurs fichiers Go)
+        val getContent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "*/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(Intent.createChooser(getContent, "Choisir un modèle STL / 3MF"), requestCode)
+        } catch (e: Exception) {
+            message("Aucun gestionnaire de fichiers disponible : " + (e.message ?: "erreur"))
+        }
+    }
+
     private fun chooseFile() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type = "*/*"
             addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivityForResult(intent, 41)
     }
@@ -1374,11 +1428,8 @@ class MainActivity : Activity() {
                 // sous les MIME types habituels. Le filtre MIME les masquait donc.
                 // On laisse le sélecteur afficher tous les fichiers, puis sliceModel()
                 // valide strictement l'extension .stl ou .3mf avant tout transfert.
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    type = "*/*"
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                }
-                startActivityForResult(intent, 42)
+                message("Ouverture du sélecteur de fichiers…")
+                openModelDocumentPicker(42)
             }.show()
     }
 
@@ -2903,6 +2954,10 @@ class MainActivity : Activity() {
     private fun message(text: String) {
         if (::feedback.isInitialized) {
             feedback.text = text
+        }
+        // Toujours visible même si le TextView feedback est hors écran (dialogs, scroll).
+        runOnUiThread {
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
         }
     }
 
