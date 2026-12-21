@@ -61,7 +61,7 @@ class PrinterMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!::prefs.isInitialized || !prefs.getBoolean("monitor_enabled", false)) {
+        if (!::prefs.isInitialized || !prefs.getBoolean("monitor_enabled", false) || prefs.getBoolean("offline_mode", false)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
