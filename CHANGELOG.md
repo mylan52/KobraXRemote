@@ -6,6 +6,7 @@
 - Optional PIN protection for printer control, speed/temperature/fan changes and G-code dispatch. The PIN is stored as a PBKDF2-derived value in encrypted Android preferences; a successful unlock authorizes commands for 60 seconds.
 - Explicit offline mode: stops background monitoring and blocks Home Assistant, slicer, multi-printer and local-AI network requests while retaining local profiles, history and the model library.
 - Exportable network diagnostics in plain text, without authentication tokens.
+- Export the bounded local printer event and telemetry history as JSON, including all printer profiles but excluding credentials.
 - Notification preferences are now stored independently for each selected printer profile, including camera-change and local-AI visual-anomaly alerts.
 - Optional camera image-change monitoring during prints: a downsampled image is checked every five minutes, significant changes are rate-limited to one alert per 30 minutes, and camera errors never stop printer monitoring.
 - Optional scheduled local-Ollama camera analysis every ten minutes during prints, with a separate visual-anomaly alert preference and cooldown. Analysis is informational only and never sends printer commands.
