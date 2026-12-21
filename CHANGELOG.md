@@ -8,7 +8,7 @@
 - Scope printer statistics, temperature averages and telemetry sample counts to the currently selected printer.
 - Validate slicer job IDs as generated lowercase hexadecimal identifiers.
 - Return controlled API errors for missing or corrupt job metadata.
-- Prevent a tampered job metadata filename from escaping the job output directory during G-code download; reject symbolic links.
+- Reject symlinked job metadata, output directories and G-code files, and prevent tampered metadata filenames from escaping the job output directory.
 - Clear a previous G-code result before retrying a slice and mark the job as `slicing`/`error`, so a failed retry cannot expose an older G-code as the new result.
 - Clamp slicer upload limits to 1–2000 MB and validate add-on option ranges.
 - Harden the private-repository updater with bounded polling intervals, validated branch names and full Git commit SHA verification. Branch names containing `/` are URL-encoded correctly.
