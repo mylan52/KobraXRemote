@@ -11,6 +11,8 @@
 
 ### Slicer add-on 0.5.6
 - Harden validation of numeric slicing options before invoking OrcaSlicer.
+- Run old-job cleanup only when the slicing lock is immediately available, so the asynchronous model-upload endpoint never blocks the API event loop behind a long-running slice.
+- Add regression coverage for nonblocking cleanup while OrcaSlicer owns the lock.
 
 ## 1.2.5 — 2026-12-21
 
