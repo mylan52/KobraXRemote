@@ -80,19 +80,27 @@ object PrinterHistory {
     fun formatStatistics(prefs: SharedPreferences): String {
         val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val activePrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
         var completed = 0; var anomalies = 0; var filamentAlerts = 0
         var firstLayerAlerts = 0; var stalledAlerts = 0; var connectionEvents = 0
-        for (i in 0 until events.length()) when (events.optJSONObject(i)?.optString("type")) {
-            "completed" -> completed++
-            "anomaly" -> anomalies++
-            "filament" -> filamentAlerts++
-            "first_layer" -> firstLayerAlerts++
-            "stalled" -> stalledAlerts++
-            "connection" -> connectionEvents++
+        var activePrinterEvents = 0
+        for (i in 0 until events.length()) {
+            val item = events.optJSONObject(i) ?: continue
+            if (item.optString("printer", "Kobra X") != activePrinter) continue
+            activePrinterEvents++
+            when (item.optString("type")) {
+                "completed" -> completed++
+                "anomaly" -> anomalies++
+                "filament" -> filamentAlerts++
+                "first_layer" -> firstLayerAlerts++
+                "stalled" -> stalledAlerts++
+                "connection" -> connectionEvents++
+            }
         }
         var nozzleTotal = 0.0; var nozzleCount = 0; var bedTotal = 0.0; var bedCount = 0
         for (i in 0 until samples.length()) {
             val sample = samples.optJSONObject(i) ?: continue
+            if (sample.optString("printer", "Kobra X") != activePrinter) continue
             if (sample.has("nozzle")) { nozzleTotal += sample.optDouble("nozzle"); nozzleCount++ }
             if (sample.has("bed")) { bedTotal += sample.optDouble("bed"); bedCount++ }
         }
@@ -105,7 +113,7 @@ object PrinterHistory {
             perPrinter[printer] = (perPrinter[printer] ?: 0) + 1
         }
         val printerSummary = if (perPrinter.isEmpty()) "Aucune donnée par imprimante" else perPrinter.entries.joinToString("\n") { it.key + " : " + it.value + " événement(s)" }
-        return "Événements conservés : " + events.length() + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nRappels première couche : " + firstLayerAlerts + "\nAlertes de progression bloquée : " + stalledAlerts + "\nÉvénements de connexion : " + connectionEvents + "\nÉchantillons de télémétrie : " + samples.length() + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nÉvénements par imprimante :\n" + printerSummary + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
+        return "Statistiques pour : " + activePrinter + "\nÉvénements conservés pour cette imprimante : " + activePrinterEvents + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nRappels première couche : " + firstLayerAlerts + "\nAlertes de progression bloquée : " + stalledAlerts + "\nÉvénements de connexion : " + connectionEvents + "\nÉchantillons de télémétrie : " + samples.length() + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nÉvénements par imprimante :\n" + printerSummary + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
     }
 
     @Synchronized
