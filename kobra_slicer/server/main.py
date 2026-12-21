@@ -336,18 +336,21 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     support_style = options.get("support_style", "default")
     support_on_bed = options.get("support_on_build_plate_only", False)
     try:
-        numeric_options = ("infill", "plate", "wall_loops", "top_shell_layers",
-                           "bottom_shell_layers", "support_threshold_angle",
-                           "support_base_pattern_spacing")
-        if any(isinstance(options.get(key), bool) for key in numeric_options if key in options):
-            raise ValueError("bool is not an integer option")
+        integer_options = ("infill", "plate", "wall_loops", "top_shell_layers",
+                           "bottom_shell_layers", "support_threshold_angle")
+        if any(key in options and (isinstance(options[key], bool) or not isinstance(options[key], int))
+               for key in integer_options):
+            raise ValueError("integer option has an invalid type")
+        spacing_value = options.get("support_base_pattern_spacing", 2.5)
+        if isinstance(spacing_value, bool):
+            raise ValueError("boolean support spacing is invalid")
         infill = int(options.get("infill", 15))
         plate = int(options.get("plate", 0))
         wall_loops = int(options.get("wall_loops", 2))
         top_layers = int(options.get("top_shell_layers", 5))
         bottom_layers = int(options.get("bottom_shell_layers", 4))
         support_angle = int(options.get("support_threshold_angle", 30))
-        support_spacing = float(options.get("support_base_pattern_spacing", 2.5))
+        support_spacing = float(spacing_value)
     except (TypeError, ValueError, OverflowError):
         raise HTTPException(400, "Un ou plusieurs paramètres numériques sont invalides.")
     if not isinstance(supports, bool) or not isinstance(support_on_bed, bool):
