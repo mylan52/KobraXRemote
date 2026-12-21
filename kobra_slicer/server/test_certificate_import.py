@@ -92,6 +92,16 @@ class CertificateImportTests(unittest.TestCase):
         finally:
             main.SLICE_LOCK.release()
 
+    def test_upload_limit_uses_safe_default_for_invalid_configuration(self):
+        with mock.patch.dict(os.environ, {"MAX_UPLOAD_MB": "not-a-number"}):
+            self.assertEqual(main.configured_upload_limit(), 200)
+
+    def test_upload_limit_is_clamped_to_safe_bounds(self):
+        with mock.patch.dict(os.environ, {"MAX_UPLOAD_MB": "-10"}):
+            self.assertEqual(main.configured_upload_limit(), 1)
+        with mock.patch.dict(os.environ, {"MAX_UPLOAD_MB": "99999"}):
+            self.assertEqual(main.configured_upload_limit(), 2000)
+
     def test_job_identifier_requires_generated_lowercase_hex_format(self):
         with tempfile.TemporaryDirectory() as temp:
             with mock.patch.object(main, "JOBS", Path(temp)):
