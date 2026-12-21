@@ -145,6 +145,9 @@ class PrinterMonitorService : Service() {
         }
         val lastCheck = prefs.getLong("camera_change_last_sample", 0L)
         if (now - lastCheck < 5 * 60_000L) return
+        val printerDigest = java.security.MessageDigest.getInstance("SHA-256").digest(printerName.toByteArray(Charsets.UTF_8))
+        val printerSuffix = printerDigest.take(8).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val cameraChangeAlertKey = "camera_change_last_alert_${printerSuffix}"
         prefs.edit().putLong("camera_change_last_sample", now).apply()
         val entity = (prefs.getString("camera_entity", "camera.anycubic_kobra_x_camera") ?: "").trim()
         if (!entity.matches(Regex("^camera\\.[a-zA-Z0-9_]+$"))) return
@@ -192,7 +195,7 @@ class PrinterMonitorService : Service() {
                 for (index in luminance.indices) {
                     if (kotlin.math.abs((luminance[index].toInt() and 0xff) - (previous[index].toInt() and 0xff)) >= 32) changed++
                 }
-                val lastAlert = prefs.getLong("camera_change_last_alert", 0L)
+                val lastAlert = prefs.getLong(cameraChangeAlertKey, 0L)
                 if (changed >= 58 && now - lastAlert >= 30 * 60_000L) {
                     showAlert(
                         "Changement visuel de la caméra",
@@ -200,7 +203,7 @@ class PrinterMonitorService : Service() {
                         "alert_camera_change"
                     )
                     PrinterHistory.recordEvent(prefs, "camera_change", "Changement visuel important détecté sur la caméra ; vérification manuelle recommandée.")
-                    prefs.edit().putLong("camera_change_last_alert", now).apply()
+                    prefs.edit().putLong(cameraChangeAlertKey, now).apply()
                 }
             }
             prefs.edit().putString("camera_change_reference", android.util.Base64.encodeToString(luminance, android.util.Base64.NO_WRAP)).apply()
@@ -233,6 +236,9 @@ class PrinterMonitorService : Service() {
         }
         val lastCheck = prefs.getLong("camera_ai_last_check", 0L)
         if (now - lastCheck < 10 * 60_000L) return
+        val printerDigest = java.security.MessageDigest.getInstance("SHA-256").digest(printerName.toByteArray(Charsets.UTF_8))
+        val printerSuffix = printerDigest.take(8).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val cameraAiAlertKey = "camera_ai_last_alert_${printerSuffix}"
         prefs.edit().putLong("camera_ai_last_check", now).apply()
         val aiBase = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
         val model = (prefs.getString("local_ai_model", "") ?: "").trim()
@@ -290,7 +296,7 @@ class PrinterMonitorService : Service() {
             if (!polling) return
             val assessment = JSONObject(answer)
             if (assessment.optString("status").equals("anomaly", true)) {
-                val lastAlert = prefs.getLong("camera_ai_last_alert", 0L)
+                val lastAlert = prefs.getLong(cameraAiAlertKey, 0L)
                 if (now - lastAlert >= 30 * 60_000L) {
                     val details = assessment.optString("details", "Anomalie visuelle possible.").take(350)
                     val confidence = assessment.optInt("confidence", 0).coerceIn(0, 100)
@@ -300,7 +306,7 @@ class PrinterMonitorService : Service() {
                         "alert_visual_anomaly"
                     )
                     PrinterHistory.recordEvent(prefs, "visual_anomaly", "Analyse IA locale : $details (confiance $confidence %).")
-                    prefs.edit().putLong("camera_ai_last_alert", now).apply()
+                    prefs.edit().putLong(cameraAiAlertKey, now).apply()
                 }
             }
         } catch (_: Exception) {
