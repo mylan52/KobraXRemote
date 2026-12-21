@@ -50,9 +50,9 @@ object PrinterHistory {
         val dateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM, Locale.FRANCE)
         return (0 until events.length()).mapNotNull { index ->
             events.optJSONObject(index)?.let { item ->
-                dateFormat.format(Date(item.optLong("at"))) + "\\n[" + item.optString("type") + "] " + item.optString("detail")
+                dateFormat.format(Date(item.optLong("at"))) + "\n[" + item.optString("type") + "] " + item.optString("detail")
             }
-        }.joinToString("\\n\\n")
+        }.joinToString("\n\n")
     }
 
     fun formatStatistics(prefs: SharedPreferences): String {
@@ -72,7 +72,7 @@ object PrinterHistory {
         }
         val nozzle = if (nozzleCount > 0) String.format(Locale.FRANCE, "%.1f °C", nozzleTotal / nozzleCount) else "indisponible"
         val bed = if (bedCount > 0) String.format(Locale.FRANCE, "%.1f °C", bedTotal / bedCount) else "indisponible"
-        return "Événements conservés : " + events.length() + "\\nImpressions terminées détectées : " + completed + "\\nAnomalies détectées : " + anomalies + "\\nAlertes filament : " + filamentAlerts + "\\nÉchantillons de télémétrie : " + samples.length() + "\\nTempérature moyenne buse : " + nozzle + "\\nTempérature moyenne plateau : " + bed + "\\n\\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
+        return "Événements conservés : " + events.length() + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nÉchantillons de télémétrie : " + samples.length() + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
     }
 
     fun clear(prefs: SharedPreferences) { prefs.edit().remove(EVENTS_KEY).remove(SAMPLES_KEY).apply() }
