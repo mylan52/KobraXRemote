@@ -1180,16 +1180,26 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun alertPreferenceStorageKey(baseKey: String): String {
+        val printer = (prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X").trim().ifBlank { "Kobra X" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(printer.toByteArray(Charsets.UTF_8))
+        val suffix = digest.take(8).joinToString("") { "%02x".format(it) }
+        return "${baseKey}_printer_${suffix}"
+    }
+
     private fun showAlertPreferences() {
         val keys = arrayOf("alert_completed", "alert_anomaly", "alert_connection", "alert_filament", "alert_first_layer", "alert_stalled", "alert_camera_change", "alert_visual_anomaly")
         val labels = arrayOf("Impression terminée", "Anomalie imprimante", "Connexion perdue / rétablie", "Fin de filament", "Première couche", "Progression bloquée", "Changement visuel important de la caméra", "Anomalie visuelle signalée par l'IA locale")
-        val checked = BooleanArray(keys.size) { prefs.getBoolean(keys[it], true) }
-        android.app.AlertDialog.Builder(this).setTitle("Notifications de surveillance")
+        val checked = BooleanArray(keys.size) { index ->
+            prefs.getBoolean(alertPreferenceStorageKey(keys[index]), prefs.getBoolean(keys[index], true))
+        }
+        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        android.app.AlertDialog.Builder(this).setTitle("Notifications · $printerName")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
             .setNegativeButton("Annuler", null)
             .setPositiveButton("Enregistrer") { _, _ ->
                 val edit = prefs.edit()
-                keys.forEachIndexed { index, key -> edit.putBoolean(key, checked[index]) }
+                keys.forEachIndexed { index, key -> edit.putBoolean(alertPreferenceStorageKey(key), checked[index]) }
                 edit.apply()
                 message("Préférences de notification enregistrées.")
             }.show()
