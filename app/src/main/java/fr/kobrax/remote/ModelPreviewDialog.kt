@@ -2298,7 +2298,6 @@ private data class PreviewMesh(
         val length = sqrt(nx * nx + ny * ny + nz * nz)
         if (length <= 1e-8f) return this
         nx /= length; ny /= length; nz /= length
-        if (nz < 0f) { nx = -nx; ny = -ny; nz = -nz }
         var axisX = ny; var axisY = -nx
         val axisLength = sqrt(axisX * axisX + axisY * axisY)
         val angle = kotlin.math.acos(nz.coerceIn(-1f, 1f))
@@ -2364,7 +2363,7 @@ private data class PreviewMesh(
         val candidates = bins.values.mapNotNull { bin ->
             val length = sqrt(bin.x * bin.x + bin.y * bin.y + bin.z * bin.z)
             if (length <= 1e-9) null else Candidate((bin.x / length).toFloat(), (bin.y / length).toFloat(), (bin.z / length).toFloat(), bin.area)
-        }.sortedByDescending { it.area }.take(18)
+        }.sortedByDescending { it.area }.take(18).flatMap { listOf(it, Candidate(-it.x, -it.y, -it.z, it.area)) }
 
         val cx = (bounds[0] + bounds[3]) * 0.5f
         val cy = (bounds[1] + bounds[4]) * 0.5f
@@ -2382,7 +2381,7 @@ private data class PreviewMesh(
                 val px = x - cx; val py = y - cy; val pz = z - cz
                 val dot = ax * px + ay * py
                 val crossZ = ax * py - ay * px
-                return -sn * crossZ + c * pz + cz
+                return sn * crossZ + c * pz + cz
             }
             var minZ = Float.POSITIVE_INFINITY
             var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
@@ -2410,7 +2409,7 @@ private data class PreviewMesh(
                 val area = sqrt((tx * tx + ty * ty + tz * tz).toDouble()) * 0.5
                 if (area <= 1e-10) continue
                 if (z0 <= minZ + tolerance && z1 <= minZ + tolerance && z2 <= minZ + tolerance) contact += area
-                val normalZ = (tx * ax + ty * ay + tz * c) / (2.0 * area)
+                val normalZ = (tz * c + sn * (ax * ty - ay * tx)) / (2.0 * area)
                 if (normalZ < -0.5) overhang += area
             }
             val width = (maxX - minX).toDouble().coerceAtLeast(0.01)
