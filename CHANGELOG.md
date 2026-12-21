@@ -9,7 +9,7 @@
 - Validate slicer job IDs as generated lowercase hexadecimal identifiers.
 - Return controlled API errors for missing or corrupt job metadata.
 - Reject symlinked job metadata, output directories and G-code files, and prevent tampered metadata filenames from escaping the job output directory.
-- Clear a previous G-code result before retrying a slice and mark the job as `slicing`/`error`, so a failed retry cannot expose an older G-code as the new result.
+- Clear a previous G-code result before retrying a slice and mark the job as `slicing`/`error`, so a failed retry cannot expose an older G-code as the new result. Reject concurrent duplicate slicing requests for the same job.
 - Clamp slicer upload limits to 1–2000 MB and validate add-on option ranges.
 - Harden the private-repository updater with bounded polling intervals, validated branch names and full Git commit SHA verification. Branch names containing `/` are URL-encoded correctly.
 - Add regression tests for upload limits, job metadata/path validation and updater configuration.
