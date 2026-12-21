@@ -1202,37 +1202,71 @@ class MainActivity : Activity() {
         panel.addView(label("Jeton API (configuré dans l’add-on)", 13f, Color.DKGRAY, true))
         panel.addView(token)
         panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
+        val defaultProcesses = listOf("0.08mm Standard", "0.12mm High Quality", "0.12mm Standard", "0.16mm High Quality", "0.16mm Standard", "0.20mm High Quality", "0.20mm Standard", "0.24mm Standard", "0.28mm Standard")
+        val processNames = mutableListOf<String>().apply {
+            try { val saved = org.json.JSONArray(prefs.getString("slicer_process_profiles", "[]") ?: "[]"); for (i in 0 until saved.length()) saved.optString(i).takeIf { it.isNotBlank() }?.let { add(it) } } catch (_: Exception) {}
+            if (isEmpty()) addAll(defaultProcesses)
+        }
+        val processAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, processNames)
         val process = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf(
-                    "0.08mm Standard",
-                    "0.12mm High Quality",
-                    "0.12mm Standard",
-                    "0.16mm High Quality",
-                    "0.16mm Standard",
-                    "0.20mm High Quality",
-                    "0.20mm Standard",
-                    "0.24mm Standard",
-                    "0.28mm Standard"
-                ))
+            adapter = processAdapter
+            setSelection(processNames.indexOf(prefs.getString("slicer_process", "0.20mm Standard")).coerceAtLeast(0))
         }
         panel.addView(process)
         panel.addView(label("Filament", 13f, Color.DKGRAY, true))
+        val defaultFilaments = listOf("Anycubic PLA", "Anycubic PLA+", "Anycubic PLA Matte", "Anycubic PLA Silk", "Anycubic PLA High Speed", "Anycubic PETG", "Anycubic TPU 95A", "Anycubic ABS", "Anycubic ASA")
+        val filamentNames = mutableListOf<String>().apply {
+            try { val saved = org.json.JSONArray(prefs.getString("slicer_filament_profiles", "[]") ?: "[]"); for (i in 0 until saved.length()) saved.optString(i).takeIf { it.isNotBlank() }?.let { add(it) } } catch (_: Exception) {}
+            if (isEmpty()) addAll(defaultFilaments)
+        }
+        val filamentAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, filamentNames)
         val filament = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf(
-                    "Anycubic PLA",
-                    "Anycubic PLA+",
-                    "Anycubic PLA Matte",
-                    "Anycubic PLA Silk",
-                    "Anycubic PLA High Speed",
-                    "Anycubic PETG",
-                    "Anycubic TPU 95A",
-                    "Anycubic ABS",
-                    "Anycubic ASA"
-                ))
+            adapter = filamentAdapter
+            setSelection(filamentNames.indexOf(prefs.getString("slicer_filament", "Anycubic PLA")).coerceAtLeast(0))
         }
         panel.addView(filament)
+        panel.addView(action("Actualiser les profils officiels Kobra X", false) {
+            val base = url.text.toString().trim().trimEnd('/')
+            val apiToken = token.text.toString().trim()
+            if (!isAllowedSlicerUrl(base) || apiToken.length < 32) {
+                message("Renseigne une URL privée valide sur le port 8098 et le jeton API de l'add-on.")
+            } else {
+                message("Récupération des profils Anycubic Kobra X…")
+                thread {
+                    try {
+                        val request = Request.Builder().url(base + "/api/profiles")
+                            .header("Authorization", "Bearer " + apiToken)
+                            .header("Accept", "application/json").get().build()
+                        val response = slicerHttp.newCall(request).execute()
+                        val responseText = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) throw IOException("API profils (" + response.code + ") : " + responseText)
+                        val data = JSONObject(responseText)
+                        if (data.optString("machine") != "Anycubic Kobra X 0.4 nozzle") throw IOException("Le service ne renvoie pas le profil machine Kobra X attendu.")
+                        val remoteProcesses = data.optJSONArray("processes") ?: throw IOException("Profils de qualité absents.")
+                        val remoteFilaments = data.optJSONArray("filaments") ?: throw IOException("Profils de filaments absents.")
+                        val newProcesses = (0 until remoteProcesses.length()).map { remoteProcesses.optString(it) }.filter { it.isNotBlank() }
+                        val newFilaments = (0 until remoteFilaments.length()).map { remoteFilaments.optString(it) }.filter { it.isNotBlank() }
+                        if (newProcesses.isEmpty() || newFilaments.isEmpty()) throw IOException("Aucun profil Anycubic disponible.")
+                        runOnUiThread {
+                            val oldProcess = process.selectedItem?.toString() ?: prefs.getString("slicer_process", "0.20mm Standard")
+                            val oldFilament = filament.selectedItem?.toString() ?: prefs.getString("slicer_filament", "Anycubic PLA")
+                            processNames.clear(); processNames.addAll(newProcesses); processAdapter.notifyDataSetChanged()
+                            filamentNames.clear(); filamentNames.addAll(newFilaments); filamentAdapter.notifyDataSetChanged()
+                            process.setSelection(newProcesses.indexOf(oldProcess).coerceAtLeast(0))
+                            filament.setSelection(newFilaments.indexOf(oldFilament).coerceAtLeast(0))
+                            prefs.edit()
+                                .putString("slicer_process_profiles", org.json.JSONArray(newProcesses).toString())
+                                .putString("slicer_filament_profiles", org.json.JSONArray(newFilaments).toString())
+                                .putString("slicer_machine_profile", data.optString("machine"))
+                                .apply()
+                            message("Profils Kobra X actualisés : " + newProcesses.size + " qualités et " + newFilaments.size + " filaments.")
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { message("Impossible de récupérer les profils Anycubic : " + e.message) }
+                    }
+                }
+            }
+        })
         panel.addView(label("Température de buse (°C)", 13f, Color.DKGRAY, true))
         val nozzleTemperatureOptions = listOf("Profil par défaut") + (180..260 step 5).map { it.toString() }
         val nozzleTemperature = Spinner(this).apply {
