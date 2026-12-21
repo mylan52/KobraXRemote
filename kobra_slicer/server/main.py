@@ -77,8 +77,13 @@ def job_folder(job_id: str) -> Path:
     if not job_id.isalnum() or len(job_id) != 16:
         raise HTTPException(400, "Identifiant de tâche invalide.")
     path = JOBS / job_id
-    if not path.is_dir():
+    if not path.is_dir() or path.is_symlink():
         raise HTTPException(404, "Tâche introuvable.")
+    # Keep recently viewed, sliced or downloaded jobs inside the retention window.
+    try:
+        os.utime(path, None)
+    except OSError:
+        pass
     return path
 
 
