@@ -98,9 +98,11 @@ object PrinterHistory {
             }
         }
         var nozzleTotal = 0.0; var nozzleCount = 0; var bedTotal = 0.0; var bedCount = 0
+        var activePrinterSamples = 0
         for (i in 0 until samples.length()) {
             val sample = samples.optJSONObject(i) ?: continue
             if (sample.optString("printer", "Kobra X") != activePrinter) continue
+            activePrinterSamples++
             if (sample.has("nozzle")) { nozzleTotal += sample.optDouble("nozzle"); nozzleCount++ }
             if (sample.has("bed")) { bedTotal += sample.optDouble("bed"); bedCount++ }
         }
@@ -113,7 +115,7 @@ object PrinterHistory {
             perPrinter[printer] = (perPrinter[printer] ?: 0) + 1
         }
         val printerSummary = if (perPrinter.isEmpty()) "Aucune donnée par imprimante" else perPrinter.entries.joinToString("\n") { it.key + " : " + it.value + " événement(s)" }
-        return "Statistiques pour : " + activePrinter + "\nÉvénements conservés pour cette imprimante : " + activePrinterEvents + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nRappels première couche : " + firstLayerAlerts + "\nAlertes de progression bloquée : " + stalledAlerts + "\nÉvénements de connexion : " + connectionEvents + "\nÉchantillons de télémétrie : " + samples.length() + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nÉvénements par imprimante :\n" + printerSummary + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
+        return "Statistiques pour : " + activePrinter + "\nÉvénements conservés pour cette imprimante : " + activePrinterEvents + "\nImpressions terminées détectées : " + completed + "\nAnomalies détectées : " + anomalies + "\nAlertes filament : " + filamentAlerts + "\nRappels première couche : " + firstLayerAlerts + "\nAlertes de progression bloquée : " + stalledAlerts + "\nÉvénements de connexion : " + connectionEvents + "\nÉchantillons de télémétrie : " + activePrinterSamples + "\nTempérature moyenne buse : " + nozzle + "\nTempérature moyenne plateau : " + bed + "\n\nÉvénements par imprimante :\n" + printerSummary + "\n\nLes compteurs reposent sur les changements d’état observés pendant que la surveillance est active. Ils ne constituent pas un historique certifié de toutes les impressions."
     }
 
     @Synchronized
