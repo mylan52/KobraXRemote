@@ -47,7 +47,12 @@ workflows:
         script: |
           set -euo pipefail
           mkdir -p "$HOME/.android"
-          base64 --decode app/kxremote-debug.keystore.b64 > app/kxremote-debug.keystore
+          if base64 --help >/dev/null 2>&1; then
+            base64 --decode app/kxremote-debug.keystore.b64 > app/kxremote-debug.keystore
+          else
+            base64 -D -i app/kxremote-debug.keystore.b64 -o app/kxremote-debug.keystore
+          fi
+          test -s app/kxremote-debug.keystore
           chmod 600 app/kxremote-debug.keystore
 
       - name: Run lint and build Debug APK
