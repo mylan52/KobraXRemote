@@ -183,7 +183,7 @@ class PrinterMonitorService : Service() {
                     showAlert("Première couche en cours", "Vérifie visuellement l'adhérence et le dépôt de la première couche.")
                     PrinterHistory.recordEvent(prefs, "first_layer", "Début de la première couche ; vérification visuelle recommandée.")
                     prefs.edit().putBoolean("monitor_first_layer_alerted", true).apply()
-                } else if (!isPrintingNow && progress == 0) {
+                } else if (!isPrintingNow) {
                     prefs.edit().putBoolean("monitor_first_layer_alerted", false).apply()
                 }
                 if (isPrintingNow && progress in 1..99) {
