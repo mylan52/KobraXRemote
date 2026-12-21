@@ -1090,6 +1090,7 @@ class MainActivity : Activity() {
         val profiles = readProfiles()
         val names = profileNames(profiles)
         val activeName = prefs.getString("active_printer_profile", "") ?: ""
+        lateinit var dialog: android.app.AlertDialog
         val activeLabel = label(
             if (activeName.isBlank()) "Aucune imprimante enregistrée comme active" else "Imprimante active : $activeName",
             13f, Color.DKGRAY, true
@@ -1271,7 +1272,7 @@ class MainActivity : Activity() {
                 .show()
         })
 
-        val dialog = android.app.AlertDialog.Builder(this)
+        dialog = android.app.AlertDialog.Builder(this)
             .setTitle("Gestion des imprimantes")
             .setView(panel)
             .setNegativeButton("Fermer", null)
