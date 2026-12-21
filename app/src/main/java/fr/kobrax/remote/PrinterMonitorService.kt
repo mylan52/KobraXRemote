@@ -220,7 +220,7 @@ class PrinterMonitorService : Service() {
             } catch (e: Exception) {
                 val wasConnected = prefs.getBoolean("monitor_service_connected", false)
                 if (wasConnected) {
-                    showAlert("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
+                    showAlert("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.", "alert_connection")
                     PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
                 }
                 prefs.edit().putBoolean("monitor_service_connected", false).apply()
