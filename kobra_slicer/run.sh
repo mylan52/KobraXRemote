@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -e
 mkdir -p /share/kobra_slicer/uploads /share/kobra_slicer/output /share/kobra_slicer/jobs /share/kobra_slicer/config
+export KOBRA_ADDON_VERSION="0.5.8"
 export KX_GITHUB_TOKEN="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("github_token", ""))')"
 export KX_AUTO_UPDATE="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("auto_update", True))')"
 export KX_UPDATE_BRANCH="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("update_branch", "main"))')"
