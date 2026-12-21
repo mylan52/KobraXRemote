@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.6 — 2026-12-21
+
+### Fixed
+- Avoid duplicate telemetry samples and duplicate completion/anomaly/connection events when the foreground screen and background monitor poll Home Assistant at the same time.
+- Discard late temperature and widget updates when the background monitoring service has been stopped.
+- Convert malformed numeric slicer options into clear HTTP 400 responses instead of unexpected server errors; reject booleans where integer values are required.
+- Add regression tests for invalid numeric slicer options.
+- Repair literal escaped newline sequences in the root and slicer documentation so Markdown renders correctly.
+
+### Slicer add-on 0.5.6
+- Harden validation of numeric slicing options before invoking OrcaSlicer.
+
 ## 1.2.5 — 2026-12-21
 
 ### Fixed
