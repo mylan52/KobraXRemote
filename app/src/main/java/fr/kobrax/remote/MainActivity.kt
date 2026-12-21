@@ -781,7 +781,7 @@ class MainActivity : Activity() {
                     try {
                         val base = profile.optString("ha_host").trim().trimEnd('/')
                         val token = profile.optString("ha_token")
-                        if (!isAllowedHomeAssistantUrl(base) || token.isBlank()) return@thread
+                        if (isAllowedHomeAssistantUrl(base) && token.isNotBlank()) {
                         fun readState(entity: String): String {
                             val req = Request.Builder().url("$base/api/states/$entity").header("Authorization", "Bearer $token").get().build()
                             quickClient.newCall(req).execute().use { response ->
@@ -794,6 +794,7 @@ class MainActivity : Activity() {
                         val status = readState("sensor.anycubic_kobra_x_status")
                         val idleState = status in setOf("idle", "ready", "standby", "finished", "complete", "completed")
                         if (printing == "off" && idleState) available.compareAndSet(null, JSONObject(profile.toString()))
+                        }
                     } catch (_: Exception) { /* Unreachable printers are skipped. */ }
                     finally { latch.countDown() }
                 }
