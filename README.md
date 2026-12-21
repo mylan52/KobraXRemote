@@ -30,6 +30,15 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Aperçu G-code passif avec navigation par couche, simulation et affichage séparé des segments de supports.
 - Réglages slicer courants : profils de qualité et filament, températures, hauteur de couche, remplissage/motif, parois, couches supérieures/inférieures, supports automatiques normaux/arborescents, angle, style, espacement et facteur de vitesse. Profils personnalisés, comparaison de remplissages et estimation de durée/filament/coût.
 - Authentification de l'API du slicer par jeton Bearer d'au moins 32 caractères aléatoires.
+- Historique local des événements d'impression, statistiques observées, échantillons de température et estimation de l'heure de fin.
+- Alertes de première couche et de progression possiblement bloquée ; les alertes restent informatives et ne déclenchent aucune action automatique.
+- Vue globale multi-imprimantes en lecture seule, détection des machines indisponibles et affectation proposée d'un G-code à une imprimante libre après confirmation.
+- File d'attente locale de G-code avec ajout depuis la bibliothèque et envoi manuel confirmé.
+- Gestion du stock de filament (matière, couleur, poids restant et prix), avec prix réutilisé dans les estimations de coût.
+- Galerie locale des instantanés caméra et commande groupée de l'éclairage caméra/enceinte.
+- Sauvegarde/restauration chiffrée par mot de passe des profils et paramètres de connexion (AES-GCM, dérivation PBKDF2). Le mot de passe n'est pas récupérable.
+- Assistant de configuration, état des composants et diagnostic réseau copiable sans divulguer les jetons.
+- Comparaison côte à côte des profils slicer personnalisés et duplication des profils imprimante.
 
 Pour autoriser l'envoi depuis l'application, activer « Allow slicer uploads » dans la configuration de l'intégration Anycubic. Seuls les fichiers `.gcode` et `.gco` sont acceptés. Le G-code doit être tranché pour la Kobra X. Vérifier le plateau, l'outil, les températures et les macros avant confirmation ; surveiller la première couche et ne jamais lancer une première impression sans surveillance. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
 
