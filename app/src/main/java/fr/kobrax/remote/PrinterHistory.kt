@@ -119,5 +119,18 @@ object PrinterHistory {
     }
 
     @Synchronized
+    fun exportJson(prefs: SharedPreferences): String {
+        val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        return JSONObject()
+            .put("format", "kxremote-history-v1")
+            .put("created_at", System.currentTimeMillis())
+            .put("active_printer", prefs.getString("active_printer_profile", "Kobra X"))
+            .put("events", events)
+            .put("telemetry", samples)
+            .toString(2)
+    }
+
+    @Synchronized
     fun clear(prefs: SharedPreferences) { prefs.edit().remove(EVENTS_KEY).remove(SAMPLES_KEY).apply() }
 }
