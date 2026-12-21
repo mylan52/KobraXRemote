@@ -1170,7 +1170,7 @@ class MainActivity : Activity() {
 
     private fun enableMonitoring() {
         monitorActive = true
-        prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).remove("monitor_last_state").apply()
+        prefs.edit().putBoolean("monitor_enabled", true).putBoolean("monitor_last_connected", false).remove("monitor_last_state").remove("monitor_last_state_at").apply()
         createNotificationChannel()
         KobraStatusWidget.updateWidgets(this, "Surveillance active · connexion en attente", 0)
         startMonitorService()
@@ -1266,8 +1266,12 @@ class MainActivity : Activity() {
     private fun handlePrinterState(state: String) {
         if (!monitorActive) return
         val previous = prefs.getString("monitor_last_state", null)?.lowercase().orEmpty()
+        val previousAt = prefs.getLong("monitor_last_state_at", 0L)
         val current = state.lowercase()
-        val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
+        // A stale state after an app/process restart is not reliable evidence of a completed print.
+        val previousIsFresh = previousAt > 0L && System.currentTimeMillis() - previousAt <= 3 * 60_000L
+        val wasPrinting = previousIsFresh &&
+            (previous.contains("printing") || previous.contains("impression") || previous.contains("busy"))
         val isFinished = current.contains("idle") || current.contains("finished") || current.contains("complete") || current.contains("terminé") || current.contains("ready")
         if (wasPrinting && isFinished) {
             if (prefs.getBoolean("alert_completed", true)) sendStatusNotification("Impression terminée", "La Kobra X est revenue à l’état : $state.")
@@ -1278,7 +1282,8 @@ class MainActivity : Activity() {
             if (prefs.getBoolean("alert_anomaly", true)) sendStatusNotification("Anomalie imprimante", "État signalé par Home Assistant : $state.")
             PrinterHistory.recordEvent(prefs, "anomaly", "État signalé par Home Assistant : $state.")
         }
-        prefs.edit().putString("monitor_last_state", state.take(120)).apply()
+        prefs.edit().putString("monitor_last_state", state.take(120))
+            .putLong("monitor_last_state_at", System.currentTimeMillis()).apply()
     }
 
     private fun saveConfig() {
