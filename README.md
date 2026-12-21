@@ -1,5 +1,7 @@
 # Kobra X Remote
 
+[![Ajouter à Home Assistant](https://img.shields.io/badge/Home%20Assistant-Ajouter%20l%27add--on-41BDF5?logo=homeassistant&logoColor=white)](kobra_slicer/README.md#installation-sur-home-assistant-os)
+
 Projet Android + Home Assistant pour préparer des fichiers d'impression destinés à l'Anycubic Kobra X, avec OrcaSlicer exécuté localement sur un Raspberry Pi 5.
 
 > **État actuel :** le tranchage et le téléchargement du G-code sont disponibles. L'application Android peut aussi envoyer un G-code déjà tranché à la Kobra X via l'API OctoPrint de l'intégration Anycubic dans Home Assistant. Le module OrcaSlicer du Raspberry Pi ne commande jamais directement l'imprimante par le protocole LAN Anycubic. Le premier lancement doit être surveillé physiquement.
