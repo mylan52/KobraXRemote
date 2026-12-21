@@ -357,6 +357,17 @@ class MainActivity : Activity() {
         }
 
         root.addView(action("Configurer l'entité caméra", false) { configureCameraEntity() })
+        val cameraChangeSwitch = Switch(this).apply {
+            text = "Alerte si l'image caméra change fortement (contrôle toutes les 5 min pendant l'impression)"
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("camera_change_alert_enabled", false)
+            setOnCheckedChangeListener { _, enabled ->
+                prefs.edit().putBoolean("camera_change_alert_enabled", enabled)
+                    .remove("camera_change_reference").putLong("camera_change_last_sample", 0L).apply()
+                message(if (enabled) "Surveillance des changements d'image activée." else "Surveillance des changements d'image désactivée.")
+            }
+        }
+        root.addView(cameraChangeSwitch)
         root.addView(action("Analyser la caméra avec l'IA locale", false) {
             analyzeCameraWithLocalAi()
         })
@@ -1146,8 +1157,8 @@ class MainActivity : Activity() {
     }
 
     private fun showAlertPreferences() {
-        val keys = arrayOf("alert_completed", "alert_anomaly", "alert_connection", "alert_filament", "alert_first_layer", "alert_stalled")
-        val labels = arrayOf("Impression terminée", "Anomalie imprimante", "Connexion perdue / rétablie", "Fin de filament", "Première couche", "Progression bloquée")
+        val keys = arrayOf("alert_completed", "alert_anomaly", "alert_connection", "alert_filament", "alert_first_layer", "alert_stalled", "alert_camera_change")
+        val labels = arrayOf("Impression terminée", "Anomalie imprimante", "Connexion perdue / rétablie", "Fin de filament", "Première couche", "Progression bloquée", "Changement visuel important de la caméra")
         val checked = BooleanArray(keys.size) { prefs.getBoolean(keys[it], true) }
         android.app.AlertDialog.Builder(this).setTitle("Notifications de surveillance")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
