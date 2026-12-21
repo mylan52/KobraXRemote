@@ -145,19 +145,19 @@ class PrinterMonitorService : Service() {
                 val finished = normalized.contains("idle") || normalized.contains("finished") ||
                     normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
                 if (wasPrinting && finished) {
-                    showAlert("Impression terminée", "La Kobra X est revenue à l'état : $current.")
+                    showAlert("Impression terminée", "La Kobra X est revenue à l'état : $current.", "alert_completed")
                     PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $current.")
                 }
                 val anomaly = normalized.contains("error") || normalized.contains("failed") ||
                     normalized.contains("fault") || normalized.contains("anomal")
                 if (anomaly && previous != normalized) {
-                    showAlert("Anomalie imprimante", "État signalé par Home Assistant : $current.")
+                    showAlert("Anomalie imprimante", "État signalé par Home Assistant : $current.", "alert_anomaly")
                     PrinterHistory.recordEvent(prefs, "anomaly", "État signalé par Home Assistant : $current.")
                 }
                 val hadConnectionBefore = prefs.getBoolean("monitor_service_seen_connection", false)
                 val wasConnected = prefs.getBoolean("monitor_service_connected", false)
                 if (hadConnectionBefore && !wasConnected) {
-                    showAlert("Connexion rétablie", "Home Assistant répond de nouveau.")
+                    showAlert("Connexion rétablie", "Home Assistant répond de nouveau.", "alert_connection")
                     PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant rétablie.")
                 }
                 prefs.edit().putString("monitor_service_last_state", current.take(120))
@@ -171,7 +171,7 @@ class PrinterMonitorService : Service() {
                         val wasDetected = prefs.getString("monitor_service_filament", "")?.lowercase().orEmpty()
                             .let { it in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise") }
                         val detected = filament in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
-                        if (detected && !wasDetected) showAlert("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
+                        if (detected && !wasDetected) showAlert("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.", "alert_filament")
                         prefs.edit().putString("monitor_service_filament", filament.take(80)).apply()
                     }
                 }
@@ -186,7 +186,7 @@ class PrinterMonitorService : Service() {
                         .putBoolean("monitor_stall_alerted", false).apply()
                 }
                 if (isPrintingNow && progress in 1..5 && !prefs.getBoolean("monitor_first_layer_alerted", false)) {
-                    showAlert("Première couche en cours", "Vérifie visuellement l'adhérence et le dépôt de la première couche.")
+                    showAlert("Première couche en cours", "Vérifie visuellement l'adhérence et le dépôt de la première couche.", "alert_first_layer")
                     PrinterHistory.recordEvent(prefs, "first_layer", "Début de la première couche ; vérification visuelle recommandée.")
                     prefs.edit().putBoolean("monitor_first_layer_alerted", true).apply()
                 } else if (!isPrintingNow) {
@@ -200,7 +200,7 @@ class PrinterMonitorService : Service() {
                         prefs.edit().putInt("monitor_progress_last", progress).putLong("monitor_progress_changed_at", now)
                             .putBoolean("monitor_stall_alerted", false).apply()
                     } else if (now - changedAt >= 10 * 60_000L && !prefs.getBoolean("monitor_stall_alerted", false)) {
-                        showAlert("Progression possiblement bloquée", "La progression est restée à $progress % pendant au moins 10 minutes. Vérifie la caméra et l'imprimante avant toute action.")
+                        showAlert("Progression possiblement bloquée", "La progression est restée à $progress % pendant au moins 10 minutes. Vérifie la caméra et l'imprimante avant toute action.", "alert_stalled")
                         PrinterHistory.recordEvent(prefs, "stalled", "Progression inchangée à $progress % pendant au moins 10 minutes.")
                         prefs.edit().putBoolean("monitor_stall_alerted", true).apply()
                     }
@@ -243,7 +243,8 @@ class PrinterMonitorService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
     }
 
-    private fun showAlert(title: String, text: String) {
+    private fun showAlert(title: String, text: String, preferenceKey: String? = null) {
+        if (preferenceKey != null && !prefs.getBoolean(preferenceKey, true)) return
         val manager = getSystemService(NotificationManager::class.java)
         val printerLabel = prefs.getString("active_printer_profile", "Kobra X")?.takeIf { it.isNotBlank() } ?: "Kobra X"
         val notification = Notification.Builder(this, ALERT_CHANNEL)
@@ -253,7 +254,8 @@ class PrinterMonitorService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .build()
-        manager.notify(ALERT_ID, notification)
+        val notificationId = preferenceKey?.hashCode()?.and(0x7fffffff) ?: ALERT_ID
+        manager.notify(notificationId, notification)
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
