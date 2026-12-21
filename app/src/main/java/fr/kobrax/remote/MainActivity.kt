@@ -752,6 +752,7 @@ class MainActivity : Activity() {
     }
 
     private fun showMultiPrinterOverview() {
+        if (isOfflineMode()) { message("Mode hors ligne : vue multi-imprimantes indisponible."); return }
         val profiles = try { org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]") }
             catch (_: Exception) { org.json.JSONArray() }
         if (profiles.length() == 0) { message("Aucun profil multi-imprimante enregistré."); return }
@@ -799,6 +800,7 @@ class MainActivity : Activity() {
         }
     }
     private fun autoAssignQueuedGcode(file: File) {
+        if (isOfflineMode()) { message("Mode hors ligne : affectation automatique indisponible."); return }
         val profiles = try { org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
         if (profiles.length() == 0) { message("Enregistre plusieurs imprimantes avant l’affectation automatique."); return }
         message("Recherche parallèle d’une imprimante disponible…")
@@ -847,6 +849,11 @@ class MainActivity : Activity() {
         }
     }
     private fun sendGcodeFileToProfile(file: File, profile: JSONObject) {
+        if (isOfflineMode()) { message("Mode hors ligne : aucun G-code envoyé."); return }
+        requestSensitiveCommandAccess { sendGcodeFileToProfileUnlocked(file, profile) }
+    }
+
+    private fun sendGcodeFileToProfileUnlocked(file: File, profile: JSONObject) {
         val base = profile.optString("ha_host").trim().trimEnd('/')
         val token = profile.optString("ha_token")
         if (!isAllowedHomeAssistantUrl(base) || token.isBlank()) { message("Configuration de cette imprimante invalide."); return }
@@ -1549,6 +1556,7 @@ class MainActivity : Activity() {
      * Aucun endpoint de commande ou d'impression n'est appelé ici.
      */
     private fun refreshPrinterStatus() {
+        if (isOfflineMode()) { message("Mode hors ligne : statut LAN non actualisé."); return }
         if (!::printerLanText.isInitialized) return
 
         val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
@@ -2216,6 +2224,7 @@ class MainActivity : Activity() {
     }
 
     private fun showSlicerSettings() {
+        if (isOfflineMode()) { message("Mode hors ligne : les profils du slicer ne peuvent pas être actualisés."); return }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 12, 32, 8) }
         val url = EditText(this).apply {
             hint = "URL du slicer sur le Pi"; setSingleLine(true)
@@ -3171,6 +3180,7 @@ class MainActivity : Activity() {
     }
 
     private fun showLocalAiSettings() {
+        if (isOfflineMode()) { message("Mode hors ligne : configuration IA consultable, mais aucun test réseau n'est lancé."); }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 12, 28, 8) }
         val url = EditText(this).apply {
             hint = "http://192.168.1.30:11434"
@@ -3205,6 +3215,7 @@ class MainActivity : Activity() {
     }
 
     fun requestLocalAiAdvice(metrics: JSONObject, onResult: (String) -> Unit) {
+        if (isOfflineMode()) { onResult("Mode hors ligne : l'assistant IA local n'a pas été contacté."); return }
         val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
         val model = (prefs.getString("local_ai_model", "") ?: "").trim()
         if (!isAllowedLocalAiUrl(base)) {
