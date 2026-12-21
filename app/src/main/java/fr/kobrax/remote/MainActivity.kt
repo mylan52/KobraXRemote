@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     @Volatile private var refreshInFlight = false
     @Volatile private var sensitiveUnlockUntil = 0L
     private var pendingDiagnosticsReport: String? = null
+    private var pendingHistoryExport: String? = null
     private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
     private var host = "http://100.119.86.121:80"
@@ -1042,7 +1043,7 @@ class MainActivity : Activity() {
         return finish.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
     }
     private fun showPrinterHistory() {
-        val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Effacer historique")
+        val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Exporter historique JSON", "Effacer historique")
         android.app.AlertDialog.Builder(this).setTitle("Historique local KX REMOTE")
             .setItems(choices) { _, selected ->
                 when (selected) {
@@ -1058,7 +1059,8 @@ class MainActivity : Activity() {
                     }
                     2 -> android.app.AlertDialog.Builder(this).setTitle("Journal des événements")
                         .setMessage(PrinterHistory.formatEvents(prefs)).setPositiveButton("Fermer", null).show()
-                    3 -> android.app.AlertDialog.Builder(this).setTitle("Effacer les données locales ?")
+                    3 -> exportPrinterHistory()
+                    4 -> android.app.AlertDialog.Builder(this).setTitle("Effacer les données locales ?")
                         .setMessage("Les événements et échantillons de télémétrie seront supprimés. Les profils et fichiers de la bibliothèque ne seront pas touchés.")
                         .setNegativeButton("Annuler", null).setPositiveButton("Effacer") { _, _ ->
                             PrinterHistory.clear(prefs)
@@ -1067,6 +1069,22 @@ class MainActivity : Activity() {
                 }
             }.setNegativeButton("Fermer", null).show()
     }
+    private fun exportPrinterHistory() {
+        pendingHistoryExport = PrinterHistory.exportJson(prefs)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "KX_REMOTE_historique_" +
+                java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".json")
+        }
+        try {
+            startActivityForResult(intent, 52)
+        } catch (e: Exception) {
+            pendingHistoryExport = null
+            message("Impossible d'ouvrir l'enregistrement de l'historique : ${e.message}")
+        }
+    }
+
     private fun exportDiagnosticsReport(report: String) {
         pendingDiagnosticsReport = report
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -1839,6 +1857,23 @@ class MainActivity : Activity() {
 
         if (requestCode == 45 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { importIntoLibrary(it) }
+            return
+        }
+
+        if (requestCode == 52) {
+            val destination = data?.data
+            val history = pendingHistoryExport
+            pendingHistoryExport = null
+            if (resultCode == Activity.RESULT_OK && destination != null && history != null) {
+                try {
+                    contentResolver.openOutputStream(destination)?.use { output ->
+                        output.write(history.toByteArray(Charsets.UTF_8))
+                    } ?: throw IOException("Destination d'export inaccessible.")
+                    message("Historique JSON exporté. Aucun jeton ni mot de passe n'est inclus.")
+                } catch (e: Exception) {
+                    message("Export de l'historique impossible : ${e.message}")
+                }
+            }
             return
         }
 
