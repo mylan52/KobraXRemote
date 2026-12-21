@@ -44,7 +44,7 @@ Le guide d'installation, la configuration, les routes API et les limites de séc
 - Sauvegarde/restauration chiffrée par mot de passe des profils et paramètres de connexion (AES-GCM, dérivation PBKDF2). Le mot de passe n'est pas récupérable.
 - Assistant de configuration, centre de composants/mises à jour de l'add-on, diagnostic réseau copiable ou exportable sans divulguer les jetons.
 - Mode hors ligne explicite : coupe la surveillance et bloque les connexions Home Assistant, slicer, multi-imprimantes et IA locale, tout en conservant l'accès aux profils, historiques et fichiers locaux.
-- Verrouillage facultatif des commandes sensibles par PIN (PBKDF2 dans les préférences Android chiffrées), couvrant commandes imprimante, réglages vitesse/température/ventilateurs et envoi/démarrage des G-code.
+- Verrouillage facultatif des commandes sensibles par PIN (PBKDF2 dans les préférences Android chiffrées), couvrant commandes imprimante, réglages vitesse/température/ventilateurs et envoi/démarrage des G-code. Le code n'est pas récupérable ; son changement ou sa désactivation nécessite le code actuel.
 - Comparaison côte à côte des profils slicer personnalisés et duplication des profils imprimante.
 
 Pour autoriser l'envoi depuis l'application, activer « Allow slicer uploads » dans la configuration de l'intégration Anycubic. Seuls les fichiers `.gcode` et `.gco` sont acceptés. Le G-code doit être tranché pour la Kobra X. Vérifier le plateau, l'outil, les températures et les macros avant confirmation ; surveiller la première couche et ne jamais lancer une première impression sans surveillance. Le tranchage logiciel ne valide pas à lui seul les paramètres mécaniques, thermiques ou les macros du firmware.
