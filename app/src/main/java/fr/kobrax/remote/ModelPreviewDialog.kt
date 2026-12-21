@@ -2387,7 +2387,7 @@ private data class PreviewMesh(
                 val crossZ = ax * py - ay * px
                 return sn * crossZ + c * pz + cz
             }
-            var minZ = Float.POSITIVE_INFINITY
+            var minZ = Float.POSITIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
             var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
             var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
             for (i in triangles.indices step 3) {
@@ -2398,7 +2398,7 @@ private data class PreviewMesh(
                 val rz = rotatedZ(triangles[i], triangles[i + 1], triangles[i + 2])
                 minX = min(minX, rx); maxX = max(maxX, rx)
                 minY = min(minY, ry); maxY = max(maxY, ry)
-                minZ = min(minZ, rz)
+                minZ = min(minZ, rz); maxZ = max(maxZ, rz)
             }
             var contact = 0.0
             var overhang = 0.0
@@ -2413,7 +2413,7 @@ private data class PreviewMesh(
                 val area = sqrt((tx * tx + ty * ty + tz * tz).toDouble()) * 0.5
                 if (area <= 1e-10) continue
                 if (z0 <= minZ + tolerance && z1 <= minZ + tolerance && z2 <= minZ + tolerance) contact += area
-                val normalZ = (tz * c + sn * (ax * ty - ay * tx)) / (2.0 * area)
+                val normalZ = (tz * c + sn * (ax * ty - ay * tx)).toDouble() / (2.0 * area)
                 if (normalZ < -0.5) overhang += area
             }
             val width = (maxX - minX).toDouble().coerceAtLeast(0.01)
