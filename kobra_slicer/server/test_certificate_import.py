@@ -84,6 +84,15 @@ class CertificateImportTests(unittest.TestCase):
                     main.slice_model(job_id, {"infill": 15.5}, "Bearer " + token)
             self.assertEqual(err.exception.status_code, 400)
 
+    def test_duplicate_slice_for_same_job_is_rejected(self):
+        job_id = "0123456789abcdef"
+        with main.slice_guard(job_id):
+            with self.assertRaises(main.HTTPException) as err:
+                with main.slice_guard(job_id):
+                    pass
+            self.assertEqual(err.exception.status_code, 409)
+        self.assertNotIn(job_id, main.ACTIVE_JOBS)
+
     def test_job_cleanup_does_not_wait_for_active_slice_lock(self):
         self.assertTrue(main.SLICE_LOCK.acquire(blocking=False))
         try:
