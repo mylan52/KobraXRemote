@@ -2370,8 +2370,7 @@ private data class PreviewMesh(
         val cz = (bounds[2] + bounds[5]) * 0.5f
         data class Evaluation(val candidate: Candidate, val score: Double, val contact: Double, val overhang: Double, val width: Double, val depth: Double, val height: Double)
         fun evaluate(candidate: Candidate): Evaluation {
-            var nx = candidate.x; var ny = candidate.y; var nz = candidate.z
-            if (nz < 0f) { nx = -nx; ny = -ny; nz = -nz }
+            val nx = candidate.x; val ny = candidate.y; val nz = candidate.z
             var ax = ny; var ay = -nx
             val axisLength = sqrt(ax * ax + ay * ay)
             val angle = kotlin.math.acos(nz.coerceIn(-1f, 1f))
