@@ -715,6 +715,70 @@ class MainActivity : Activity() {
             }
         }
     }
+    private fun autoAssignQueuedGcode(file: File) {
+        val profiles = try { org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+        if (profiles.length() == 0) { message("Enregistre plusieurs imprimantes avant l’affectation automatique."); return }
+        message("Recherche d’une imprimante disponible…")
+        thread {
+            var available: JSONObject? = null
+            for (i in 0 until profiles.length()) {
+                val profile = profiles.optJSONObject(i) ?: continue
+                val base = profile.optString("ha_host").trim().trimEnd('/')
+                val token = profile.optString("ha_token")
+                if (!isAllowedHomeAssistantUrl(base) || token.isBlank()) continue
+                try {
+                    fun readState(entity: String): String {
+                        val req = Request.Builder().url("$base/api/states/$entity").header("Authorization", "Bearer $token").get().build()
+                        http.newCall(req).execute().use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            if (!response.isSuccessful) throw IOException("HTTP " + response.code)
+                            return JSONObject(raw).optString("state", "unknown").lowercase()
+                        }
+                    }
+                    val printing = readState("binary_sensor.anycubic_kobra_x_printing")
+                    val status = readState("sensor.anycubic_kobra_x_status")
+                    val idleState = status in setOf("idle", "ready", "standby", "finished", "complete", "completed")
+                    if (printing == "off" && idleState) { available = JSONObject(profile.toString()); break }
+                } catch (_: Exception) { /* Unreachable printers are skipped. */ }
+            }
+            val selected = available
+            runOnUiThread {
+                if (selected == null) {
+                    message("Aucune imprimante libre et joignable détectée. Aucun fichier envoyé.")
+                } else {
+                    val name = selected.optString("name", "Imprimante")
+                    android.app.AlertDialog.Builder(this).setTitle("Imprimante disponible détectée")
+                        .setMessage("Affectation proposée : " + name + "\nFichier : " + file.name + "\n\nConfirme avant tout envoi. La première couche doit être surveillée.")
+                        .setNegativeButton("Annuler", null)
+                        .setPositiveButton("Envoyer") { _, _ -> sendGcodeFileToProfile(file, selected) }.show()
+                }
+            }
+        }
+    }
+
+    private fun sendGcodeFileToProfile(file: File, profile: JSONObject) {
+        val base = profile.optString("ha_host").trim().trimEnd('/')
+        val token = profile.optString("ha_token")
+        if (!isAllowedHomeAssistantUrl(base) || token.isBlank()) { message("Configuration de cette imprimante invalide."); return }
+        message("Envoi vers " + profile.optString("name") + " via Home Assistant…")
+        thread {
+            try {
+                if (!file.isFile || file.length() !in 1L..(100L * 1024 * 1024) || file.extension.lowercase() !in setOf("gcode", "gco"))
+                    throw IOException("Fichier G-code absent, vide ou trop volumineux.")
+                val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("file", file.name, file.asRequestBody("application/octet-stream".toMediaType()))
+                    .addFormDataPart("select", "true").addFormDataPart("print", "true").build()
+                val req = Request.Builder().url("$base/api/files/local").header("Authorization", "Bearer $token")
+                    .header("Accept", "application/json").post(body).build()
+                http.newCall(req).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw IOException("Home Assistant HTTP " + response.code + " : " + raw.take(500))
+                }
+                PrinterHistory.recordEvent(prefs, "gcode_sent", "G-code " + file.name + " envoyé à " + profile.optString("name") + ".")
+                runOnUiThread { message("G-code envoyé à " + profile.optString("name") + ". Surveille la première couche.") }
+            } catch (e: Exception) { runOnUiThread { message("Envoi impossible : ${e.message}") } }
+        }
+    }
     private fun addToPrintQueue(file: File) {
         try {
             val library = libraryDirectory().canonicalFile
@@ -744,7 +808,7 @@ class MainActivity : Activity() {
                 val name = names[selected]
                 val file = File(libraryDirectory(), name)
                 android.app.AlertDialog.Builder(this).setTitle(name)
-                    .setItems(arrayOf("Envoyer à l’imprimante active", "Retirer de la file")) { _, action ->
+                    .setItems(arrayOf("Envoyer à l’imprimante active", "Affecter à une imprimante libre", "Retirer de la file")) { _, action ->
                         if (action == 0) {
                             if (!file.isFile || file.parentFile?.canonicalFile != libraryDirectory().canonicalFile) {
                                 message("Fichier absent de la bibliothèque. Réimporte-le avant envoi.")
@@ -754,6 +818,8 @@ class MainActivity : Activity() {
                                     .setNegativeButton("Annuler", null)
                                     .setPositiveButton("Envoyer") { _, _ -> sendGcodeFile(file) }.show()
                             }
+                        } else if (action == 1) {
+                            autoAssignQueuedGcode(file)
                         } else {
                             val updated = org.json.JSONArray()
                             for (i in 0 until queue.length()) if (i != selected) updated.put(queue.optString(i))
