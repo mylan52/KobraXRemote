@@ -226,6 +226,10 @@ class PrinterMonitorService : Service() {
 
     private fun checkCameraWithLocalAi(host: String, token: String, now: Long) {
         if (!prefs.getBoolean("camera_ai_monitor_enabled", false)) return
+        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        if (prefs.getString("camera_ai_reference_printer", "") != printerName) {
+            prefs.edit().putString("camera_ai_reference_printer", printerName).putLong("camera_ai_last_check", 0L).apply()
+        }
         val lastCheck = prefs.getLong("camera_ai_last_check", 0L)
         if (now - lastCheck < 10 * 60_000L) return
         prefs.edit().putLong("camera_ai_last_check", now).apply()
