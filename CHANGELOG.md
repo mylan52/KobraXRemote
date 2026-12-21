@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.4 — 2026-12-21
+
+### Fixed
+- The foreground connection-lost notification now respects the dedicated connection-alert preference, matching background monitoring.
+
+
 ## 1.2.3 — 2026-12-21
 
 ### Improved
