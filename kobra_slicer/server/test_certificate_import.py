@@ -38,6 +38,37 @@ def make_request(payload):
 
 
 class CertificateImportTests(unittest.TestCase):
+    def test_slice_rejects_malformed_numeric_options_as_client_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            jobs = Path(temp)
+            job_id = "0123456789abcdef"
+            (jobs / job_id).mkdir()
+            token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            with mock.patch.object(main, "TOKEN", token), \
+                 mock.patch.object(main, "JOBS", jobs), \
+                 mock.patch.object(main, "profile_status", return_value={
+                     "engine": True, "machine": True, "process_count": 1, "filament_count": 1
+                 }):
+                with self.assertRaises(main.HTTPException) as err:
+                    main.slice_model(job_id, {"infill": "not-a-number"}, "Bearer " + token)
+            self.assertEqual(err.exception.status_code, 400)
+            self.assertIn("paramètres numériques", err.exception.detail)
+
+    def test_slice_rejects_boolean_values_for_integer_options(self):
+        with tempfile.TemporaryDirectory() as temp:
+            jobs = Path(temp)
+            job_id = "fedcba9876543210"
+            (jobs / job_id).mkdir()
+            token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            with mock.patch.object(main, "TOKEN", token), \
+                 mock.patch.object(main, "JOBS", jobs), \
+                 mock.patch.object(main, "profile_status", return_value={
+                     "engine": True, "machine": True, "process_count": 1, "filament_count": 1
+                 }):
+                with self.assertRaises(main.HTTPException) as err:
+                    main.slice_model(job_id, {"infill": True}, "Bearer " + token)
+            self.assertEqual(err.exception.status_code, 400)
+
     def test_printer_identity_fails_closed_without_http_request(self):
         import urllib.request
         with mock.patch.object(
