@@ -463,15 +463,15 @@ class MainActivity : Activity() {
         val raw = rawValue.trim().lowercase()
         if (raw.isBlank() || raw in setOf("unknown", "unavailable", "—", "none")) return "—"
         var minutes: Long? = null
-        val clock = Regex("^(\\\\d{1,3}):(\\\\d{2})(?::(\\\\d{2}))?$").matchEntire(raw)
+        val clock = Regex("^(\\d{1,3}):(\\d{2})(?::(\\d{2}))?$").matchEntire(raw)
         if (clock != null) {
             val first = clock.groupValues[1].toLongOrNull() ?: 0L
             val second = clock.groupValues[2].toLongOrNull() ?: 0L
             val third = clock.groupValues[3].toLongOrNull() ?: 0L
             minutes = if (clock.groupValues[3].isNotEmpty()) first * 60L + second + if (third >= 30) 1 else 0 else first * 60L + second
         } else {
-            val hours = Regex("(\\\\d+)\\\\s*h").find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-            val mins = Regex("(\\\\d+)\\\\s*(?:min|m)").find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            val hours = Regex("(\\d+)\\s*h").find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            val mins = Regex("(\\d+)\\s*(?:min|m)").find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
             if (hours > 0 || mins > 0) minutes = hours * 60L + mins
             if (minutes == null) raw.toLongOrNull()?.let { minutes = it }
         }
