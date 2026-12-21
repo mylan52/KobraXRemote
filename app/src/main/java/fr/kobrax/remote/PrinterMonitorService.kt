@@ -42,6 +42,7 @@ class PrinterMonitorService : Service() {
         .build()
     @Volatile private var polling = false
     @Volatile private var pollInFlight = false
+    private val cameraAiInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private lateinit var prefs: android.content.SharedPreferences
 
     private val pollTask = object : Runnable {
@@ -380,7 +381,18 @@ class PrinterMonitorService : Service() {
                 if (isPrintingNow) {
                     val cameraCheckTime = System.currentTimeMillis()
                     checkCameraImageChange(host, token, cameraCheckTime)
-                    checkCameraWithLocalAi(host, token, cameraCheckTime)
+                    val lastAiCheck = prefs.getLong("camera_ai_last_check", 0L)
+                    if (prefs.getBoolean("camera_ai_monitor_enabled", false) &&
+                        cameraCheckTime - lastAiCheck >= 10 * 60_000L &&
+                        cameraAiInFlight.compareAndSet(false, true)) {
+                        thread(start = true, name = "KXCameraAI") {
+                            try {
+                                checkCameraWithLocalAi(host, token, cameraCheckTime)
+                            } finally {
+                                cameraAiInFlight.set(false)
+                            }
+                        }
+                    }
                 } else if (prefs.getBoolean("camera_change_alert_enabled", false) || prefs.getBoolean("camera_ai_monitor_enabled", false)) {
                     prefs.edit().remove("camera_change_reference").putLong("camera_change_last_sample", 0L).apply()
                 }
