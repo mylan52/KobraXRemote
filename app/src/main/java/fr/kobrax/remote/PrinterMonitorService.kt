@@ -177,7 +177,10 @@ class PrinterMonitorService : Service() {
                         val wasDetected = prefs.getString("monitor_service_filament", "")?.lowercase().orEmpty()
                             .let { it in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise") }
                         val detected = filament in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
-                        if (detected && !wasDetected) showAlert("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.", "alert_filament")
+                        if (detected && !wasDetected) {
+                            showAlert("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.", "alert_filament")
+                            PrinterHistory.recordEvent(prefs, "filament", "Fin de filament détectée par Home Assistant.")
+                        }
                         prefs.edit().putString("monitor_service_filament", filament.take(80)).apply()
                     }
                 }
