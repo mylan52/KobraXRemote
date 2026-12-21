@@ -98,8 +98,12 @@ def profile_status():
 
 
 def prune_old_jobs():
-    """Bound persistent job storage without deleting a job while OrcaSlicer is running."""
-    with SLICE_LOCK:
+    """Bound persistent job storage without blocking the async upload endpoint."""
+    # Slicing holds this lock for up to 30 minutes. Never block FastAPI's event
+    # loop while waiting for it: skip this cleanup pass and retry on next upload.
+    if not SLICE_LOCK.acquire(blocking=False):
+        return
+    try:
         now = time.time()
         folders = []
         for folder in JOBS.iterdir():
@@ -113,6 +117,8 @@ def prune_old_jobs():
         for modified, folder in folders:
             if now - modified > JOB_RETENTION_SECONDS:
                 shutil.rmtree(folder, ignore_errors=True)
+    finally:
+        SLICE_LOCK.release()
 
 
 @app.get("/health")
