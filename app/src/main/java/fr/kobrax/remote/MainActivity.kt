@@ -118,16 +118,20 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(if (darkTheme) Color.rgb(10, 15, 26) else Color.rgb(242, 245, 250))
-            setPadding(if (tabletMode) 32 else 18, if (tabletMode) 28 else 18, if (tabletMode) 32 else 18, if (tabletMode) 36 else 24)
+        val pageNames = listOf("Accueil", "Impression", "Caméra", "Slicer", "Réglages")
+        val pages = linkedMapOf<String, LinearLayout>()
+        pageNames.forEach { name ->
+            pages[name] = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(if (tabletMode) 24 else 4, 12, if (tabletMode) 24 else 4, 24)
+                visibility = if (name == "Accueil") View.VISIBLE else View.GONE
+            }
         }
 
-        val scroll = ScrollView(this)
-        scroll.addView(root)
-        setContentView(scroll)
-
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(if (darkTheme) Color.rgb(10, 15, 26) else Color.rgb(242, 245, 250))
+        }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -141,17 +145,62 @@ class MainActivity : Activity() {
             }
         }
         header.addView(printerIcon)
-        header.addView(label("KX REMOTE", if (tabletMode) 30f else 25f, paletteText(), true))
-        root.addView(header)
-        root.addView(
-            label(
-                "Contrôle local via Home Assistant + Tailscale",
-                13f,
-                Color.LTGRAY
-            )
-        )
-        root.addView(gap(14))
-        root.addView(action(if (darkTheme) "☀ Passer au thème clair" else "🌙 Passer au thème sombre", false) {
+        header.addView(label("KX REMOTE", if (tabletMode) 26f else 22f, paletteText(), true))
+        header.setPadding(if (tabletMode) 32 else 20, 12, if (tabletMode) 32 else 20, 4)
+        shell.addView(header)
+        val subtitle = label("Contrôle local · Home Assistant + Tailscale", 12f, Color.LTGRAY)
+        subtitle.setPadding(if (tabletMode) 80 else 67, 0, 20, 10)
+        shell.addView(subtitle)
+
+        val contentFrame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        pageNames.forEach { contentFrame.addView(pages.getValue(it), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)) }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(contentFrame)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        shell.addView(scroll)
+
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(6, 8, 6, 8)
+            background = roundedBackground(paletteSurface(), 18f, if (darkTheme) Color.rgb(39, 54, 75) else Color.rgb(222, 230, 240))
+        }
+        val navButtons = linkedMapOf<String, Button>()
+        fun showPage(name: String) {
+            pages.forEach { (page, view) -> view.visibility = if (page == name) View.VISIBLE else View.GONE }
+            navButtons.forEach { (page, button) ->
+                button.setTextColor(if (page == name) paletteAccent() else paletteMuted())
+                button.alpha = if (page == name) 1f else 0.78f
+            }
+            scroll.scrollTo(0, 0)
+        }
+        pageNames.forEach { name ->
+            val button = Button(this).apply {
+                text = when (name) { "Accueil" -> "⌂\nAccueil"; "Impression" -> "▣\nImprimer"; "Caméra" -> "◉\nCaméra"; "Slicer" -> "⌘\nSlicer"; else -> "⚙\nRéglages" }
+                isAllCaps = false
+                textSize = if (tabletMode) 12f else 10f
+                minWidth = 0
+                minHeight = (54 * resources.displayMetrics.density).toInt()
+                setPadding(2, 2, 2, 2)
+                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+                setOnClickListener { showPage(name) }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            navButtons[name] = button
+            navigation.addView(button)
+        }
+        shell.addView(navigation, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(12, 4, 12, 10)
+        })
+        setContentView(shell)
+
+        root = pages.getValue("Réglages")
+        root.addView(action(if (darkTheme) "☀ Thème clair" else "🌙 Thème sombre", false) {
             darkTheme = !darkTheme
             prefs.edit().putBoolean("dark_theme", darkTheme).apply()
             buildUi()
@@ -186,6 +235,7 @@ class MainActivity : Activity() {
         root.addView(feedback)
         root.addView(gap(12))
 
+        root = pages.getValue("Accueil")
         root.addView(label("TABLEAU DE BORD", 15f, Color.CYAN, true))
 
         val overviewCard = dashboardCard()
@@ -252,6 +302,7 @@ class MainActivity : Activity() {
         ))
         root.addView(gap(14))
 
+        root = pages.getValue("Impression")
         root.addView(label("COMMANDES", 15f, Color.CYAN, true))
 
         row {
@@ -268,6 +319,8 @@ class MainActivity : Activity() {
             }, weight())
         }
 
+        root = pages.getValue("Caméra")
+        root.addView(label("SURVEILLANCE VIDÉO", 15f, Color.CYAN, true))
         row {
             addView(action("Caméra", false) {
                 cameraSnapshot()
@@ -299,6 +352,8 @@ class MainActivity : Activity() {
             createCameraTimelapse()
         })
         root.addView(label("Capture un cliché toutes les 10 secondes pendant 2 minutes, puis génère un GIF local à enregistrer où tu veux.", 11f, Color.LTGRAY))
+        root = pages.getValue("Slicer")
+        root.addView(label("PRÉPARATION DES MODÈLES", 15f, Color.CYAN, true))
         root.addView(gap(12))
         root.addView(label("IMPRESSION", 15f, Color.CYAN, true))
 
@@ -338,6 +393,7 @@ class MainActivity : Activity() {
         })
         root.addView(label("Analyse locale : durée estimée, couches, mouvements, filament, changements et contrôles syntaxiques simples. Aucun transfert vers l’imprimante.", 12f, Color.LTGRAY))
 
+        root = pages.getValue("Impression")
         root.addView(gap(12))
         root.addView(
             label(
@@ -393,6 +449,8 @@ class MainActivity : Activity() {
         root.addView(action("Actualiser les données", false) {
             refresh()
         })
+        root = pages.getValue("Accueil")
+        showPage("Accueil")
     }
 
     private fun addNumberControl(
