@@ -741,33 +741,40 @@ class MainActivity : Activity() {
     private fun autoAssignQueuedGcode(file: File) {
         val profiles = try { org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
         if (profiles.length() == 0) { message("Enregistre plusieurs imprimantes avant l’affectation automatique."); return }
-        message("Recherche d’une imprimante disponible…")
+        message("Recherche parallèle d’une imprimante disponible…")
         thread {
-            var available: JSONObject? = null
+            val available = java.util.concurrent.atomic.AtomicReference<JSONObject?>(null)
+            val latch = java.util.concurrent.CountDownLatch(profiles.length())
+            val quickClient = http.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
             for (i in 0 until profiles.length()) {
-                val profile = profiles.optJSONObject(i) ?: continue
-                val base = profile.optString("ha_host").trim().trimEnd('/')
-                val token = profile.optString("ha_token")
-                if (!isAllowedHomeAssistantUrl(base) || token.isBlank()) continue
-                try {
-                    fun readState(entity: String): String {
-                        val req = Request.Builder().url("$base/api/states/$entity").header("Authorization", "Bearer $token").get().build()
-                        http.newCall(req).execute().use { response ->
-                            val raw = response.body?.string().orEmpty()
-                            if (!response.isSuccessful) throw IOException("HTTP " + response.code)
-                            return JSONObject(raw).optString("state", "unknown").lowercase()
+                val profile = profiles.optJSONObject(i)
+                if (profile == null) { latch.countDown(); continue }
+                thread(start = true) {
+                    try {
+                        val base = profile.optString("ha_host").trim().trimEnd('/')
+                        val token = profile.optString("ha_token")
+                        if (!isAllowedHomeAssistantUrl(base) || token.isBlank()) return@thread
+                        fun readState(entity: String): String {
+                            val req = Request.Builder().url("$base/api/states/$entity").header("Authorization", "Bearer $token").get().build()
+                            quickClient.newCall(req).execute().use { response ->
+                                val raw = response.body?.string().orEmpty()
+                                if (!response.isSuccessful) throw IOException("HTTP " + response.code)
+                                return JSONObject(raw).optString("state", "unknown").lowercase()
+                            }
                         }
-                    }
-                    val printing = readState("binary_sensor.anycubic_kobra_x_printing")
-                    val status = readState("sensor.anycubic_kobra_x_status")
-                    val idleState = status in setOf("idle", "ready", "standby", "finished", "complete", "completed")
-                    if (printing == "off" && idleState) { available = JSONObject(profile.toString()); break }
-                } catch (_: Exception) { /* Unreachable printers are skipped. */ }
+                        val printing = readState("binary_sensor.anycubic_kobra_x_printing")
+                        val status = readState("sensor.anycubic_kobra_x_status")
+                        val idleState = status in setOf("idle", "ready", "standby", "finished", "complete", "completed")
+                        if (printing == "off" && idleState) available.compareAndSet(null, JSONObject(profile.toString()))
+                    } catch (_: Exception) { /* Unreachable printers are skipped. */ }
+                    finally { latch.countDown() }
+                }
             }
-            val selected = available
+            latch.await(25, TimeUnit.SECONDS)
+            val selected = available.get()
             runOnUiThread {
                 if (selected == null) {
-                    message("Aucune imprimante libre et joignable détectée. Aucun fichier envoyé.")
+                    message("Aucune imprimante libre et joignable détectée dans le délai. Aucun fichier envoyé.")
                 } else {
                     val name = selected.optString("name", "Imprimante")
                     android.app.AlertDialog.Builder(this).setTitle("Imprimante disponible détectée")
@@ -778,7 +785,6 @@ class MainActivity : Activity() {
             }
         }
     }
-
     private fun sendGcodeFileToProfile(file: File, profile: JSONObject) {
         val base = profile.optString("ha_host").trim().trimEnd('/')
         val token = profile.optString("ha_token")
