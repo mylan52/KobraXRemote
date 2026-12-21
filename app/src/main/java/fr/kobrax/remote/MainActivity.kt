@@ -233,6 +233,7 @@ class MainActivity : Activity() {
             background = roundedBackground(paletteSurface(), 10f)
         }
         root.addView(feedback)
+        root.addView(action("Diagnostic réseau et services", false) { runNetworkDiagnostics() })
         root.addView(gap(12))
 
         root = pages.getValue("Accueil")
@@ -251,6 +252,7 @@ class MainActivity : Activity() {
         }
         overviewCard.addView(progress)
         root.addView(overviewCard)
+        root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
         root.addView(gap(8))
         root.addView(label("SURVEILLANCE & ALERTES", 15f, Color.CYAN, true))
         root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
@@ -455,6 +457,80 @@ class MainActivity : Activity() {
         showPage("Accueil")
     }
 
+    private fun showPrinterHistory() {
+        val choices = arrayOf("Statistiques impression", "Journal des événements", "Effacer historique")
+        android.app.AlertDialog.Builder(this).setTitle("Historique local KX REMOTE")
+            .setItems(choices) { _, selected ->
+                when (selected) {
+                    0 -> android.app.AlertDialog.Builder(this).setTitle("Statistiques observées")
+                        .setMessage(PrinterHistory.formatStatistics(prefs)).setPositiveButton("Fermer", null).show()
+                    1 -> android.app.AlertDialog.Builder(this).setTitle("Journal des événements")
+                        .setMessage(PrinterHistory.formatEvents(prefs)).setPositiveButton("Fermer", null).show()
+                    2 -> android.app.AlertDialog.Builder(this).setTitle("Effacer les données locales ?")
+                        .setMessage("Les événements et échantillons de télémétrie seront supprimés. Les profils et fichiers de la bibliothèque ne seront pas touchés.")
+                        .setNegativeButton("Annuler", null).setPositiveButton("Effacer") { _, _ ->
+                            PrinterHistory.clear(prefs)
+                            message("Historique local effacé.")
+                        }.show()
+                }
+            }.setNegativeButton("Fermer", null).show()
+    }
+
+    private fun runNetworkDiagnostics() {
+        message("Diagnostic des connexions en cours…")
+        thread {
+            val report = StringBuilder()
+            val haBase = host.trim().trimEnd('/')
+            val haToken = prefs.getString("token", "") ?: ""
+            report.append("HOME ASSISTANT\\n")
+            if (!isAllowedHomeAssistantUrl(haBase)) {
+                report.append("Adresse : refusée ou invalide\\n")
+            } else if (haToken.isBlank()) {
+                report.append("Jeton : absent\\n")
+            } else {
+                try {
+                    val response = http.newCall(request("/api/")).execute()
+                    val raw = response.body?.string().orEmpty()
+                    report.append("API : HTTP ").append(response.code)
+                        .append(if (response.isSuccessful) " · accessible et authentifiée" else " · erreur").append("\\n")
+                    if (!response.isSuccessful) report.append(raw.take(240)).append("\\n")
+                } catch (e: Exception) {
+                    report.append("API : échec · ").append(e.message ?: "erreur réseau").append("\\n")
+                }
+            }
+            val slicerBase = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
+            val slicerToken = prefs.getString("slicer_token", "") ?: ""
+            report.append("\\nSLICER ORCASLICER\\n")
+            if (slicerBase.isBlank()) {
+                report.append("Non configuré.\\n")
+            } else if (!isAllowedSlicerUrl(slicerBase)) {
+                report.append("Adresse refusée : réseau privé/Tailscale et port 8098 requis.\\n")
+            } else {
+                try {
+                    val healthRequest = Request.Builder().url("$slicerBase/health").get().build()
+                    val response = slicerHttp.newCall(healthRequest).execute()
+                    val raw = response.body?.string().orEmpty()
+                    report.append("Health : HTTP ").append(response.code)
+                        .append(if (response.isSuccessful) " · accessible" else " · erreur").append("\\n")
+                    report.append("Jeton API : ").append(if (slicerToken.length >= 32) "présent" else "absent ou trop court").append("\\n")
+                    if (response.isSuccessful) report.append(raw.take(500)).append("\\n")
+                } catch (e: Exception) {
+                    report.append("Health : échec · ").append(e.message ?: "erreur réseau").append("\\n")
+                }
+            }
+            report.append("\\nSécurité : aucun endpoint de commande LAN Anycubic appelé. Les jetons ne figurent pas dans ce rapport.")
+            runOnUiThread {
+                android.app.AlertDialog.Builder(this).setTitle("Diagnostic KX REMOTE").setMessage(report.toString())
+                    .setPositiveButton("Fermer", null)
+                    .setNeutralButton("Copier") { _, _ ->
+                        val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic KX REMOTE", report.toString()))
+                        message("Rapport copié sans les jetons d’authentification.")
+                    }.show()
+                PrinterHistory.recordEvent(prefs, "diagnostic", "Diagnostic réseau exécuté.")
+            }
+        }
+    }
     private fun addNumberControl(
         title: String,
         entity: String,
@@ -558,7 +634,10 @@ class MainActivity : Activity() {
         val current = state.trim().lowercase()
         val detected = current in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
         val wasDetected = previous in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise")
-        if (detected && !wasDetected) sendStatusNotification("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
+        if (detected && !wasDetected) {
+            sendStatusNotification("Fin de filament détectée", "Le capteur Home Assistant signale un filament épuisé.")
+            PrinterHistory.recordEvent(prefs, "filament", "Fin de filament détectée par Home Assistant.")
+        }
         prefs.edit().putString("monitor_filament_state", current.take(80)).apply()
     }
 
@@ -587,10 +666,14 @@ class MainActivity : Activity() {
         val current = state.lowercase()
         val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
         val isFinished = current.contains("idle") || current.contains("finished") || current.contains("complete") || current.contains("terminé") || current.contains("ready")
-        if (wasPrinting && isFinished) sendStatusNotification("Impression terminée", "La Kobra X est revenue à l’état : $state.")
+        if (wasPrinting && isFinished) {
+            sendStatusNotification("Impression terminée", "La Kobra X est revenue à l’état : $state.")
+            PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $state.")
+        }
         val isAnomaly = current.contains("error") || current.contains("failed") || current.contains("fault") || current.contains("anomal")
         if (isAnomaly && previous != current) {
             sendStatusNotification("Anomalie imprimante", "État signalé par Home Assistant : $state.")
+            PrinterHistory.recordEvent(prefs, "anomaly", "État signalé par Home Assistant : $state.")
         }
         prefs.edit().putString("monitor_last_state", state.take(120)).apply()
     }
@@ -689,6 +772,7 @@ class MainActivity : Activity() {
                         result["Progression"]?.toFloatOrNull()?.toInt() ?: 0
 
                     progress.progress = percentage.coerceIn(0, 100)
+                    PrinterHistory.recordSample(prefs, percentage, result["Buse"]?.toFloatOrNull(), result["Plateau"]?.toFloatOrNull())
 
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
@@ -711,6 +795,7 @@ class MainActivity : Activity() {
                     if (monitorActive && wasConnected) {
                         sendStatusNotification("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.")
                     }
+                    if (wasConnected) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
                     prefs.edit().putBoolean("monitor_last_connected", false).apply()
                     KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
                     message("Connexion impossible : ${e.message}")
@@ -1057,6 +1142,7 @@ class MainActivity : Activity() {
                 val response = http.newCall(request("/api/files/local", "POST", multipart)).execute()
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw IOException("Envoi refusé (HTTP ${response.code}) : $raw")
+                PrinterHistory.recordEvent(prefs, "gcode_sent", "G-code envoyé à Home Assistant : " + file.name + ".")
                 runOnUiThread {
                     message("G-code envoyé à Home Assistant. La demande de démarrage a été transmise ; vérifie l’écran de la Kobra X et surveille la première couche.")
                     refresh()
