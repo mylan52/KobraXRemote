@@ -145,8 +145,21 @@ class PrinterMonitorService : Service() {
             val bytes = client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return
                 val body = response.body ?: return
-                if (body.contentLength() > 8L * 1024 * 1024) return
-                body.bytes().takeIf { it.isNotEmpty() && it.size <= 8 * 1024 * 1024 } ?: return
+                val limit = 8 * 1024 * 1024
+                if (body.contentLength() > limit) return
+                val output = java.io.ByteArrayOutputStream()
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > limit) throw IOException("Image caméra trop volumineuse.")
+                        output.write(buffer, 0, count)
+                    }
+                }
+                output.toByteArray().takeIf { it.isNotEmpty() } ?: return
             }
             val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
             val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return
