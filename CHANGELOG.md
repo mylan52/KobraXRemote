@@ -14,7 +14,7 @@
 
 ### Fixed
 - Model preview now checks actual X/Y/Z coordinates against the Kobra X build volume (X/Y ±130 mm, Z 0–260 mm), not only the model's dimensions. A small model moved beyond the plate is correctly flagged.
-- Apply offline mode and command PIN protection to multi-printer G-code dispatch.
+- Apply offline mode and command PIN protection to multi-printer G-code dispatch. Show the PIN prompt on the UI thread after G-code file preparation.
 
 ### Slicer add-on 0.5.8
 - Publish add-on version and automatic-updater state through the health endpoint.
