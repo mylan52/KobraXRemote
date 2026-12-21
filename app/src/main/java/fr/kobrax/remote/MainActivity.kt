@@ -469,20 +469,16 @@ class MainActivity : Activity() {
         val slicerOk = slicerUrl.isNotBlank() && isAllowedSlicerUrl(slicerUrl) && slicerToken.length >= 32
         val profiles = try { org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]").length() } catch (_: Exception) { 0 }
         val inventory = try { org.json.JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]").length() } catch (_: Exception) { 0 }
-        val summary = "1. Home Assistant : " + if (haOk) "configuré" else "à configurer" +
-            "\\n2. Slicer Raspberry Pi : " + if (slicerOk) "configuré" else "à configurer" +
-            "\\n3. Profils imprimantes : " + profiles + " enregistré(s)" +
-            "\\n4. Bobines filament : " + inventory + " enregistrée(s)" +
-            "\\n5. Surveillance : " + if (monitorActive) "activée" else "désactivée" +
-            "\\n\\nLes étapes sont indépendantes. Les identifiants restent dans le stockage chiffré Android."
+        val summary = "1. Home Assistant : " + (if (haOk) "configuré" else "à configurer") +
+            "\n2. Slicer Raspberry Pi : " + (if (slicerOk) "configuré" else "à configurer") +
+            "\n3. Profils imprimantes : " + profiles + " enregistré(s)" +
+            "\n4. Bobines filament : " + inventory + " enregistrée(s)" +
+            "\n5. Surveillance : " + (if (monitorActive) "activée" else "désactivée") +
+            "\n\nLes étapes sont indépendantes. Les identifiants restent dans le stockage chiffré Android."
         android.app.AlertDialog.Builder(this).setTitle("Assistant KX REMOTE").setMessage(summary)
             .setItems(arrayOf("Configurer Home Assistant", "Configurer le slicer", "Gérer les imprimantes", "Gérer le stock filament", "Activer / désactiver la surveillance")) { _, choice ->
                 when (choice) {
-                    0 -> {
-                        val page = root
-                        buildUi()
-                        message("Ouvre Réglages pour modifier Home Assistant.")
-                    }
+                    0 -> message("Ouvre l’onglet Réglages pour modifier Home Assistant.")
                     1 -> showSlicerSettings()
                     2 -> showPrinterProfiles()
                     3 -> showFilamentInventory()
@@ -495,12 +491,14 @@ class MainActivity : Activity() {
         val appVersion = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "inconnue" } catch (_: Exception) { "inconnue" }
         val base = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
         val token = prefs.getString("slicer_token", "") ?: ""
-        val localSummary = "Application Android : $appVersion\\nHome Assistant : " +
-            if (isAllowedHomeAssistantUrl(host) && (prefs.getString("token", "") ?: "").isNotBlank()) "configuré" else "non configuré" +
-            "\\nSurveillance : " + if (monitorActive) "active" else "inactive" +
-            "\\nSlicer : " + if (base.isNotBlank() && isAllowedSlicerUrl(base) && token.length >= 32) "configuré" else "non configuré"
-        if (base.isBlank() || !isAllowedSlicerUrl(base) || token.length < 32) {
-            android.app.AlertDialog.Builder(this).setTitle("Versions et composants").setMessage(localSummary + "\\n\\nVersion de l’add-on : non disponible sans connexion valide.")
+        val haConfigured = isAllowedHomeAssistantUrl(host) && (prefs.getString("token", "") ?: "").isNotBlank()
+        val slicerConfigured = base.isNotBlank() && isAllowedSlicerUrl(base) && token.length >= 32
+        val localSummary = "Application Android : $appVersion\nHome Assistant : " + (if (haConfigured) "configuré" else "non configuré") +
+            "\nSurveillance : " + (if (monitorActive) "active" else "inactive") +
+            "\nSlicer : " + (if (slicerConfigured) "configuré" else "non configuré")
+        if (!slicerConfigured) {
+            android.app.AlertDialog.Builder(this).setTitle("Versions et composants")
+                .setMessage(localSummary + "\n\nVersion de l’add-on : non disponible sans connexion valide.")
                 .setPositiveButton("Fermer", null).show()
             return
         }
@@ -513,17 +511,17 @@ class MainActivity : Activity() {
                     if (!response.isSuccessful) throw IOException("HTTP " + response.code)
                     val json = JSONObject(raw)
                     val status = json.optJSONObject("profile_status") ?: JSONObject()
-                    "\\nSlicer : " + if (json.optBoolean("ok")) "opérationnel" else "dégradé" +
-                        "\\nMoteur : " + json.optString("engine", "inconnu") +
-                        "\\nMachine : " + json.optString("machine_profile", "inconnue") +
-                        "\\nProfils qualité : " + status.optInt("process_count") +
-                        "\\nProfils filament : " + status.optInt("filament_count") +
-                        "\\nVersion add-on : non publiée par le point de santé"
+                    "\nSlicer : " + (if (json.optBoolean("ok")) "opérationnel" else "dégradé") +
+                        "\nMoteur : " + json.optString("engine", "inconnu") +
+                        "\nMachine : " + json.optString("machine_profile", "inconnue") +
+                        "\nProfils qualité : " + status.optInt("process_count") +
+                        "\nProfils filament : " + status.optInt("filament_count") +
+                        "\nVersion add-on : non publiée par le point de santé"
                 }
-            } catch (e: Exception) { "\\nSlicer : indisponible (" + (e.message ?: "erreur réseau") + ")" }
+            } catch (e: Exception) { "\nSlicer : indisponible (" + (e.message ?: "erreur réseau") + ")" }
             runOnUiThread {
                 android.app.AlertDialog.Builder(this).setTitle("Versions et état des composants")
-                    .setMessage(localSummary + details + "\\n\\nLes mises à jour de l’application restent distribuées via ton workflow Codemagic. Aucun build ni téléchargement automatique n’est lancé ici.")
+                    .setMessage(localSummary + details + "\n\nLes mises à jour de l’application restent distribuées via ton workflow Codemagic. Aucun build ni téléchargement automatique n’est lancé ici.")
                     .setPositiveButton("Fermer", null).show()
             }
         }
