@@ -4,6 +4,7 @@
 
 ### Fixed
 - The foreground connection-lost notification now respects the dedicated connection-alert preference, matching background monitoring.
+- The quiet-hours dialog explicitly explains that identical start and end times mean silence all day.
 
 
 ## 1.2.3 — 2026-12-21
