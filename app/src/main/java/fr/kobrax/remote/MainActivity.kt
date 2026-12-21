@@ -1214,7 +1214,7 @@ class MainActivity : Activity() {
         }
         panel.addView(process)
         panel.addView(label("Filament", 13f, Color.DKGRAY, true))
-        val defaultFilaments = listOf("Anycubic PLA", "Anycubic PLA+", "Anycubic PLA Matte", "Anycubic PLA Silk", "Anycubic PLA High Speed", "Anycubic PETG", "Anycubic TPU 95A", "Anycubic ABS", "Anycubic ASA")
+        val defaultFilaments = listOf("Anycubic PLA", "Anycubic PLA+", "Anycubic PLA Matte", "Anycubic PLA Silk", "Anycubic PLA High Speed", "Anycubic PLA Glow", "Anycubic PETG", "Anycubic PVA", "Anycubic TPU 95A", "Anycubic TPU for ACE", "Generic PETG", "Anycubic ABS", "Anycubic ASA")
         val filamentNames = mutableListOf<String>().apply {
             try { val saved = org.json.JSONArray(prefs.getString("slicer_filament_profiles", "[]") ?: "[]"); for (i in 0 until saved.length()) saved.optString(i).takeIf { it.isNotBlank() }?.let { add(it) } } catch (_: Exception) {}
             if (isEmpty()) addAll(defaultFilaments)
