@@ -950,7 +950,20 @@ class MainActivity : Activity() {
             .show()
     }
     private fun showFilamentInventory() {
-        fun readInventory(): org.json.JSONArray = try { org.json.JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+        fun readInventory(): org.json.JSONArray {
+            val items = try { org.json.JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+            var migrated = false
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                if (item.optString("id").isBlank()) {
+                    item.put("id", java.util.UUID.randomUUID().toString())
+                    items.put(i, item)
+                    migrated = true
+                }
+            }
+            if (migrated) prefs.edit().putString("filament_inventory", items.toString()).apply()
+            return items
+        }
         fun saveInventory(items: org.json.JSONArray) { prefs.edit().putString("filament_inventory", items.toString()).apply() }
         fun addOrEdit(index: Int? = null) {
             val items = readInventory()
@@ -988,7 +1001,8 @@ class MainActivity : Activity() {
                     message("Vérifie le nom, les poids (stock ≤ poids initial), le diamètre (1–3 mm) et le prix.")
                     return@setOnClickListener
                 }
-                val item = JSONObject().put("name", title).put("material", material.text.toString().trim().take(40))
+                val item = JSONObject().put("id", existing?.optString("id")?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString())
+                    .put("name", title).put("material", material.text.toString().trim().take(40))
                     .put("color", color.text.toString().trim().take(40))
                     .put("remaining_g", grams.toDouble()).put("initial_g", initialGrams.toDouble())
                     .put("diameter_mm", diameterMm.toDouble())
@@ -1005,39 +1019,106 @@ class MainActivity : Activity() {
             dialog.show()
         }
         val items = readInventory()
+        val activeSpoolId = prefs.getString("filament_inventory_active_spool_id", "") ?: ""
+        val activeSpool = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            .firstOrNull { it.optString("id") == activeSpoolId }
+        val usageEntity = prefs.getString("filament_usage_sensor_entity", "sensor.anycubic_kobra_x_filament_used")
+            ?: "sensor.anycubic_kobra_x_filament_used"
+        val status = if (activeSpool == null) "Aucune bobine chargée" else
+            "Bobine chargée : ${activeSpool.optString("name")} · ${String.format(java.util.Locale.FRANCE, "%.1f g", activeSpool.optDouble("remaining_g"))} restants"
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 8, 16, 4) }
+        panel.addView(label(status, 13f, if (activeSpool == null) Color.LTGRAY else Color.GREEN, true))
+        panel.addView(label("Déduction automatique pendant l'impression via le capteur de consommation Home Assistant.", 11f, Color.LTGRAY))
+        panel.addView(action("Configurer le capteur de consommation", false) {
+            val input = EditText(this).apply { setSingleLine(true); setText(usageEntity); hint = "sensor.anycubic_kobra_x_filament_used" }
+            android.app.AlertDialog.Builder(this).setTitle("Capteur de filament consommé")
+                .setMessage("Entité Home Assistant qui mesure les grammes consommés pendant l'impression. Par défaut : sensor.anycubic_kobra_x_filament_used.")
+                .setView(input).setNegativeButton("Annuler", null)
+                .setPositiveButton("Enregistrer") { _, _ ->
+                    val entity = input.text.toString().trim()
+                    if (!entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
+                        message("Identifiant d'entité Home Assistant invalide.")
+                    } else {
+                        prefs.edit().putString("filament_usage_sensor_entity", entity)
+                            .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
+                        message("Capteur de consommation enregistré.")
+                        showFilamentInventory()
+                    }
+                }.show()
+        })
+        panel.addView(action("Sélectionner la bobine actuellement chargée", true) {
+            val choices = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            if (choices.isEmpty()) {
+                message("Ajoute d'abord une bobine au stock.")
+            } else {
+                val names = choices.map { item ->
+                    item.optString("name") + " · " +
+                        String.format(java.util.Locale.FRANCE, "%.0f g", item.optDouble("remaining_g")) +
+                        if (item.optString("id") == activeSpoolId) " · CHARGÉE" else ""
+                }.toTypedArray()
+                android.app.AlertDialog.Builder(this).setTitle("Quelle bobine est montée sur la Kobra X ?")
+                    .setItems(names) { _, selected ->
+                        val chosen = choices[selected]
+                        prefs.edit().putString("filament_inventory_active_spool_id", chosen.optString("id"))
+                            .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
+                        PrinterHistory.recordEvent(prefs, "filament_spool_loaded", "Bobine chargée : ${chosen.optString("name")}.")
+                        message("Bobine « ${chosen.optString("name")} » définie comme bobine chargée.")
+                        showFilamentInventory()
+                    }.setNegativeButton("Annuler", null).show()
+            }
+        })
+        if (activeSpool != null) panel.addView(action("Décharger la bobine", false) {
+            prefs.edit().remove("filament_inventory_active_spool_id")
+                .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
+            PrinterHistory.recordEvent(prefs, "filament_spool_unloaded", "Bobine déchargée dans l'application.")
+            showFilamentInventory()
+        })
         if (items.length() == 0) {
-            android.app.AlertDialog.Builder(this).setTitle("Stock de filament")
-                .setMessage("Aucune bobine enregistrée. Ajoute une bobine pour suivre sa matière, sa couleur, son poids restant et son prix.")
+            panel.addView(label("Aucune bobine enregistrée. Ajoute une bobine pour commencer le suivi du stock.", 12f, Color.LTGRAY))
+            android.app.AlertDialog.Builder(this).setTitle("Stock de filament").setView(panel)
                 .setNegativeButton("Fermer", null).setPositiveButton("Ajouter") { _, _ -> addOrEdit() }.show()
             return
         }
         val labels = (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.let { item ->
             val grams = String.format(java.util.Locale.FRANCE, "%.0f g", item.optDouble("remaining_g"))
             val price = String.format(java.util.Locale.FRANCE, "%.2f €/kg", item.optDouble("price_per_kg"))
-            "${item.optString("name")} · ${item.optString("material")} · ${item.optString("color")} · " +
+            (if (item.optString("id") == activeSpoolId) "● CHARGÉE · " else "") +
+                "${item.optString("name")} · ${item.optString("material")} · ${item.optString("color")} · " +
                 String.format(java.util.Locale.FRANCE, "%.2f mm", item.optDouble("diameter_mm", 1.75)) + " · $grams · $price"
         } }.toTypedArray()
-        android.app.AlertDialog.Builder(this).setTitle("Bobines enregistrées (" + labels.size + ")")
-            .setItems(labels) { _, selected ->
+        val listDialog = android.app.AlertDialog.Builder(this).setTitle("Bobines enregistrées (" + labels.size + ")")
+            .setView(panel).setItems(labels) { _, selected ->
                 val item = items.optJSONObject(selected) ?: return@setItems
                 android.app.AlertDialog.Builder(this).setTitle(item.optString("name"))
-                    .setItems(arrayOf("Modifier", "Utiliser ce prix pour les estimations", "Supprimer")) { _, action ->
+                    .setItems(arrayOf("Charger cette bobine", "Modifier", "Utiliser ce prix pour les estimations", "Supprimer")) { _, action ->
                         when (action) {
-                            0 -> addOrEdit(selected)
-                            1 -> {
+                            0 -> {
+                                prefs.edit().putString("filament_inventory_active_spool_id", item.optString("id"))
+                                    .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
+                                PrinterHistory.recordEvent(prefs, "filament_spool_loaded", "Bobine chargée : ${item.optString("name")}.")
+                                message("Bobine « ${item.optString("name")} » définie comme bobine chargée.")
+                                showFilamentInventory()
+                            }
+                            1 -> addOrEdit(selected)
+                            2 -> {
                                 prefs.edit().putFloat("filament_price_per_kg", item.optDouble("price_per_kg", 25.0).toFloat()).apply()
                                 message("Prix appliqué aux prochaines estimations de coût.")
                             }
-                            2 -> android.app.AlertDialog.Builder(this).setTitle("Supprimer cette bobine ?")
+                            3 -> android.app.AlertDialog.Builder(this).setTitle("Supprimer cette bobine ?")
                                 .setMessage(item.optString("name")).setNegativeButton("Annuler", null)
                                 .setPositiveButton("Supprimer") { _, _ ->
                                     val updated = org.json.JSONArray()
                                     for (i in 0 until items.length()) if (i != selected) items.optJSONObject(i)?.let { updated.put(it) }
-                                    saveInventory(updated); message("Bobine supprimée.")
+                                    saveInventory(updated)
+                                    if (item.optString("id") == activeSpoolId) prefs.edit()
+                                        .remove("filament_inventory_active_spool_id").remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
+                                    message("Bobine supprimée.")
+                                    showFilamentInventory()
                                 }.show()
                         }
                     }.setNegativeButton("Fermer", null).show()
-            }.setNegativeButton("Fermer", null).setPositiveButton("Ajouter une bobine") { _, _ -> addOrEdit() }.show()
+            }.setNegativeButton("Fermer", null).setPositiveButton("Ajouter une bobine") { _, _ -> addOrEdit() }.create()
+        listDialog.show()
     }
     private fun estimatedFinishLabel(rawValue: String): String {
         val raw = rawValue.trim().lowercase()
