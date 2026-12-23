@@ -9,7 +9,8 @@
 - NDEF URI parsing for spool links with query-based material, color and temperature data.
 - QIDI Box MIFARE Classic decoding using documented sector-1 keys and material/color tables.
 - Bambu Lab MIFARE Classic decoding using UID-derived sector keys and the community-documented block map; the RSA authenticity signature is not verified.
-- Basic USB-HID payload decoding for ELEGOO EPC-256 UHF EPC values and Creality CFS text dumps.
+- USB-HID decoding for ELEGOO EPC-256 UHF EPC values, Creality CFS text dumps, and raw NTAG memory dumps for Anycubic ACE / TigerTag.
+- Creality CFS MIFARE Classic block decoding when one of the documented candidate keys authenticates.
 - Automatic encrypted local archive of the 20 most recent tag scans, including UID, detected technologies, raw payloads and read errors when available.
 - Raw USB HID scanner payload retention, even when the payload is unknown or has no recognised filament fields.
 - Archive browser with raw JSON inspection and copy support.
@@ -17,7 +18,7 @@
 ### Changed
 - Unknown tags are retained instead of being discarded when no filament decoder recognises them.
 - MIFARE Classic protected sectors are not accessed without authentication; UHF RFID requires a dedicated reader and is not read by a standard phone NFC interface.
-- Bambu Lab and QIDI decoding requires an Android NFC controller that exposes MIFARE Classic; devices without that capability need a compatible external reader. Creality parsing currently requires the reader to emit its documented text payload, and ELEGOO requires a UHF reader that emits the 256-bit EPC as hexadecimal. This is not yet complete decoding for every brand.
+- Bambu Lab and QIDI decoding requires an Android NFC controller that exposes MIFARE Classic; devices without that capability need a compatible external reader. Creality MIFARE decoding depends on sector authentication (otherwise a text dump is required), and ELEGOO requires a UHF reader that emits the 256-bit EPC as hexadecimal. This is not yet complete decoding for every brand.
 
 # Changelog
 
