@@ -20,7 +20,7 @@ object AnycubicPrinterCatalog {
     val models: List<AnycubicPrinterModel> = listOf(
         // FDM — Kobra X / S1 / 4 / 3
         AnycubicPrinterModel("kobra_x", "Anycubic Kobra X", "fdm",
-            CDN + "KobraX.jpg?v=1796350297&width=640"),
+            "https://eu.anycubic3d.com/cdn/shop/files/KX_ef8170a3-5ee4-456d-b475-b8e9bc15363a.jpg?v=1788763162&width=900"),
         AnycubicPrinterModel("kobra_x_combo", "Anycubic Kobra X Combo", "fdm",
             CDN + "KobraXCombo.jpg?v=1796350267&width=640"),
         AnycubicPrinterModel("kobra_s1", "Anycubic Kobra S1", "fdm",
