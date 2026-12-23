@@ -2095,6 +2095,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        stopNfcReader()
         super.onPause()
     }
 
