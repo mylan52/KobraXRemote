@@ -328,14 +328,35 @@ object SpoolTagReader {
 
     private fun decodeOpenPrintTag(payload: ByteArray, data: JSONObject) {
         try {
-            val sequence = CBORObject.DecodeSequenceFromBytes(payload)
-            if (sequence.size < 2) return
-            val main = sequence[1]
-            val aux = if (sequence.size > 2) sequence[2] else null
             fun value(map: CBORObject?, key: Int): CBORObject? {
                 if (map == null) return null
                 val keyObject = CBORObject.FromObject(key)
                 return try { if (map.ContainsKey(keyObject)) map[keyObject] else null } catch (_: Exception) { null }
+            }
+            fun integer(map: CBORObject?, key: Int): Int? =
+                try { value(map, key)?.AsInt32() } catch (_: Exception) { null }
+            val stream = java.io.ByteArrayInputStream(payload)
+            val first = CBORObject.Read(stream)
+            val metaEnd = payload.size - stream.available()
+            val declaredMainOffset = integer(first, 0)
+            val declaredMainSize = integer(first, 1)
+            val auxOffset = integer(first, 2)
+            val hasMetaRegion = declaredMainOffset != null || declaredMainSize != null || auxOffset != null
+            val main: CBORObject
+            val aux: CBORObject?
+            var regionCount = 1
+            if (hasMetaRegion) {
+                val mainOffset = (declaredMainOffset ?: metaEnd).coerceIn(metaEnd, payload.size)
+                val mainEnd = (declaredMainSize?.let { mainOffset + it } ?: (auxOffset ?: payload.size))
+                    .coerceIn(mainOffset, payload.size)
+                main = CBORObject.Read(java.io.ByteArrayInputStream(payload.copyOfRange(mainOffset, mainEnd)))
+                aux = if (auxOffset != null && auxOffset in mainEnd..payload.size) {
+                    regionCount++
+                    CBORObject.Read(java.io.ByteArrayInputStream(payload.copyOfRange(auxOffset, payload.size)))
+                } else null
+            } else {
+                main = first
+                aux = null
             }
             fun string(map: CBORObject?, key: Int): String =
                 try { value(map, key)?.AsString().orEmpty() } catch (_: Exception) { "" }
@@ -386,7 +407,7 @@ object SpoolTagReader {
             number(main, 58)?.let { data.put("drying_time_min", it) }
             string(main, 5).takeIf { it.isNotBlank() }?.let { data.put("serial", it) }
             string(main, 6).takeIf { it.isNotBlank() }?.let { data.put("sku", it) }
-            rawOpenPrintTagSummary(data, sequence.size)
+            rawOpenPrintTagSummary(data, regionCount)
         } catch (_: Exception) {
             // Le payload CBOR non reconnu reste conservé dans l'archive brute.
         }
