@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.2 — 2026-12-23
+
+### Changed
+- Automatic FIFO rollover to the next in-stock spool when the active spool reaches zero, provided it matches the same filament identity (name/brand, material, colour, diameter and OrcaSlicer profile).
+- Consumption deltas are split across matching spools when a sensor update spans the end of one spool, with the remaining grams carried over to the next matching spool(s).
+- The per-print sensor baseline is now independent of the physical spool ID, so switching spools no longer resets the consumption delta or loses the next interval.
+- Automatic spool changes are recorded in print history, including manual refresh synchronization.
+- If no matching spool remains, the app leaves the active spool at zero and reports that matching stock is exhausted; unrelated spools are never consumed.
+
 ## 1.3.1 — 2026-12-23
 
 ### Changed
