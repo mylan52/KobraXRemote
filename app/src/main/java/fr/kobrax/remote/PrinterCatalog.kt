@@ -112,8 +112,6 @@ object AnycubicPrinterCatalog {
             "kobra 3" in value -> find("kobra_3")
             "kobra 2 neo" in value -> find("kobra_2_neo")
             "kobra 2 pro" in value -> find("kobra_2_pro")
-            "kobra 2 neo" in value -> find("kobra_2_neo")
-            "kobra 2 pro" in value -> find("kobra_2_pro")
             "kobra 2 plus" in value -> find("kobra_2_plus")
             "kobra 2 max" in value -> find("kobra_2_max")
             "kobra 2" in value -> find("kobra_2")
