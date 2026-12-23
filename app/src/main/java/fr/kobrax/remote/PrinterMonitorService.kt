@@ -178,8 +178,8 @@ class PrinterMonitorService : Service() {
                 PrinterHistory.recordEvent(
                     prefs, "filament_consumption",
                     String.format(java.util.Locale.FRANCE,
-                        "%.2f g consommés sur la bobine chargée ; %.1f g restants.",
-                        result.deductedGrams, result.remainingGrams ?: 0.0)
+                        "%.2f g consommés ; %.1f g restants sur la bobine active. %s",
+                        result.deductedGrams, result.remainingGrams ?: 0.0, result.message)
                 )
             }
         } catch (_: Exception) {
