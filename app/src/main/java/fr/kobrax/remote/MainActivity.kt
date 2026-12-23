@@ -1508,6 +1508,14 @@ class MainActivity : Activity() {
         panel.addView(label("EN STOCK : ${stockSpools.size} bobine(s) non chargée(s) · ${String.format(java.util.Locale.FRANCE, "%.0f g", stockWeight)} disponibles", 12f, Color.CYAN, true))
         panel.addView(label("Chaque bobine est un exemplaire indépendant, même si plusieurs ont exactement la même marque, matière et couleur. Seule la bobine marquée CHARGÉE est débitée ; les autres restent en stock.", 11f, Color.LTGRAY))
         panel.addView(label("Le stock est déduit à partir des grammes réellement consommés. Active la surveillance en arrière-plan pour une synchronisation automatique ; sinon, utilise « Actualiser les données » pendant l'impression.", 11f, Color.LTGRAY))
+        panel.addView(action("Lire une étiquette NFC / lecteur USB-C", false) {
+            showNfcSpoolReader { data ->
+                showDecodedSpoolTag(data) {
+                    showFilamentInventory()
+                    addOrEdit(scanned = data)
+                }
+            }
+        })
         panel.addView(action("Configurer le capteur de consommation", false) {
             val input = EditText(this).apply { setSingleLine(true); setText(usageEntity); hint = "sensor.anycubic_kobra_x_filament_used" }
             android.app.AlertDialog.Builder(this).setTitle("Capteur de filament consommé")
