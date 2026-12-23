@@ -137,6 +137,56 @@ class PrinterMonitorService : Service() {
         }
     }
 
+    private fun stateObject(entity: String, host: String, token: String): JSONObject {
+        val request = Request.Builder()
+            .url("$host/api/states/$entity")
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("Home Assistant ${response.code}")
+            return JSONObject(raw)
+        }
+    }
+
+    private fun syncLoadedFilament(
+        host: String,
+        token: String,
+        isPrinting: Boolean,
+        newPrintDetected: Boolean,
+        jobKey: String
+    ) {
+        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        if (!isPrinting) {
+            FilamentStockSync.applySample(prefs, 0.0, false, printerName, jobKey, false)
+            return
+        }
+        val entity = (prefs.getString("filament_usage_sensor_entity", "sensor.anycubic_kobra_x_filament_used")
+            ?: "sensor.anycubic_kobra_x_filament_used").trim()
+        if (!entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) return
+        try {
+            val payload = stateObject(entity, host, token)
+            val stateValue = payload.optString("state", "")
+            val unit = payload.optJSONObject("attributes")?.optString("unit_of_measurement", "g") ?: "g"
+            val grams = FilamentStockSync.parseGrams(stateValue, unit) ?: return
+            val result = FilamentStockSync.applySample(
+                prefs, grams, true, printerName, jobKey, newPrintDetected
+            )
+            if (result.deductedGrams > 0.0001) {
+                PrinterHistory.recordEvent(
+                    prefs, "filament_consumption",
+                    String.format(java.util.Locale.FRANCE,
+                        "%.2f g consommés sur la bobine chargée ; %.1f g restants.",
+                        result.deductedGrams, result.remainingGrams ?: 0.0)
+                )
+            }
+        } catch (_: Exception) {
+            // Le suivi du stock est facultatif et ne doit jamais interrompre la surveillance.
+        }
+    }
+
     private fun checkCameraImageChange(host: String, token: String, now: Long) {
         if (!polling || !prefs.getBoolean("camera_change_alert_enabled", false)) return
         val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
@@ -336,6 +386,21 @@ class PrinterMonitorService : Service() {
                 val hasBaseline = prefs.getBoolean("monitor_service_has_baseline", false)
                 val normalized = current.lowercase()
                 val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
+                if (isPrintingNow) {
+                    val jobEntity = (prefs.getString("filament_job_entity", "sensor.anycubic_kobra_x_file_name")
+                        ?: "sensor.anycubic_kobra_x_file_name").trim()
+                    val jobKey = try {
+                        if (jobEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) state(jobEntity, host, token).take(180)
+                        else "job-inconnu"
+                    } catch (_: Exception) { "job-inconnu" }
+                    val previousJob = prefs.getString("monitor_service_filament_job", "") ?: ""
+                    val newPrintDetected = hasBaseline && (!wasPrinting || (previousJob.isNotBlank() && jobKey != previousJob))
+                    syncLoadedFilament(host, token, true, newPrintDetected, jobKey)
+                    prefs.edit().putString("monitor_service_filament_job", jobKey).apply()
+                } else {
+                    syncLoadedFilament(host, token, false, false, "")
+                    prefs.edit().remove("monitor_service_filament_job").apply()
+                }
                 val finished = normalized.contains("idle") || normalized.contains("finished") ||
                     normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
                 if (hasBaseline && wasPrinting && finished) {
