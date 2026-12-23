@@ -1087,7 +1087,7 @@ class MainActivity : Activity() {
                 String.format(java.util.Locale.FRANCE, "%.2f mm", item.optDouble("diameter_mm", 1.75)) + " · $grams · $price"
         } }.toTypedArray()
         val listDialog = android.app.AlertDialog.Builder(this).setTitle("Bobines enregistrées (" + labels.size + ")")
-            .setView(panel).setItems(labels) { _, selected ->
+            .setItems(labels) { _, selected ->
                 val item = items.optJSONObject(selected) ?: return@setItems
                 android.app.AlertDialog.Builder(this).setTitle(item.optString("name"))
                     .setItems(arrayOf("Charger cette bobine", "Modifier", "Utiliser ce prix pour les estimations", "Supprimer")) { _, action ->
@@ -1118,7 +1118,10 @@ class MainActivity : Activity() {
                         }
                     }.setNegativeButton("Fermer", null).show()
             }.setNegativeButton("Fermer", null).setPositiveButton("Ajouter une bobine") { _, _ -> addOrEdit() }.create()
-        listDialog.show()
+        android.app.AlertDialog.Builder(this).setTitle("Stock de filament")
+            .setView(panel).setNegativeButton("Fermer", null)
+            .setPositiveButton("Gérer les bobines") { _, _ -> listDialog.show() }
+            .setNeutralButton("Ajouter une bobine") { _, _ -> addOrEdit() }.show()
     }
     private fun estimatedFinishLabel(rawValue: String): String {
         val raw = rawValue.trim().lowercase()
