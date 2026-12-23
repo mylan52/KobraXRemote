@@ -591,7 +591,11 @@ class PrinterMonitorService : Service() {
                 continue
             }
             val previous = prefs.getString(storageKey, "") ?: ""
-            if (previous != alert.state && !isWithinQuietHours()) {
+            val notificationsEnabled = prefs.getBoolean(
+                alertPreferenceStorageKey("alert_maintenance"),
+                prefs.getBoolean("alert_maintenance", true)
+            )
+            if (previous != alert.state && notificationsEnabled && !isWithinQuietHours()) {
                 showAlert(
                     if (alert.state == "upcoming") "Maintenance à prévoir" else "Maintenance à effectuer",
                     "${alert.title} · ${alert.message}",
