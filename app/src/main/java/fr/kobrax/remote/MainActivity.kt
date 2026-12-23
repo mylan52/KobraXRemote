@@ -2016,19 +2016,24 @@ class MainActivity : Activity() {
         }
         panel.addView(label("Compteur : ${MaintenanceTracker.formatHours(current)}", 14f, paletteText(), true))
         panel.addView(label("Les échéances calendaires sont basées sur les recommandations Kobra X. Les intervalles en heures sont des seuils complémentaires configurables.", 11f, paletteMuted()))
+        lateinit var calendarDialog: android.app.AlertDialog
         tasks.forEach { task ->
             val state = MaintenanceTracker.status(task, current)
             val title = "${task.title}\n$state\n${maintenanceIntervalLabel(task)}"
-            panel.addView(action(title, false) { showMaintenanceTaskDetail(task.id) })
+            panel.addView(action(title, false) {
+                calendarDialog.dismiss()
+                showMaintenanceTaskDetail(task.id)
+            })
         }
         val scroll = ScrollView(this).apply { addView(panel) }
-        android.app.AlertDialog.Builder(this)
+        calendarDialog = android.app.AlertDialog.Builder(this)
             .setTitle("Calendrier d'entretien")
             .setView(scroll)
             .setPositiveButton("Ajouter") { _, _ -> showAddCustomMaintenanceTask() }
             .setNeutralButton("Historique") { _, _ -> showMaintenanceHistory() }
             .setNegativeButton("Compteur") { _, _ -> showMaintenanceTracker() }
-            .show()
+            .create()
+        calendarDialog.show()
     }
 
     private fun showMaintenanceTaskDetail(taskId: String) {
@@ -2043,6 +2048,7 @@ class MainActivity : Activity() {
         panel.addView(gap(8))
         panel.addView(label("Intervalle : ${maintenanceIntervalLabel(task)}", 12f, paletteMuted()))
         panel.addView(label("Dernière intervention : ${MaintenanceTracker.formatDate(task.lastAtMillis)} · compteur ${MaintenanceTracker.formatHours(task.lastAtHours)}", 11f, paletteMuted()))
+        lateinit var detailDialog: android.app.AlertDialog
         panel.addView(action("Marquer comme effectué", false) {
             val note = EditText(this).apply {
                 hint = "Note facultative : pièce remplacée, anomalie constatée…"
@@ -2057,6 +2063,7 @@ class MainActivity : Activity() {
                     MaintenanceTracker.markServiced(prefs, task.id, note.text.toString())
                     PrinterHistory.recordEvent(prefs, "maintenance", task.title + " : entretien enregistré.")
                     message("Intervention enregistrée.")
+                    detailDialog.dismiss()
                     showMaintenanceTasks()
                 }.show()
         })
@@ -2089,15 +2096,17 @@ class MainActivity : Activity() {
                         message("Indique au moins un intervalle valide. Pour une opération après chaque impression, laisse les deux à zéro.")
                     } else {
                         MaintenanceTracker.updateInterval(prefs, task.id, dayValue, hourValue)
+                        detailDialog.dismiss()
                         showMaintenanceTaskDetail(task.id)
                     }
                 }.show()
         })
-        android.app.AlertDialog.Builder(this)
+        detailDialog = android.app.AlertDialog.Builder(this)
             .setTitle(task.title)
             .setView(ScrollView(this).apply { addView(panel) })
             .setNegativeButton("Fermer", null)
-            .show()
+            .create()
+        detailDialog.show()
     }
 
     private fun showAddCustomMaintenanceTask() {
