@@ -3726,12 +3726,22 @@ class MainActivity : Activity() {
                 else -> "Filament · FDM"
             }
             val isActive = name.equals(activeName, true)
-            val localRes = model?.drawableRes ?: AnycubicPrinterCatalog.fallbackDrawableRes(printerType)
+            // Les packs Combo utilisent la photo officielle du pack complet (imprimante + ACE).
+            // Kobra X Combo conserve son illustration locale dédiée.
+            val useOfficialComboPhoto = model?.id?.endsWith("_combo") == true &&
+                model.id != "kobra_x_combo"
+            val localRes = if (useOfficialComboPhoto) null else
+                (model?.drawableRes ?: AnycubicPrinterCatalog.fallbackDrawableRes(printerType))
+            val tileImageUrl = when {
+                useOfficialComboPhoto -> model?.imageUrl
+                model == null -> profile.optString("image_url")
+                else -> null
+            }
             addTile(
                 name,
                 if (isActive) "✓ Active · $modelName" else "$modelName · $typeLabel",
                 localRes,
-                if (model == null) profile.optString("image_url") else null,
+                tileImageUrl,
                 isActive
             ) { showPrinterTileActions(profile) }
         }
