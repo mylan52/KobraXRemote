@@ -3216,17 +3216,17 @@ class MainActivity : Activity() {
     }
 
     private fun selectedPrinterModel(): AnycubicPrinterModel? {
-        val profile = activePrinterProfile() ?: return AnycubicPrinterCatalog.find("kobra_x")
+        val profile = activePrinterProfile()
+        if (profile == null) {
+            // Preserve the original single-printer experience only for installations that have no profiles yet.
+            return if (readPrinterProfiles().length() == 0) AnycubicPrinterCatalog.find("kobra_x") else null
+        }
         return AnycubicPrinterCatalog.find(profile.optString("model_id"))
             ?: AnycubicPrinterCatalog.infer(profile.optString("name"))
     }
 
-    private fun isKobraXPrinterSelected(): Boolean {
-        // Preserve the original single-printer experience for installations without a saved profile.
-        if (activePrinterProfile() == null &&
-            (prefs.getString("active_printer_profile", "") ?: "").isBlank()) return true
-        return selectedPrinterModel()?.id == "kobra_x"
-    }
+    private fun isKobraXPrinterSelected(): Boolean =
+        selectedPrinterModel()?.id == "kobra_x"
 
     private fun showPrinterEntityConfig() {
         val profile = activePrinterProfile()
