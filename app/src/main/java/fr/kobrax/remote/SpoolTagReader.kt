@@ -2,6 +2,7 @@ package fr.kobrax.remote
 
 import android.content.Context
 import android.nfc.Ndef
+import android.nfc.NdefMessage
 import android.nfc.Tag
 import android.nfc.tech.IsoDep
 import android.nfc.tech.MifareClassic
@@ -175,6 +176,53 @@ object SpoolTagReader {
         }
     }
 
+
+    fun decodeNdefMessageBytes(messageBytes: ByteArray, context: Context): JSONObject {
+        val raw = JSONObject().put("schema", 1).put("captured_at", System.currentTimeMillis())
+            .put("transport", "NDEF Type 4 via USB CCID")
+            .put("ndef_message_base64", Base64.encodeToString(messageBytes, Base64.NO_WRAP))
+        val data = JSONObject().put("format", "NDEF générique").put("brand", "").put("material", "").put("color", "")
+        try {
+            val message = NdefMessage(messageBytes)
+            val records = JSONArray()
+            val texts = mutableListOf<String>()
+            for (record in message.records) {
+                val payload = record.payload ?: ByteArray(0)
+                val type = record.type ?: ByteArray(0)
+                records.put(JSONObject().put("tnf", record.tnf).put("type_hex", hex(type))
+                    .put("id_hex", hex(record.id)).put("payload_base64", Base64.encodeToString(payload, Base64.NO_WRAP)))
+                if (record.tnf == 2) {
+                    val mime = String(type, Charsets.UTF_8).lowercase(Locale.ROOT)
+                    when (mime) {
+                        "application/vnd.openprinttag", "application/openprinttag" -> decodeOpenPrintTag(payload, data)
+                        "application/opentag3d", "application/vnd.opentag3d" -> {
+                            val text = String(payload, Charsets.UTF_8).trimStart()
+                            if (text.startsWith("{")) parseTextPayload(text)?.let { mergeDecodedData(data, it) }
+                            else decodeOpenTag3d(payload, data)
+                        }
+                        "application/json" -> parseTextPayload(String(payload, Charsets.UTF_8))?.let { mergeDecodedData(data, it) }
+                    }
+                } else if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x54))) {
+                    val languageLength = if (payload.isNotEmpty()) payload[0].toInt() and 0x3F else 0
+                    val offset = (1 + languageLength).coerceAtMost(payload.size)
+                    texts.add(String(payload, offset, (payload.size - offset).coerceAtLeast(0), Charsets.UTF_8))
+                } else if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x55))) {
+                    try { record.toUri()?.toString()?.let { data.put("tag_url", it) } } catch (_: Exception) { }
+                }
+            }
+            raw.put("records", records)
+            if (texts.isNotEmpty()) parseTextPayload(texts.joinToString("\\n"))?.let { mergeDecodedData(data, it) }
+            if (data.optString("material").isNotBlank() || data.optString("brand").isNotBlank()) {
+                data.put("format", data.optString("format").ifBlank { "NDEF décodé" })
+            }
+        } catch (e: Exception) {
+            raw.put("decode_error", e.javaClass.simpleName + ": " + (e.message ?: "NDEF invalide"))
+        }
+        raw.put("decoded_summary", JSONObject().put("format", data.optString("format"))
+            .put("brand", data.optString("brand")).put("material", data.optString("material"))
+            .put("color", data.optString("color")).put("sku", data.optString("sku")))
+        return JSONObject().put("data", data).put("raw", raw)
+    }
 
     fun decodeRawMemory(memory: ByteArray, context: Context): JSONObject? {
         val data = JSONObject()
