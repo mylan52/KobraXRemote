@@ -41,7 +41,7 @@ object SpoolTagReader {
         captureUltralight(tag, raw, data)
         captureNfcV(tag, raw)
         captureIsoDep(tag, raw)
-        captureClassicMetadata(tag, raw)
+        captureClassicMetadata(tag, raw, data)
         captureOtherMetadata(tag, raw)
 
         val decodedText = data.optString("ndef_text")
@@ -265,14 +265,75 @@ object SpoolTagReader {
             .put("extended_length_supported", tech.isExtendedLengthApduSupported))
     }
 
-    private fun captureClassicMetadata(tag: Tag, raw: JSONObject) {
+    private fun captureClassicMetadata(tag: Tag, raw: JSONObject, data: JSONObject) {
         val tech = MifareClassic.get(tag) ?: return
         raw.put("mifare_classic", JSONObject()
             .put("type", tech.type)
             .put("size_bytes", tech.size)
             .put("block_count", tech.blockCount)
             .put("sector_count", tech.sectorCount)
-            .put("note", "Les blocs protégés ne sont pas lus sans authentification explicite."))
+            .put("note", "Lecture limitée aux formats reconnus et aux clés documentées."))
+        try {
+            tech.connect()
+            decodeQidiClassic(tech, raw, data)
+        } catch (e: Exception) {
+            raw.put("mifare_classic_read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible"))
+        } finally {
+            try { tech.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun decodeQidiClassic(tech: MifareClassic, raw: JSONObject, data: JSONObject): Boolean {
+        val keys = listOf(
+            byteArrayOf(0xD3.toByte(), 0xF7.toByte(), 0xD3.toByte(), 0xF7.toByte(), 0xD3.toByte(), 0xF7.toByte()),
+            byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
+        )
+        var block: ByteArray? = null
+        var keyLabel = ""
+        for ((index, key) in keys.withIndex()) {
+            if (tech.authenticateSectorWithKeyA(1, key)) {
+                block = tech.readBlock(tech.sectorToBlock(1))
+                keyLabel = if (index == 0) "QIDI-community-key" else "MIFARE-default-key"
+                break
+            }
+        }
+        val bytes = block ?: return false
+        val materialCode = bytes[0].toInt() and 0xFF
+        val colorCode = bytes[1].toInt() and 0xFF
+        val manufacturerCode = bytes[2].toInt() and 0xFF
+        val materials = mapOf(
+            1 to "PLA", 2 to "PLA Matte", 3 to "PLA Metal", 4 to "PLA Silk", 5 to "PLA-CF",
+            6 to "PLA-Wood", 7 to "PLA Basic", 8 to "PLA Matte Basic", 10 to "Support For PLA",
+            11 to "ABS", 12 to "ABS-GF", 13 to "ABS-Metal", 14 to "ABS-Odorless",
+            18 to "ASA", 19 to "ASA-AERO", 20 to "ASA-CF", 23 to "PC", 24 to "UltraPA",
+            25 to "PA-CF", 26 to "UltraPA-CF25", 27 to "PA12-CF", 30 to "PAHT-CF",
+            31 to "PAHT-GF", 32 to "Support For PAHT", 33 to "Support For PET/PA",
+            34 to "PC/ABS-FR", 35 to "TPEE", 36 to "PEBA", 37 to "PET-CF", 38 to "PET-GF",
+            39 to "PETG Basic", 40 to "PETG Tough", 41 to "PETG Rapido", 44 to "PETG-CF",
+            45 to "PETG Translucent", 46 to "PPS-GF", 47 to "PVA", 48 to "TPU-AERO 64D",
+            49 to "TPU-Aero", 50 to "TPU 95A-HF"
+        )
+        val colors = mapOf(
+            1 to "#FAFAFA", 2 to "#060606", 3 to "#D9E3ED", 4 to "#5CF30F",
+            5 to "#63E492", 6 to "#2850FF", 7 to "#FE98FE", 8 to "#DFD628",
+            9 to "#228332", 10 to "#99DEFF", 11 to "#1714B0", 12 to "#CEC0FE",
+            13 to "#CADE4B", 14 to "#1353AB", 15 to "#5EA9FD", 16 to "#A878FF",
+            17 to "#FE717A", 18 to "#FF362D", 19 to "#E2DFCD", 20 to "#898F9B",
+            21 to "#6E3812", 22 to "#CAC59F", 23 to "#F28636", 24 to "#B87F2B"
+        )
+        if (materialCode !in 1..50 || colorCode !in 1..24 || manufacturerCode !in 0..1) return false
+        data.put("format", "QIDI Box · MIFARE Classic 1K")
+            .put("brand", if (manufacturerCode == 1) "QIDI" else "Générique")
+            .put("material", materials[materialCode] ?: ("Code matière " + materialCode))
+            .put("color", colors[colorCode] ?: "")
+        raw.put("qidi", JSONObject()
+            .put("block", tech.sectorToBlock(1))
+            .put("block_hex", hex(bytes))
+            .put("material_code", materialCode)
+            .put("color_code", colorCode)
+            .put("manufacturer_code", manufacturerCode)
+            .put("authentication_method", keyLabel))
+        return true
     }
 
     private fun captureOtherMetadata(tag: Tag, raw: JSONObject) {
