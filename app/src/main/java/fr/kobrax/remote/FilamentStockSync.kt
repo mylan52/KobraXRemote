@@ -54,14 +54,15 @@ object FilamentStockSync {
         val previousKey = prefs.getString("filament_sync_last_key", "") ?: ""
         val previousValue = prefs.getFloat("filament_sync_last_g", -1f).toDouble()
         val hasPrevious = previousKey == key && previousValue >= 0.0 && !newPrintDetected
-        if (!hasPrevious) {
+        if (!hasPrevious && !newPrintDetected) {
             prefs.edit().putString("filament_sync_last_key", key)
                 .putFloat("filament_sync_last_g", consumedGrams.toFloat())
                 .putBoolean("filament_sync_was_printing", true).apply()
             return Result(message = "Référence de consommation initialisée.")
         }
-        val delta = consumedGrams - previousValue
-        prefs.edit().putFloat("filament_sync_last_g", consumedGrams.toFloat())
+        val delta = if (newPrintDetected) consumedGrams else consumedGrams - previousValue.coerceAtLeast(0.0)
+        prefs.edit().putString("filament_sync_last_key", key)
+            .putFloat("filament_sync_last_g", consumedGrams.toFloat())
             .putBoolean("filament_sync_was_printing", true).apply()
         if (delta <= 0.0001) return Result(message = "Aucune nouvelle consommation.")
         // Reject abrupt sensor jumps; the next valid sample becomes the new baseline.
