@@ -171,6 +171,9 @@ object SpoolTagReader {
                 .put("pages_read", pages)
                 .put("partial_memory_base64", Base64.encodeToString(memory.toByteArray(), Base64.NO_WRAP))
                 .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
+            val partial = memory.toByteArray()
+            decodeType2Ndef(partial, raw, data, context)
+            if (!decodeTigerTag(partial, data, context)) decodeAnycubicAce(partial, data)
         } finally {
             try { tech.close() } catch (_: Exception) { }
         }
@@ -574,7 +577,9 @@ object SpoolTagReader {
             raw.put("nfc_v", JSONObject()
                 .put("dsf_id_hex", hex(tech.dsfId))
                 .put("partial_blocks", blocks)
+                .put("partial_memory_base64", Base64.encodeToString(memory.toByteArray(), Base64.NO_WRAP))
                 .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
+            decodeType5Ndef(memory.toByteArray(), raw, data, context)
         } finally {
             try { tech.close() } catch (_: Exception) { }
         }
