@@ -19,10 +19,10 @@ This document describes the reader transports and tag formats implemented in Kob
 
 | Protocol / transport | Current app path | Limits |
 |---|---|---|
-| NFC-A / ISO 14443-3A | Android ReaderMode; NDEF, MIFARE Ultralight and optional MIFARE Classic APIs; raw UID and ATQA/SAK metadata. | MIFARE Classic is optional in Android and may not be exposed by the phone controller. |
+| NFC-A / ISO 14443-3A | Android ReaderMode; NDEF, MIFARE Ultralight and optional MIFARE Classic APIs; raw UID and ATQA/SAK metadata; Type 2 TLV fallback reads when the Ultralight wrapper is not exposed. | MIFARE Classic is optional in Android and may not be exposed by the phone controller. |
 | NFC-B / ISO 14443-3B | Android ReaderMode; protocol metadata, NDEF and ISO-DEP when the tag exposes them. | Proprietary non-NDEF commands are not guessed or sent. |
 | NFC-F / JIS X 6319-4 / FeliCa | Android ReaderMode; system code/manufacturer metadata and NDEF where available. | Proprietary FeliCa service/block commands need a format-specific implementation. |
-| NFC-V / ISO 15693 / NFC Forum Type 5 | Android ReaderMode; system-information probe and bounded read-only block capture. | Some tags use addressed/security modes or nonstandard block layouts; protected blocks remain unreadable. |
+| NFC-V / ISO 15693 / NFC Forum Type 5 | Android ReaderMode; system-information probe, bounded read-only block capture and Type 5 NDEF TLV fallback. | Some tags use addressed/security modes or nonstandard block layouts; protected blocks remain unreadable. |
 | ISO-DEP / ISO 14443-4 | Android IsoDep; read-only Type 4 NDEF application selection and file reading fallback. | Does not implement arbitrary payment, access-control or vendor APDUs. |
 | NFC Forum NDEF Types 1–5 | Android Ndef API and MIME / Text / URI record capture. | Raw record payloads are archived if no decoder recognizes them. |
 | MIFARE Classic | Android MifareClassic API, documented candidate keys only for the current Bambu/QIDI/Creality decoders. | Controller support is optional; no key brute-force or sector writes. |
