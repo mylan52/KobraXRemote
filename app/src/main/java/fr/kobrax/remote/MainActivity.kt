@@ -976,13 +976,32 @@ class MainActivity : Activity() {
                         if (material.isBlank() && color.isBlank()) return@use
                         val identity = material.lowercase(java.util.Locale.ROOT) + "|" + color.lowercase(java.util.Locale.ROOT)
                         val confirmedKey = "ace_slot_confirmed_identity_$slot"
-                        if (!prefs.contains(confirmedKey)) {
-                            // First scan after installation/update: the spools already loaded are the baseline.
-                            // Do not mistake existing inventory for newly inserted spools.
-                            prefs.edit().putString(confirmedKey, identity).apply()
-                        } else {
-                            val confirmed = prefs.getString(confirmedKey, "") ?: ""
-                            if (identity != confirmed) {
+                        val registeredKey = "ace_slot_inventory_registered_$slot"
+                        val confirmed = prefs.getString(confirmedKey, null)
+                        val registered = prefs.getBoolean(registeredKey, false)
+                        if (confirmed == null) {
+                            // Première initialisation : le stock de l'application est vide.
+                            // Toute bobine déjà chargée doit être proposée à l'enregistrement.
+                            unknown.add(JSONObject().put("slot", slot).put("material", material)
+                                .put("color", color).put("identity", identity))
+                        } else if (identity != confirmed) {
+                            // Une identité différente dans le même emplacement indique un remplacement.
+                            unknown.add(JSONObject().put("slot", slot).put("material", material)
+                                .put("color", color).put("identity", identity))
+                        } else if (!registered) {
+                            // Migration depuis les versions qui mémorisaient l'identité sans confirmer
+                            // l'ajout au stock : un poids HA positif indique un stock déjà renseigné.
+                            val weightState = try {
+                                http.newCall(request("/api/states/input_number.bobine_ace_emplacement_${slot}_restant"))
+                                    .execute().use { weightResponse ->
+                                        if (!weightResponse.isSuccessful) null
+                                        else JSONObject(weightResponse.body?.string().orEmpty())
+                                            .optString("state").toDoubleOrNull()
+                                    }
+                            } catch (_: Exception) { null }
+                            if (weightState != null && weightState > 0.0) {
+                                prefs.edit().putBoolean(registeredKey, true).apply()
+                            } else {
                                 unknown.add(JSONObject().put("slot", slot).put("material", material)
                                     .put("color", color).put("identity", identity))
                             }
@@ -1055,7 +1074,10 @@ class MainActivity : Activity() {
                         val raw = response.body?.string().orEmpty()
                         if (!response.isSuccessful) throw IOException("Home Assistant ${response.code}: ${raw.take(180)}")
                     }
-                prefs.edit().putString("ace_slot_confirmed_identity_${slot}", spool.optString("identity")).apply()
+                prefs.edit()
+                    .putString("ace_slot_confirmed_identity_${slot}", spool.optString("identity"))
+                    .putBoolean("ace_slot_inventory_registered_${slot}", true)
+                    .apply()
                 val cache = try { JSONObject(prefs.getString("ace_slot_cache", "{}") ?: "{}") }
                     catch (_: Exception) { JSONObject() }
                 cache.put(slot.toString(), JSONObject().put("slot", slot)
