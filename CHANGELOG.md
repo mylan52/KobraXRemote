@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0 — 2026-12-23
+
+### Changed
+- Replace generic printer-only artwork on Combo dashboard tiles with official product photos showing the complete printer + ACE filament system.
+- Apply the official Combo image to Kobra S1 / S1 ACE 2 Pro, Kobra S1 Max, Kobra 4, Kobra 3, Kobra 3 V2, Kobra 3 Max and Kobra 3 Max V2.
+- Keep the dedicated local transparent artwork for Kobra X Combo.
+- Combo tile rendering now loads the selected model's official image URL instead of always preferring the generic local printer illustration. The existing fallback remains available if the image cannot be loaded.
+
 ## 1.4.9 — 2026-12-23
 
 ### Added
