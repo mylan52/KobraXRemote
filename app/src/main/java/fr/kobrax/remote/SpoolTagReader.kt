@@ -1,0 +1,231 @@
+package fr.kobrax.remote
+
+import android.nfc.Ndef
+import android.nfc.Tag
+import android.nfc.tech.IsoDep
+import android.nfc.tech.MifareClassic
+import android.nfc.tech.MifareUltralight
+import android.nfc.tech.NfcA
+import android.nfc.tech.NfcB
+import android.nfc.tech.NfcF
+import android.nfc.tech.NfcV
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.charset.Charset
+import java.util.Locale
+
+/**
+ * Lecture conservatrice des technologies exposées par Android.
+ * Les données sont archivées même lorsqu'aucun décodeur de bobine n'est disponible.
+ * Aucun secteur MIFARE Classic protégé n'est forcé et aucune commande d'écriture n'est envoyée.
+ */
+object SpoolTagReader {
+    private const val MAX_CAPTURE_BYTES = 4096
+    private const val MAX_V_BLOCKS = 128
+
+    fun read(tag: Tag): JSONObject {
+        val uid = tag.id?.joinToString("") { "%02X".format(it) }.orEmpty()
+        val technologies = JSONArray().apply { tag.techList.forEach { put(it.substringAfterLast('.')) } }
+        val raw = JSONObject()
+            .put("schema", 1)
+            .put("captured_at", System.currentTimeMillis())
+            .put("uid", uid)
+            .put("technologies", technologies)
+        val data = JSONObject()
+            .put("format", "Étiquette NFC non décodée")
+            .put("uid", uid)
+            .put("technologies", technologies)
+
+        captureNdef(tag, raw, data)
+        captureNfcA(tag, raw)
+        captureUltralight(tag, raw)
+        captureNfcV(tag, raw)
+        captureIsoDep(tag, raw)
+        captureClassicMetadata(tag, raw)
+        captureOtherMetadata(tag, raw)
+
+        val decodedText = data.optString("ndef_text")
+        if (decodedText.isNotBlank()) {
+            val parsed = parseTextPayload(decodedText)
+            if (parsed != null) {
+                val keys = parsed.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    data.put(key, parsed.get(key))
+                }
+            }
+        }
+        data.remove("ndef_text")
+        if (data.optString("material").isNotBlank() || data.optString("sku").isNotBlank()) {
+            data.put("format", data.optString("format").ifBlank { "NDEF générique" })
+        }
+        raw.put("decoded_summary", JSONObject()
+            .put("format", data.optString("format"))
+            .put("brand", data.optString("brand"))
+            .put("material", data.optString("material"))
+            .put("color", data.optString("color"))
+            .put("sku", data.optString("sku")))
+        return JSONObject().put("data", data).put("raw", raw)
+    }
+
+    private fun captureNdef(tag: Tag, raw: JSONObject, data: JSONObject) {
+        val ndef = Ndef.get(tag) ?: return
+        try {
+            ndef.connect()
+            val message = ndef.ndefMessage
+            val records = JSONArray()
+            val texts = mutableListOf<String>()
+            message?.records?.forEach { record ->
+                val payload = record.payload ?: ByteArray(0)
+                records.put(JSONObject()
+                    .put("tnf", record.tnf)
+                    .put("type_hex", hex(record.type))
+                    .put("id_hex", hex(record.id))
+                    .put("payload_base64", Base64.encodeToString(payload, Base64.NO_WRAP)))
+                val type = record.type ?: ByteArray(0)
+                if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x54))) {
+                    val languageLength = if (payload.isNotEmpty()) payload[0].toInt() and 0x3F else 0
+                    val offset = (1 + languageLength).coerceAtMost(payload.size)
+                    texts.add(String(payload, offset, (payload.size - offset).coerceAtLeast(0), Charsets.UTF_8))
+                } else if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x55))) {
+                    texts.add(String(payload, Charsets.UTF_8))
+                }
+            }
+            raw.put("ndef", JSONObject()
+                .put("type", ndef.type ?: "")
+                .put("max_size", ndef.maxSize)
+                .put("writable", ndef.isWritable)
+                .put("records", records))
+            if (texts.isNotEmpty()) data.put("ndef_text", texts.joinToString("\n"))
+        } catch (e: Exception) {
+            raw.put("ndef_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible"))
+        } finally {
+            try { ndef.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun captureNfcA(tag: Tag, raw: JSONObject) {
+        val tech = NfcA.get(tag) ?: return
+        val meta = JSONObject()
+            .put("atqa_hex", hex(tech.atqa))
+            .put("sak", tech.sak.toInt() and 0xFF)
+            .put("max_transceive_length", tech.maxTransceiveLength)
+        raw.put("nfc_a", meta)
+    }
+
+    private fun captureUltralight(tag: Tag, raw: JSONObject) {
+        val tech = MifareUltralight.get(tag) ?: return
+        val bytes = ArrayList<Byte>()
+        var pagesRead = 0
+        try {
+            tech.connect()
+            var page = 0
+            while (bytes.size < MAX_CAPTURE_BYTES && page <= 252) {
+                val response = tech.readPages(page)
+                if (response.isEmpty()) break
+                for (value in response) {
+                    if (bytes.size >= MAX_CAPTURE_BYTES) break
+                    bytes.add(value)
+                }
+                pagesRead += response.size / 4
+                page += 4
+            }
+            raw.put("mifare_ultralight", JSONObject()
+                .put("type", tech.type)
+                .put("pages_read", pagesRead)
+                .put("memory_base64", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)))
+        } catch (e: Exception) {
+            raw.put("mifare_ultralight", JSONObject()
+                .put("pages_read", pagesRead)
+                .put("partial_memory_base64", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
+                .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
+        } finally {
+            try { tech.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun captureNfcV(tag: Tag, raw: JSONObject) {
+        val tech = NfcV.get(tag) ?: return
+        val blocks = JSONArray()
+        try {
+            tech.connect()
+            var totalBytes = 0
+            for (block in 0 until MAX_V_BLOCKS) {
+                if (totalBytes >= MAX_CAPTURE_BYTES) break
+                val response = tech.transceive(byteArrayOf(0x02, 0x20, block.toByte()))
+                if (response.isEmpty()) break
+                val entry = JSONObject().put("block", block).put("response_hex", hex(response))
+                blocks.put(entry)
+                totalBytes += response.size
+                if ((response[0].toInt() and 0x01) != 0) break
+            }
+            raw.put("nfc_v", JSONObject()
+                .put("dsf_id_hex", hex(tech.dsfId))
+                .put("max_transceive_length", tech.maxTransceiveLength)
+                .put("blocks", blocks))
+        } catch (e: Exception) {
+            raw.put("nfc_v", JSONObject()
+                .put("dsf_id_hex", hex(tech.dsfId))
+                .put("partial_blocks", blocks)
+                .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
+        } finally {
+            try { tech.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun captureIsoDep(tag: Tag, raw: JSONObject) {
+        val tech = IsoDep.get(tag) ?: return
+        raw.put("iso_dep", JSONObject()
+            .put("historical_bytes_hex", hex(tech.historicalBytes))
+            .put("hi_layer_response_hex", hex(tech.hiLayerResponse))
+            .put("max_transceive_length", tech.maxTransceiveLength)
+            .put("extended_length_supported", tech.isExtendedLengthApduSupported))
+    }
+
+    private fun captureClassicMetadata(tag: Tag, raw: JSONObject) {
+        val tech = MifareClassic.get(tag) ?: return
+        raw.put("mifare_classic", JSONObject()
+            .put("type", tech.type)
+            .put("size_bytes", tech.size)
+            .put("block_count", tech.blockCount)
+            .put("sector_count", tech.sectorCount)
+            .put("note", "Les blocs protégés ne sont pas lus sans authentification explicite."))
+    }
+
+    private fun captureOtherMetadata(tag: Tag, raw: JSONObject) {
+        NfcB.get(tag)?.let { raw.put("nfc_b", JSONObject().put("application_data_hex", hex(it.applicationData)).put("protocol_info_hex", hex(it.protocolInfo))) }
+        NfcF.get(tag)?.let { raw.put("nfc_f", JSONObject().put("system_code_hex", hex(it.systemCode)).put("manufacturer_hex", hex(it.manufacturer))) }
+    }
+
+    private fun parseTextPayload(value: String): JSONObject? {
+        val text = value.trim()
+        if (text.isEmpty()) return null
+        try {
+            val source = JSONObject(text)
+            return JSONObject()
+                .put("format", source.optString("format", "NDEF générique"))
+                .put("brand", source.optString("brand", source.optString("manufacturer")))
+                .put("sku", source.optString("sku", source.optString("SKU")))
+                .put("material", source.optString("material", source.optString("type")))
+                .put("color", source.optString("color"))
+                .put("weight_g", source.opt("weight_g") ?: source.opt("weight") ?: JSONObject.NULL)
+        } catch (_: Exception) { }
+        val fields = linkedMapOf<String, String>()
+        text.split(Regex("[;,&\\n\\r]")).forEach { part ->
+            val pair = part.split("=", ":", limit = 2)
+            if (pair.size == 2) fields[pair[0].trim().lowercase(Locale.ROOT)] = pair[1].trim()
+        }
+        if (fields.isEmpty()) return null
+        return JSONObject()
+            .put("format", "NDEF texte générique")
+            .put("brand", fields["brand"] ?: fields["manufacturer"] ?: "")
+            .put("sku", fields["sku"] ?: "")
+            .put("material", fields["material"] ?: fields["type"] ?: "")
+            .put("color", fields["color"] ?: "")
+            .put("weight_g", fields["weight_g"] ?: fields["weight"] ?: JSONObject.NULL)
+    }
+
+    private fun hex(bytes: ByteArray?): String =
+        bytes?.joinToString("") { "%02X".format(it) } ?: ""
+}
