@@ -10,6 +10,7 @@ import android.nfc.tech.NfcB
 import android.nfc.tech.NfcF
 import android.nfc.tech.NfcV
 import android.util.Base64
+import com.upokecenter.cbor.CBORObject
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -82,8 +83,18 @@ object SpoolTagReader {
                     .put("type_hex", hex(record.type))
                     .put("id_hex", hex(record.id))
                     .put("payload_base64", Base64.encodeToString(payload, Base64.NO_WRAP)))
-                if (record.tnf == 2 && String(record.type, Charsets.UTF_8).equals("application/opentag3d", ignoreCase = true)) {
-                    decodeOpenTag3d(payload, data)
+                if (record.tnf == 2) {
+                    val mime = String(record.type, Charsets.UTF_8).lowercase(Locale.ROOT)
+                    when (mime) {
+                        "application/vnd.openprinttag" -> decodeOpenPrintTag(payload, data)
+                        "application/opentag3d" -> {
+                            if (payload.firstOrNull()?.toInt()?.toChar() == '{') {
+                                parseTextPayload(String(payload, Charsets.UTF_8))?.let { mergeDecodedData(data, it) }
+                            } else decodeOpenTag3d(payload, data)
+                        }
+                        "application/vnd.opentag3d", "application/json" ->
+                            parseTextPayload(String(payload, Charsets.UTF_8))?.let { mergeDecodedData(data, it) }
+                    }
                 }
                 val type = record.type ?: ByteArray(0)
                 if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x54))) {
@@ -228,6 +239,84 @@ object SpoolTagReader {
         if (bed in 0..200) data.put("bed_temp_c", bed)
         if (targetWeight in 1..20000) data.put("weight_g", targetWeight)
         if (measuredWeight in 1..20000) data.put("measured_weight_g", measuredWeight)
+    }
+
+    private fun mergeDecodedData(target: JSONObject, source: JSONObject) {
+        val keys = source.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            target.put(key, source.get(key))
+        }
+    }
+
+    private fun decodeOpenPrintTag(payload: ByteArray, data: JSONObject) {
+        try {
+            val sequence = CBORObject.DecodeSequenceFromBytes(payload)
+            if (sequence.size < 2) return
+            val main = sequence[1]
+            val aux = if (sequence.size > 2) sequence[2] else null
+            fun value(map: CBORObject?, key: Int): CBORObject? {
+                if (map == null || !map.isMap) return null
+                val keyObject = CBORObject.FromObject(key)
+                return if (map.ContainsKey(keyObject)) map[keyObject] else null
+            }
+            fun string(map: CBORObject?, key: Int): String =
+                try { value(map, key)?.AsString().orEmpty() } catch (_: Exception) { "" }
+            fun number(map: CBORObject?, key: Int): Double? =
+                try { value(map, key)?.AsDouble() } catch (_: Exception) { null }
+            fun bytes(map: CBORObject?, key: Int): ByteArray? =
+                try { value(map, key)?.GetByteString() } catch (_: Exception) { null }
+
+            val brand = string(main, 11)
+            val namedMaterial = string(main, 10)
+            val materialType = number(main, 9)?.toInt()
+            val materialNames = mapOf(
+                0 to "PLA", 1 to "PETG", 2 to "TPU", 3 to "ABS", 4 to "ASA",
+                5 to "PC", 6 to "PCTG", 7 to "PP", 8 to "PA6", 9 to "PA11",
+                10 to "PA12", 11 to "PA66", 12 to "CPE", 13 to "TPE", 14 to "HIPS",
+                15 to "PHA", 16 to "PET", 17 to "PEI", 18 to "PBT", 19 to "PVB",
+                20 to "PVA", 21 to "PEKK", 22 to "PEEK", 23 to "BVOH", 24 to "TPC",
+                25 to "PPS", 26 to "PPSU", 27 to "PVC", 28 to "PEBA", 29 to "PVDF",
+                30 to "PPA", 31 to "PCL", 32 to "PES", 33 to "PMMA", 34 to "POM",
+                35 to "PPE", 36 to "PS", 37 to "PSU", 38 to "TPI", 39 to "SBS",
+                40 to "OBC", 41 to "EVA", 42 to "PA612"
+            )
+            val material = namedMaterial.ifBlank { materialNames[materialType] ?: "" }
+            if (material.isBlank()) return
+            val colorBytes = bytes(main, 19)
+            val color = if (colorBytes != null && colorBytes.size >= 3) {
+                "#" + colorBytes.take(3).joinToString("") { "%02X".format(it) }
+            } else ""
+            val fullWeight = number(main, 17) ?: number(main, 16)
+            val consumed = number(aux, 0) ?: 0.0
+            val remaining = fullWeight?.let { (it - consumed).coerceAtLeast(0.0) }
+            val fullLengthMm = number(main, 54) ?: number(main, 53)
+            val diameter = number(main, 30)
+            data.put("format", "OpenPrintTag · NFC-V / CBOR")
+                .put("brand", brand)
+                .put("material", material)
+                .put("color", color)
+            if (remaining != null) data.put("weight_g", remaining)
+            if (fullWeight != null) data.put("nominal_weight_g", fullWeight)
+            if (consumed > 0) data.put("consumed_weight_g", consumed)
+            if (fullLengthMm != null) data.put("filament_length_m", fullLengthMm / 1000.0)
+            if (diameter != null) data.put("diameter_mm", diameter)
+            number(main, 34)?.let { data.put("nozzle_temp_min_c", it) }
+            number(main, 35)?.let { data.put("nozzle_temp_max_c", it) }
+            number(main, 37)?.let { data.put("bed_temp_min_c", it) }
+            number(main, 38)?.let { data.put("bed_temp_max_c", it) }
+            number(main, 57)?.let { data.put("drying_temp_c", it) }
+            number(main, 58)?.let { data.put("drying_time_min", it) }
+            string(main, 5).takeIf { it.isNotBlank() }?.let { data.put("serial", it) }
+            string(main, 6).takeIf { it.isNotBlank() }?.let { data.put("sku", it) }
+            rawOpenPrintTagSummary(data, sequence.size)
+        } catch (_: Exception) {
+            // Le payload CBOR non reconnu reste conservé dans l'archive brute.
+        }
+    }
+
+    private fun rawOpenPrintTagSummary(data: JSONObject, regionCount: Int) {
+        data.put("openprinttag_regions", regionCount)
     }
 
     private fun captureNfcV(tag: Tag, raw: JSONObject) {
