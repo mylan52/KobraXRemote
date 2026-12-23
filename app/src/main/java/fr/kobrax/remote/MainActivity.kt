@@ -6198,8 +6198,12 @@ class MainActivity : Activity() {
     }
 
     private fun showUpdateAvailable(release: JSONObject, version: String) {
-        val title = release.optString("name").takeIf { it.isNotBlank() } ?: "Any Remote $version"
-        val notes = release.optString("body").takeIf { it.isNotBlank() } ?: "Aucune note de version fournie."
+        fun releaseText(key: String): String? {
+            val value = release.optString(key, "").trim()
+            return value.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+        }
+        val title = releaseText("name") ?: "Any Remote $version"
+        val notes = releaseText("body") ?: "Aucune note de version fournie."
         android.app.AlertDialog.Builder(this)
             .setTitle("Mise à jour disponible")
             .setMessage("$title\nVersion installée : ${BuildConfig.VERSION_NAME}\nNouvelle version : $version\n\n$notes")
