@@ -273,7 +273,7 @@ object SpoolTagReader {
         if (diameter in 50..500) data.put("diameter_mm", diameter / 100.0)
         if (length in 1..20000) data.put("filament_length_m", length)
         val weight = u16le(124)
-        if (weight in 1..20000) data.put("weight_g", weight)
+        if (weight in 1..20000) data.put("nominal_weight_g", weight)
         val nozzleMin = u16le(96)
         val nozzleMax = u16le(98)
         val bedMin = u16le(116)
@@ -643,7 +643,7 @@ object SpoolTagReader {
             .put("color", "#%02X%02X%02X".format(red, green, blue))
             .put("sku", materialId)
             .put("signature_verified", false)
-        if (weight in 1..20000) data.put("weight_g", weight)
+        if (weight in 1..20000) data.put("nominal_weight_g", weight)
         if (diameter in 0.5f..5.0f) data.put("diameter_mm", diameter.toDouble())
         val thermal = block(6)
         if (thermal != null) {
