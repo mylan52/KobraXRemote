@@ -1124,7 +1124,9 @@ class MainActivity : Activity() {
             }
             prefs.edit().putString("spool_tag_archive", updated.toString()).apply()
         } catch (e: Exception) {
-            message("Lecture effectuée, mais archivage impossible : " + (e.message ?: "stockage indisponible"))
+            runOnUiThread {
+                message("Lecture effectuée, mais archivage impossible : " + (e.message ?: "stockage indisponible"))
+            }
         }
     }
 
@@ -1292,7 +1294,7 @@ class MainActivity : Activity() {
                 return result
             }
         }
-        val creality = Regex("^([0-9A-Fa-f]{3})\\s+(\\d{5})\\s+([0-9A-Fa-f]{4})\\s+([0-9A-Fa-f]{5})\\s+#?([0-9A-Fa-f]{6})\\s+([0-9A-Fa-f]{5})\\s+([0-9A-Fa-f]{18})$")
+        val creality = Regex("^([0-9A-Fa-f]{3})\\s*(\\d{5})\\s*([0-9A-Fa-f]{4})\\s*([0-9A-Fa-f]{5})\\s*#?([0-9A-Fa-f]{6})\\s*([0-9A-Fa-f]{5})\\s*([0-9A-Fa-f]{18})$")
             .matchEntire(raw.trim())
         if (creality != null) {
             val parts = creality.groupValues
