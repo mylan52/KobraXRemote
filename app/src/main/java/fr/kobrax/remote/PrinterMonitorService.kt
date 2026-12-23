@@ -432,6 +432,7 @@ class PrinterMonitorService : Service() {
                     previous.contains("busy") || previous.contains("paused") || previous.contains("pause")
                 val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
                 val isJobActive = isPrintingNow || normalized.contains("paused") || normalized.contains("pause")
+                val previousJobKey = prefs.getString("monitor_service_filament_job", "") ?: ""
                 if (isPrintingNow) {
                     val jobEntity = (prefs.getString("filament_job_entity", "sensor.anycubic_kobra_x_file_name")
                         ?: "sensor.anycubic_kobra_x_file_name").trim()
@@ -443,7 +444,7 @@ class PrinterMonitorService : Service() {
                     val newPrintDetected = hasBaseline && (!wasPrinting || (previousJob.isNotBlank() && jobKey != previousJob))
                     syncLoadedFilament(host, token, true, newPrintDetected, jobKey)
                     prefs.edit().putString("monitor_service_filament_job", jobKey).apply()
-                } else {
+                } else if (!isJobActive) {
                     syncLoadedFilament(host, token, false, false, "")
                     prefs.edit().remove("monitor_service_filament_job").apply()
                 }
@@ -452,6 +453,9 @@ class PrinterMonitorService : Service() {
                 val maintenanceHoursEntity = MaintenanceTracker.hoursEntity(prefs)
                 val jobTimeEntity = MaintenanceTracker.jobTimeEntity(prefs)
                 val maintenanceNow = System.currentTimeMillis()
+                val maintenanceJobKey = if (isJobActive)
+                    prefs.getString("monitor_service_filament_job", "").orEmpty()
+                else previousJobKey
                 if (maintenanceHoursEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
                         val hoursSensor = stateObject(maintenanceHoursEntity, host, token)
@@ -466,7 +470,8 @@ class PrinterMonitorService : Service() {
                         val elapsedUnit = elapsedSensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
                         MaintenanceTracker.recordJobElapsedTimeSample(
                             prefs, elapsedSensor.optString("state", ""), elapsedUnit, isJobActive,
-                            completed = hasBaseline && wasPrinting && finished
+                            completed = hasBaseline && wasPrinting && finished,
+                            jobKey = maintenanceJobKey
                         )
                     } catch (_: Exception) {
                         // Do not mix the per-job elapsed sensor with wall-clock estimates.
