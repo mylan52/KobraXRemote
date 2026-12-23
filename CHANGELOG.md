@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.6 — 2026-12-23
+
+### Fixed
+- The first ACE scan now treats every currently detected spool in its slot as the existing inventory baseline instead of prompting to add it again.
+- Subsequent scans only prompt when a slot's detected material/colour identity differs from the identity previously confirmed for that slot.
+
 ## 1.3.5 — 2026-12-23
 
 ### Added
