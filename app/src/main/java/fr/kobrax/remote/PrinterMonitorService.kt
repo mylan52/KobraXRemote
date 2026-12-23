@@ -442,7 +442,6 @@ class PrinterMonitorService : Service() {
                     state("sensor.anycubic_kobra_x_progress", host, token).toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                 } catch (_: Exception) { 0 }
                 if (!polling) return@thread
-                val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
                 if (isPrintingNow) {
                     val cameraCheckTime = System.currentTimeMillis()
                     checkCameraImageChange(host, token, cameraCheckTime)
