@@ -104,16 +104,16 @@ workflows:
             echo "Android SDK command-line tools not found; checking preinstalled SDK configuration."
           fi
 
-      - name: Prepare stable APK signing key
+      - name: Prepare private production signing key
         script: |
           set -euo pipefail
-          if [ "$(uname -s)" = "Darwin" ]; then
-            base64 -D -i app/kxremote-debug.keystore.b64 -o app/kxremote-debug.keystore
-          else
-            base64 --decode app/kxremote-debug.keystore.b64 > app/kxremote-debug.keystore
-          fi
-          test -s app/kxremote-debug.keystore
-          chmod 600 app/kxremote-debug.keystore
+          : "${ANYREMOTE_KEYSTORE_BASE64:?Missing secure Codemagic variable ANYREMOTE_KEYSTORE_BASE64}"
+          : "${ANYREMOTE_STORE_PASSWORD:?Missing secure Codemagic variable ANYREMOTE_STORE_PASSWORD}"
+          : "${ANYREMOTE_KEY_ALIAS:?Missing secure Codemagic variable ANYREMOTE_KEY_ALIAS}"
+          : "${ANYREMOTE_KEY_PASSWORD:?Missing secure Codemagic variable ANYREMOTE_KEY_PASSWORD}"
+          printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 --decode > app/anyremote-release.keystore
+          test -s app/anyremote-release.keystore
+          chmod 600 app/anyremote-release.keystore
 
       - name: Run lint and build Release APK
         script: |
