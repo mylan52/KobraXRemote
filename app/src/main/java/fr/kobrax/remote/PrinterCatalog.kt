@@ -1,0 +1,86 @@
+package fr.kobrax.remote
+
+/**
+ * Modèles Anycubic disponibles dans l'assistant d'ajout.
+ *
+ * Les images sont les visuels produit officiels hébergés par la boutique Anycubic.
+ * La liste peut être étendue sans modifier le système de tuiles.
+ */
+data class AnycubicPrinterModel(
+    val id: String,
+    val name: String,
+    /** "fdm" or "resin" */
+    val technology: String,
+    val imageUrl: String
+)
+
+object AnycubicPrinterCatalog {
+    private const val CDN = "https://fr.anycubic3d.com/cdn/shop/files/"
+
+    val models: List<AnycubicPrinterModel> = listOf(
+        // FDM — Kobra X / S1 / 4 / 3
+        AnycubicPrinterModel("kobra_x", "Anycubic Kobra X", "fdm",
+            CDN + "KobraX.jpg?v=1796350297&width=640"),
+        AnycubicPrinterModel("kobra_x_combo", "Anycubic Kobra X Combo", "fdm",
+            CDN + "KobraXCombo.jpg?v=1796350267&width=640"),
+        AnycubicPrinterModel("kobra_s1", "Anycubic Kobra S1", "fdm",
+            CDN + "kobra-s1_c5de4400-2730-45b6-8070-1f3ef4365839.jpg?v=1788427476&width=640"),
+        AnycubicPrinterModel("kobra_s1_max", "Anycubic Kobra S1 Max", "fdm",
+            CDN + "S1Max.jpg?v=1796350249&width=640"),
+        AnycubicPrinterModel("kobra_s1_max_combo", "Anycubic Kobra S1 Max Combo", "fdm",
+            CDN + "S1MaxCombo.jpg?v=1796350213&width=640"),
+        AnycubicPrinterModel("kobra_3_max_v2", "Anycubic Kobra 3 Max V2", "fdm",
+            CDN + "K3MaxV2.jpg?v=1796350370&width=640"),
+        AnycubicPrinterModel("kobra_3_max_v2_combo", "Anycubic Kobra 3 Max V2 Combo", "fdm",
+            CDN + "K3MaxV2Combo.jpg?v=1796350319&width=640"),
+        AnycubicPrinterModel("kobra_4", "Anycubic Kobra 4", "fdm",
+            CDN + "K4_2b020b46-6536-4966-a4a1-4301b97be0d4.jpg?v=1788427780&width=640"),
+        AnycubicPrinterModel("kobra_3", "Anycubic Kobra 3", "fdm",
+            CDN + "1_a69195eb-55c5-4b4d-8f0c-a7d569b5b730.png?v=1788416039&width=640"),
+        AnycubicPrinterModel("kobra_2_neo", "Anycubic Kobra 2 Neo", "fdm",
+            CDN + "Kobra2Neo.png?v=1788415305&width=640"),
+        AnycubicPrinterModel("kobra_2_pro", "Anycubic Kobra 2 Pro", "fdm",
+            CDN + "Kobra2Pro.png?v=1788415303&width=640"),
+
+        // Résine — Photon
+        AnycubicPrinterModel("photon_p1", "Anycubic Photon P1", "resin",
+            CDN + "74b96dbb2d19db9758ba306fc55ad040.jpg?v=1788427783&width=640"),
+        AnycubicPrinterModel("photon_p1_max", "Anycubic Photon P1 Max", "resin",
+            CDN + "P1M_8bd4d344-b751-4497-a535-4e647ecef572.jpg?v=1788427785&width=640"),
+        AnycubicPrinterModel("photon_mono_m7_pro", "Anycubic Photon Mono M7 Pro", "resin",
+            CDN + "Photon_Mono_M7_Pro_4_56cf97de-2106-4532-8d9e-ea9737c68459.jpg?v=1788427468&width=640"),
+        AnycubicPrinterModel("photon_mono_m7_max", "Anycubic Photon Mono M7 Max", "resin",
+            CDN + "PhotonM7Max_4e1ad8a6-3c1f-48b4-acd4-f7df9ab4a870.jpg?v=1796367695&width=640"),
+        AnycubicPrinterModel("photon_mono_m7", "Anycubic Photon Mono M7", "resin",
+            CDN + "Photon_Mono_M7_8_f85406fe-b809-403b-a902-c082876f1725.jpg?v=1788427467&width=640"),
+        AnycubicPrinterModel("photon_mono_4", "Anycubic Photon Mono 4", "resin",
+            CDN + "PhotonMono4_7b54e678-d2bc-4129-8553-7b8608f9551d.jpg?v=1796367709&width=640"),
+        AnycubicPrinterModel("photon_mono_4_ultra", "Anycubic Photon Mono 4 Ultra", "resin",
+            CDN + "PhotonMono4ultra_391af61f-0437-4907-9951-ec80cdc62e93.jpg?v=1796367729&width=640")
+    )
+
+    fun find(id: String): AnycubicPrinterModel? =
+        models.firstOrNull { it.id.equals(id.trim(), ignoreCase = true) }
+
+    fun infer(profileName: String): AnycubicPrinterModel? {
+        val value = profileName.lowercase()
+        return when {
+            "kobra x" in value -> find("kobra_x")
+            "kobra s1 max" in value -> find("kobra_s1_max")
+            "kobra s1" in value -> find("kobra_s1")
+            "kobra 4" in value -> find("kobra_4")
+            "kobra 3 max" in value -> find("kobra_3_max_v2")
+            "kobra 3" in value -> find("kobra_3")
+            "kobra 2 neo" in value -> find("kobra_2_neo")
+            "kobra 2 pro" in value -> find("kobra_2_pro")
+            "photon p1 max" in value -> find("photon_p1_max")
+            "photon p1" in value -> find("photon_p1")
+            "mono m7 pro" in value -> find("photon_mono_m7_pro")
+            "mono m7 max" in value -> find("photon_mono_m7_max")
+            "mono m7" in value -> find("photon_mono_m7")
+            "mono 4 ultra" in value -> find("photon_mono_4_ultra")
+            "mono 4" in value -> find("photon_mono_4")
+            else -> null
+        }
+    }
+}
