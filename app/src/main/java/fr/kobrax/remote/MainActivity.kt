@@ -1822,6 +1822,48 @@ class MainActivity : Activity() {
         return builder.build()
     }
 
+    private fun syncFilamentStockFromRefresh(result: Map<String, String>) {
+        if (monitorActive || isOfflineMode()) return
+        val status = result["État"]?.lowercase().orEmpty()
+        val isPrinting = status.contains("printing") || status.contains("impression") || status.contains("busy")
+        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        if (!isPrinting) {
+            FilamentStockSync.applySample(prefs, 0.0, false, printerName, "", false)
+            prefs.edit().putBoolean("filament_sync_refresh_was_printing", false)
+                .remove("filament_sync_refresh_last_job").apply()
+            return
+        }
+        val entity = (prefs.getString("filament_usage_sensor_entity", "sensor.anycubic_kobra_x_filament_used")
+            ?: "sensor.anycubic_kobra_x_filament_used").trim()
+        if (!entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) return
+        try {
+            val response = http.newCall(request("/api/states/$entity")).execute()
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) return
+            val payload = JSONObject(raw)
+            val stateValue = payload.optString("state", "")
+            val unit = payload.optJSONObject("attributes")?.optString("unit_of_measurement", "g") ?: "g"
+            val grams = FilamentStockSync.parseGrams(stateValue, unit) ?: return
+            val jobKey = result["Fichier"]?.take(180)?.takeIf { it.isNotBlank() } ?: "job-inconnu"
+            val previousJob = prefs.getString("filament_sync_refresh_last_job", "") ?: ""
+            val wasPrinting = prefs.getBoolean("filament_sync_refresh_was_printing", false)
+            val newPrintDetected = !wasPrinting || (previousJob.isNotBlank() && previousJob != jobKey)
+            val sync = FilamentStockSync.applySample(prefs, grams, true, printerName, jobKey, newPrintDetected)
+            prefs.edit().putBoolean("filament_sync_refresh_was_printing", true)
+                .putString("filament_sync_refresh_last_job", jobKey).apply()
+            if (sync.deductedGrams > 0.0001) {
+                PrinterHistory.recordEvent(
+                    prefs, "filament_consumption",
+                    String.format(java.util.Locale.FRANCE,
+                        "%.2f g consommés sur la bobine chargée ; %.1f g restants.",
+                        sync.deductedGrams, sync.remainingGrams ?: 0.0)
+                )
+            }
+        } catch (_: Exception) {
+            // Le stock reste intact si le capteur de consommation n'est pas disponible.
+        }
+    }
+
     private fun refresh() {
         if (isOfflineMode()) {
             if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
@@ -1850,6 +1892,7 @@ class MainActivity : Activity() {
                     result[name] = JSONObject(raw).optString("state", "—")
                 }
                 result["Fin estimée"] = estimatedFinishLabel(result["Temps restant"] ?: "")
+                syncFilamentStockFromRefresh(result)
                 val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
                 if (filamentEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
