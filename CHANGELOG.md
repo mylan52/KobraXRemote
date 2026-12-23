@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.1 — 2026-12-23
+
+### Added
+- Dashboard printer tiles: one tile per saved printer profile, with a dedicated model photo and a visible active selection.
+- Permanent “Add printer” tile opens an Anycubic model picker and creates a separate encrypted Home Assistant profile for the selected printer.
+- Anycubic catalogue includes current FDM Kobra and resin Photon models, including Kobra X, Kobra S1/S1 Max, Kobra 3, Kobra 4, Kobra 2 Neo/Pro and Photon P1 / Mono M7 / Mono 4 families.
+- Official Anycubic product photos are loaded asynchronously; the dashboard remains usable if an image cannot be downloaded.
+- Selecting a printer tile switches the active Home Assistant host/token and slicer profile to that saved profile.
+- Legacy profiles are assigned a best-effort model identity from their saved profile name.
+
+### Notes
+- Each added profile currently stores its own Home Assistant connection and model identity. Model-specific Home Assistant entity mapping and the complete feature matrix for Photon resin printers are still required before all controls can be used on every Anycubic model.
+- No build or compile was run. Build the Debug APK with Codemagic and test the dashboard before installing.
+
+# Changelog
+
 ## 1.4.0 — 2026-12-23
 
 ### Added
