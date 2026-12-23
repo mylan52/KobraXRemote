@@ -1205,6 +1205,7 @@ class MainActivity : Activity() {
         }
         dialog.setOnDismissListener { stopNfcReader() }
         dialog.show()
+        input.requestFocus()
         if (adapter != null && adapter.isEnabled) {
             try {
                 val flags = NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
@@ -1254,6 +1255,44 @@ class MainActivity : Activity() {
                 .put("weight_g", json.opt("weight_g") ?: json.opt("weight") ?: JSONObject.NULL)
             return result
         } catch (_: Exception) { }
+        val compactHex = raw.trim().removePrefix("0x").removePrefix("0X").replace(Regex("[\\s:-]"), "")
+        if (compactHex.matches(Regex("(?i)[0-9a-f]{64}"))) {
+            val bytes = ByteArray(32) { compactHex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+            val manufacturer = bytes.sliceArray(1..4).joinToString("") { "%02X".format(it) }
+            if ((bytes[0].toInt() and 0xFF) == 0x36 && manufacturer == "EEEEEEEE") {
+                val materialCode = bytes.sliceArray(7..10).joinToString("") { "%02X".format(it) }
+                val materials = mapOf(
+                    "00807665" to "PLA", "80698471" to "PETG", "00656683" to "ABS",
+                    "00848085" to "TPU", "00008065" to "PA", "00678069" to "CPE",
+                    "00008067" to "PC", "00808665" to "PVA", "00658365" to "ASA"
+                )
+                val subtype = String(bytes, 11, 4, Charsets.US_ASCII).trim('\u0000', ' ')
+                val color = "#%02X%02X%02X".format(bytes[15].toInt() and 0xFF, bytes[16].toInt() and 0xFF, bytes[17].toInt() and 0xFF)
+                val diameter = ((bytes[18].toInt() and 0xFF) shl 8) or (bytes[19].toInt() and 0xFF)
+                val weight = ((bytes[20].toInt() and 0xFF) shl 8) or (bytes[21].toInt() and 0xFF)
+                result.put("format", "ELEGOO EPC-256 · UHF")
+                    .put("brand", "ELEGOO")
+                    .put("material", (materials[materialCode] ?: ("Code " + materialCode)) + if (subtype.isBlank()) "" else "-" + subtype)
+                    .put("color", color)
+                    .put("raw_epc_hex", compactHex.uppercase(java.util.Locale.ROOT))
+                if (diameter in 50..500) result.put("diameter_mm", diameter / 100.0)
+                if (weight in 1..20000) result.put("weight_g", weight)
+                return result
+            }
+        }
+        val creality = Regex("^([0-9A-Fa-f]{3})\\s+(\\d{5})\\s+([0-9A-Fa-f]{4})\\s+([0-9A-Fa-f]{5})\\s+#?([0-9A-Fa-f]{6})\\s+([0-9A-Fa-f]{5})\\s+([0-9A-Fa-f]{18})$")
+            .matchEntire(raw.trim())
+        if (creality != null) {
+            val parts = creality.groupValues
+            return result.put("format", "Creality CFS RFID")
+                .put("brand", "Creality")
+                .put("sku", parts[4])
+                .put("color", "#" + parts[5].uppercase(java.util.Locale.ROOT))
+                .put("batch", parts[1])
+                .put("production_date_code", parts[2])
+                .put("supplier_code", parts[3])
+                .put("spool_id", parts[6])
+        }
         val fields = linkedMapOf<String, String>()
         raw.split(Regex("[;,&\\n\\r]")).forEach { part ->
             val pair = part.split("=", ":", limit = 2)
@@ -1277,6 +1316,9 @@ class MainActivity : Activity() {
             "Couleur : " + data.optString("color").ifBlank { "non indiquée" },
             "SKU : " + data.optString("sku").ifBlank { "non indiqué" },
             "Poids indiqué : " + weightLabel,
+            "Diamètre : " + if (data.has("diameter_mm")) data.optString("diameter_mm") + " mm" else "non indiqué",
+            "Température buse : " + if (data.has("nozzle_temp_c")) data.optString("nozzle_temp_c") + " °C" else if (data.has("nozzle_temp_min_c")) data.optString("nozzle_temp_min_c") + "–" + data.optString("nozzle_temp_max_c") + " °C" else "non indiquée",
+            "Température plateau : " + if (data.has("bed_temp_c")) data.optString("bed_temp_c") + " °C" else if (data.has("bed_temp_min_c")) data.optString("bed_temp_min_c") + "–" + data.optString("bed_temp_max_c") + " °C" else "non indiquée",
             "UID : " + data.optString("uid").ifBlank { "non fourni" },
             "Données brutes : " + if (data.optBoolean("archive_saved")) "conservées dans les archives" else "non archivées"
         ).joinToString("\n")
