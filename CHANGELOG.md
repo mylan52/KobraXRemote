@@ -8,6 +8,7 @@
 - Reuse the manufacturer/open-format NDEF decoders for messages read through USB CCID.
 - Read-only ISO-DEP Type 4 NDEF fallback on Android NFC when the platform does not expose an Ndef technology object.
 - Read-only Type 2 and Type 5 NDEF TLV fallback decoding from raw NFC-A / NFC-V memory, including partial reads when a tag stops responding.
+- Read-only NFC-F / FeliCa Type 3 NDEF reads through service 000B, with Attribute Information Block version/checksum validation and batched block reads.
 - Expanded NFC discovery to include NFC-A, NFC-B, NFC-F, NFC-V / ISO15693 and NFC barcode polling; archive barcode payload bytes and NFC-V system information.
 - Capture MIFARE Classic data blocks that are readable with the standard default key, without attempting key recovery.
 - Preserve generic EPC Gen2 identifiers from HID readers, including EPC lengths other than the ELEGOO 256-bit layout.
