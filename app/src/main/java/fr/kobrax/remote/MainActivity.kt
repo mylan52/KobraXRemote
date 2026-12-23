@@ -3389,7 +3389,8 @@ class MainActivity : Activity() {
                     if (!response.isSuccessful) throw IOException("Image HTTP ${response.code}")
                     val bytes = response.body?.bytes() ?: throw IOException("Image vide")
                     if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) throw IOException("Image invalide")
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                         ?: throw IOException("Format d'image inconnu")
                 }
                 runOnUiThread {
