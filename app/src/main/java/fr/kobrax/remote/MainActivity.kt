@@ -975,10 +975,17 @@ class MainActivity : Activity() {
                         val color = attributes.optString("color", "").trim()
                         if (material.isBlank() && color.isBlank()) return@use
                         val identity = material.lowercase(java.util.Locale.ROOT) + "|" + color.lowercase(java.util.Locale.ROOT)
-                        val confirmed = prefs.getString("ace_slot_confirmed_identity_$slot", "") ?: ""
-                        if (identity != confirmed) {
-                            unknown.add(JSONObject().put("slot", slot).put("material", material)
-                                .put("color", color).put("identity", identity))
+                        val confirmedKey = "ace_slot_confirmed_identity_$slot"
+                        if (!prefs.contains(confirmedKey)) {
+                            // First scan after installation/update: the spools already loaded are the baseline.
+                            // Do not mistake existing inventory for newly inserted spools.
+                            prefs.edit().putString(confirmedKey, identity).apply()
+                        } else {
+                            val confirmed = prefs.getString(confirmedKey, "") ?: ""
+                            if (identity != confirmed) {
+                                unknown.add(JSONObject().put("slot", slot).put("material", material)
+                                    .put("color", color).put("identity", identity))
+                            }
                         }
                     }
                 }
