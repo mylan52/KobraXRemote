@@ -430,7 +430,7 @@ object SpoolTagReader {
             number(main, 37)?.let { data.put("bed_temp_min_c", it) }
             number(main, 38)?.let { data.put("bed_temp_max_c", it) }
             number(main, 57)?.let { data.put("drying_temp_c", it) }
-            number(main, 58)?.let { data.put("drying_time_min", it) }
+            number(main, 58)?.let { data.put("drying_time_h", it) }
             string(main, 5).takeIf { it.isNotBlank() }?.let { data.put("serial", it) }
             string(main, 6).takeIf { it.isNotBlank() }?.let { data.put("sku", it) }
             rawOpenPrintTagSummary(data, regionCount)
