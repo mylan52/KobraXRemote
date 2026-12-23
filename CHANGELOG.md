@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.5 — 2026-12-24
+
+### Fixed
+- Correct the GitHub update workflow so every main-branch build derives its release tag from the Android `versionName`, instead of incorrectly reusing the previous `v1.5.4` release.
+- Increment the Android `versionCode` to 40 and `versionName` to 1.5.5, allowing the in-app updater to detect this APK as a newer version.
+- Keep the existing application ID and stable debug signing key so the update remains compatible with the installed application.
+
 ## 1.5.4 — 2026-12-24
 
 ### Added
