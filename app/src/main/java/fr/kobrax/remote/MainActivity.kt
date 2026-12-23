@@ -203,7 +203,7 @@ class MainActivity : Activity() {
                 minHeight = (54 * resources.displayMetrics.density).toInt()
                 setPadding(2, 2, 2, 2)
                 background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-                setOnClickListener { showPage(name) }
+                setOnClickListener { animateButtonPress(this); showPage(name) }
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             navButtons[name] = button
@@ -1940,47 +1940,75 @@ class MainActivity : Activity() {
         val camera = "light.salle_a_manger_anycubic_kobra_x_camera_light"
         val chamber = "light.salle_a_manger_anycubic_kobra_x_chamber_light"
         val plug = (prefs.getString("automation_plug_entity", "") ?: "").trim()
-        val choices = arrayOf(
-            "Préparation impression · allumer les deux éclairages",
-            "Surveillance nocturne · caméra allumée, enceinte éteinte",
-            "Fin d'impression · éteindre les deux éclairages",
-            if (plug.isBlank()) "Configurer une prise connectée" else "Prise connectée · $plug",
-            "Désactiver la prise connectée"
-        )
-        android.app.AlertDialog.Builder(this).setTitle("Scénarios Home Assistant")
-            .setItems(choices) { _, selected ->
-                when (selected) {
-                    0 -> callService("light", "turn_on", JSONObject().put("entity_id", org.json.JSONArray().put(camera).put(chamber)))
-                    1 -> {
-                        callService("light", "turn_on", JSONObject().put("entity_id", camera))
-                        callService("light", "turn_off", JSONObject().put("entity_id", chamber))
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 8, 16, 8)
+        }
+        fun scenarioButton(title: String, description: String, onClick: () -> Unit) {
+            val button = action(title, false) {
+                onClick()
+            }
+            button.text = "$title\n$description"
+            button.textSize = 13f
+            button.minHeight = (58 * resources.displayMetrics.density).toInt()
+            panel.addView(button, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 4, 0, 4) })
+        }
+
+        scenarioButton("Préparation impression", "Allumer les deux éclairages") {
+            callService("light", "turn_on", JSONObject().put("entity_id", org.json.JSONArray().put(camera).put(chamber)))
+            PrinterHistory.recordEvent(prefs, "ha_scenario", "Préparation impression")
+        }
+        scenarioButton("Surveillance nocturne", "Caméra allumée, éclairage de chambre éteint") {
+            callService("light", "turn_on", JSONObject().put("entity_id", camera))
+            callService("light", "turn_off", JSONObject().put("entity_id", chamber))
+            PrinterHistory.recordEvent(prefs, "ha_scenario", "Surveillance nocturne")
+        }
+        scenarioButton("Fin d'impression", "Éteindre les deux éclairages") {
+            callService("light", "turn_off", JSONObject().put("entity_id", org.json.JSONArray().put(camera).put(chamber)))
+            PrinterHistory.recordEvent(prefs, "ha_scenario", "Fin d'impression")
+        }
+        scenarioButton(
+            if (plug.isBlank()) "Ajouter une prise connectée" else "Modifier la prise connectée",
+            if (plug.isBlank()) "Enregistrer l'entité switch.* de Home Assistant" else plug
+        ) {
+            val input = EditText(this).apply {
+                hint = "switch.nom_de_la_prise"
+                setSingleLine(true)
+                setText(plug)
+            }
+            android.app.AlertDialog.Builder(this).setTitle("Entité de prise Home Assistant")
+                .setMessage("Renseigne l'identifiant exact d'une entité switch.* existante.")
+                .setView(input).setNegativeButton("Annuler", null)
+                .setPositiveButton("Enregistrer") { _, _ ->
+                    val entity = input.text.toString().trim()
+                    if (!entity.matches(Regex("^switch\\.[a-z0-9_]+$"))) {
+                        message("Entité invalide. Exemple : switch.prise_imprimante")
+                    } else {
+                        prefs.edit().putString("automation_plug_entity", entity).apply()
+                        message("Prise connectée enregistrée : $entity")
+                        showHomeAssistantScenarios()
                     }
-                    2 -> callService("light", "turn_off", JSONObject().put("entity_id", org.json.JSONArray().put(camera).put(chamber)))
-                    3 -> {
-                        val input = EditText(this).apply {
-                            hint = "switch.nom_de_la_prise"
-                            setSingleLine(true)
-                            setText(plug)
-                        }
-                        android.app.AlertDialog.Builder(this).setTitle("Entité de prise Home Assistant")
-                            .setMessage("Renseigne l'identifiant exact d'une entité switch.* existante. Aucune entité n'est devinée.")
-                            .setView(input).setNegativeButton("Annuler", null)
-                            .setPositiveButton("Enregistrer") { _, _ ->
-                                val entity = input.text.toString().trim()
-                                if (!entity.matches(Regex("^switch\\.[a-z0-9_]+$"))) {
-                                    message("Entité invalide. Exemple : switch.prise_imprimante")
-                                } else {
-                                    prefs.edit().putString("automation_plug_entity", entity).apply()
-                                    message("Prise enregistrée.")
-                                    showHomeAssistantScenarios()
-                                }
-                            }.show()
-                    }
-                    4 -> if (plug.isBlank()) message("Aucune prise connectée configurée.") else
-                        callService("switch", "turn_off", JSONObject().put("entity_id", plug))
-                }
-                if (selected in 0..2) PrinterHistory.recordEvent(prefs, "ha_scenario", choices[selected])
-            }.setNegativeButton("Fermer", null).show()
+                }.show()
+        }
+        if (plug.isNotBlank()) {
+            scenarioButton("Activer la prise connectée", plug) {
+                callService("switch", "turn_on", JSONObject().put("entity_id", plug))
+            }
+            scenarioButton("Désactiver la prise connectée", plug) {
+                callService("switch", "turn_off", JSONObject().put("entity_id", plug))
+            }
+        }
+
+        val scroll = ScrollView(this).apply { addView(panel) }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Scénarios Home Assistant")
+            .setView(scroll)
+            .setNegativeButton("Fermer", null)
+            .show()
     }
 
     private fun showPrinterHistory() {
@@ -5229,6 +5257,24 @@ class MainActivity : Activity() {
         root.addView(layout)
     }
 
+    private fun animateButtonPress(view: View) {
+        view.animate().cancel()
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.animate()
+            .scaleX(0.96f)
+            .scaleY(0.96f)
+            .setDuration(75)
+            .withEndAction {
+                view.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(130)
+                    .start()
+            }
+            .start()
+    }
+
     private fun action(text: String, primary: Boolean, click: () -> Unit) = Button(this).apply {
         this.text = text; isAllCaps = false
         textSize = if (tabletMode) 14f else 13f; letterSpacing = 0.01f
@@ -5239,7 +5285,7 @@ class MainActivity : Activity() {
         setTextColor(if (primary) Color.WHITE else paletteText())
         background = roundedBackground(if (primary) paletteAccent() else paletteRaised(), 13f, if (primary) null else if (darkTheme) Color.rgb(48, 65, 87) else Color.rgb(220, 228, 238))
         stateListAnimator = null; elevation = 0f
-        setOnClickListener { click() }
+        setOnClickListener { animateButtonPress(this); click() }
         val params = layoutParams ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         if (params is LinearLayout.LayoutParams) { params.setMargins(3, 5, 3, 5); layoutParams = params }
     }
