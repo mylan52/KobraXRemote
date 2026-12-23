@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.9 — 2026-12-23
+
+### Added
+- Multi-technology tag discovery for Android NFC-A, NFC-B, NFC-F and NFC-V / ISO15693 readers.
+- Generic NDEF record capture, including raw record payloads, and conservative memory capture for readable NFC-V and MIFARE Ultralight tags.
+- Automatic encrypted local archive of the 20 most recent tag scans, including UID, detected technologies, raw payloads and read errors when available.
+- Raw USB HID scanner payload retention, even when the payload is unknown or has no recognised filament fields.
+- Archive browser with raw JSON inspection and copy support.
+
+### Changed
+- Unknown tags are retained instead of being discarded when no filament decoder recognises them.
+- MIFARE Classic protected sectors are not accessed without authentication; UHF RFID requires a dedicated reader and is not read by a standard phone NFC interface.
+- Manufacturer-specific decoders remain a separate next stage; this release provides the multi-technology capture and archive foundation, not complete decoding for every brand.
+
+# Changelog
+
 ## 1.3.6 — 2026-12-23
 
 ### Fixed
