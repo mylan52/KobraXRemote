@@ -33,15 +33,25 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Prepare stable signing key
+      - name: Prepare private production signing key
         shell: bash
+        env:
+          ANYREMOTE_KEYSTORE_BASE64: ${{ secrets.ANYREMOTE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          base64 --decode app/kxremote-debug.keystore.b64 > app/kxremote-debug.keystore
-          test -s app/kxremote-debug.keystore
-          chmod 600 app/kxremote-debug.keystore
+          : "${ANYREMOTE_KEYSTORE_BASE64:?Missing GitHub secret ANYREMOTE_KEYSTORE_BASE64}"
+          : "${{ secrets.ANYREMOTE_STORE_PASSWORD }}"
+          : "${{ secrets.ANYREMOTE_KEY_ALIAS }}"
+          : "${{ secrets.ANYREMOTE_KEY_PASSWORD }}"
+          printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 --decode > app/anyremote-release.keystore
+          test -s app/anyremote-release.keystore
+          chmod 600 app/anyremote-release.keystore
 
       - name: Run lint and build Release APK
+        env:
+          ANYREMOTE_STORE_PASSWORD: ${{ secrets.ANYREMOTE_STORE_PASSWORD }}
+          ANYREMOTE_KEY_ALIAS: ${{ secrets.ANYREMOTE_KEY_ALIAS }}
+          ANYREMOTE_KEY_PASSWORD: ${{ secrets.ANYREMOTE_KEY_PASSWORD }}
         run: gradle --no-daemon --stacktrace lintRelease assembleRelease
 
       - name: Verify APK
