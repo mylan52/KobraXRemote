@@ -1511,7 +1511,6 @@ class MainActivity : Activity() {
         panel.addView(action("Lire une étiquette NFC / lecteur USB-C", false) {
             showNfcSpoolReader { data ->
                 showDecodedSpoolTag(data) {
-                    showFilamentInventory()
                     addOrEdit(scanned = data)
                 }
             }
