@@ -77,6 +77,7 @@ object MaintenanceTracker {
             .remove(key(prefs, "hours_source_offset"))
             .remove(key(prefs, "last_job_elapsed_minutes"))
             .remove(key(prefs, "last_job_elapsed_active"))
+            .remove(key(prefs, "last_job_elapsed_job"))
             .apply()
     }
 
@@ -162,20 +163,26 @@ object MaintenanceTracker {
         rawValue: String,
         unit: String,
         isJobActive: Boolean,
-        completed: Boolean = false
+        completed: Boolean = false,
+        jobKey: String = ""
     ): Boolean {
         val currentMinutes = parseElapsedMinutes(rawValue, unit) ?: return false
         val lastKey = key(prefs, "last_job_elapsed_minutes")
         val activeKey = key(prefs, "last_job_elapsed_active")
+        val jobKeyStorage = key(prefs, "last_job_elapsed_job")
         val hasBaseline = prefs.contains(lastKey)
         val previousMinutes = prefs.getFloat(lastKey, 0f).toDouble()
         val wasActive = prefs.getBoolean(activeKey, false)
+        val normalizedJobKey = jobKey.trim().take(180)
+        val previousJobKey = prefs.getString(jobKeyStorage, "").orEmpty()
+        val jobChanged = normalizedJobKey.isNotBlank() && previousJobKey.isNotBlank() &&
+            normalizedJobKey != previousJobKey
         var deltaMinutes = 0.0
 
         if (isJobActive) {
             deltaMinutes = when {
                 !hasBaseline -> if (currentHours(prefs) <= 0.001) currentMinutes else 0.0
-                !wasActive -> currentMinutes
+                !wasActive || jobChanged -> currentMinutes
                 currentMinutes + 0.01 >= previousMinutes -> (currentMinutes - previousMinutes).coerceAtLeast(0.0)
                 else -> currentMinutes
             }
@@ -187,10 +194,11 @@ object MaintenanceTracker {
             val total = (currentHours(prefs) + deltaMinutes / 60.0).coerceAtMost(100000.0)
             prefs.edit().putFloat(key(prefs, "total_hours"), total.toFloat()).apply()
         }
-        prefs.edit()
+        val editor = prefs.edit()
             .putFloat(lastKey, currentMinutes.toFloat())
             .putBoolean(activeKey, isJobActive)
-            .apply()
+        if (normalizedJobKey.isNotBlank()) editor.putString(jobKeyStorage, normalizedJobKey)
+        editor.apply()
         return true
     }
 
