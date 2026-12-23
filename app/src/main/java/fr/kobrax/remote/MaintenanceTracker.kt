@@ -34,11 +34,11 @@ object MaintenanceTracker {
 
     private val defaults = listOf(
         Task("bed", "Nettoyer le plateau", "Après chaque impression ou dès qu'il y a des résidus. Attendre que le plateau soit à une température sûre et utiliser un chiffon non pelucheux ou une éponge douce.", 0.0, 0.0, 0.0, 0L, afterEachPrint = true),
-        Task("rods", "Inspecter les rails X et Y", "Inspection mensuelle : retirer poussière et débris, puis vérifier le déplacement fluide de la tête et du plateau, imprimante éteinte et débranchée.", 30.0, 100.0, 0.0, 0L),
+        Task("rods", "Inspecter les rails X et Y", "Inspection mensuelle : retirer poussière et débris des rails et tiges linéaires, puis vérifier le déplacement fluide de la tête et du plateau, imprimante éteinte et débranchée.", 30.0, 100.0, 0.0, 0L),
         Task("y_grease", "Nettoyer et graisser les rails Y", "Tous les 2 à 3 mois : retirer les débris sous le plateau et appliquer une petite quantité de graisse avec l'accessoire adapté. Ne pas graisser les courroies ni le chemin du filament.", 75.0, 0.0, 0.0, 0L),
         Task("z_screw", "Nettoyer et graisser la vis Z", "Tous les 3 mois : nettoyer la vis mère puis appliquer une fine couche de graisse adaptée. Répartir doucement le lubrifiant et essuyer l'excédent.", 90.0, 0.0, 0.0, 0L),
         Task("y_deep", "Entretien approfondi des rails Y", "Tous les 6 à 12 mois : nettoyage et relubrification approfondis. Cette opération peut nécessiter le retrait du capot inférieur et la déconnexion de câbles ; la confier à une personne compétente si nécessaire.", 270.0, 0.0, 0.0, 0L),
-        Task("nozzle", "Inspecter la buse et l'extrusion", "Vérifier l'absence de bouchon, dépôt de carbone, usure ou extrusion irrégulière. Remplacer les pièces usées avec des pièces compatibles.", 30.0, 250.0, 0.0, 0L),
+        Task("nozzle", "Inspecter la buse et l'extrusion", "Vérifier l'absence de bouchon, dépôt de carbone, usure ou extrusion irrégulière. Inspecter aussi les roues d'entraînement de l'extrudeur ; appliquer uniquement le lubrifiant prescrit par le manuel et le tenir à l'écart du chemin du filament.", 30.0, 250.0, 0.0, 0L),
         Task("belts", "Inspecter courroies et poulies", "Vérifier l'usure, l'alignement, la tension et les bruits anormaux. Ne pas appliquer de lubrifiant sur les courroies.", 90.0, 200.0, 0.0, 0L),
         Task("screws", "Vérifier vis et fixations", "Contrôler vis, fixations et éléments mécaniques accessibles. Ne pas serrer excessivement.", 90.0, 150.0, 0.0, 0L),
         Task("purge", "Inspecter le système de purge et les consommables", "Contrôler le purgeur, la lame, la chaussette et lingette silicone, ainsi que les tubes PTFE. Retirer les résidus et remplacer les éléments déformés ou usés.", 30.0, 0.0, 0.0, 0L),
