@@ -4014,7 +4014,11 @@ class MainActivity : Activity() {
             org.json.JSONArray()
         }
         if (history.length() == 0) {
-            message("Aucun tranchage enregistré pour le moment.")
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Historique des tranchages")
+                .setMessage("Aucun tranchage n’a encore été enregistré. Lance un tranchage depuis cette page : il apparaîtra ici une fois terminé.")
+                .setPositiveButton("Fermer", null)
+                .show()
             return
         }
         val lines = (0 until history.length()).mapNotNull { itemIndex ->
@@ -4415,7 +4419,11 @@ class MainActivity : Activity() {
             Triple(file, item.optString("name", file.name), date)
         }
         if (entries.isEmpty()) {
-            message("Aucun modèle consulté récemment dans la bibliothèque locale.")
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Historique des modèles consultés")
+                .setMessage("Aucun modèle STL ou 3MF consulté récemment n’est disponible. Ouvre un modèle depuis la bibliothèque locale pour l’ajouter à cet historique.")
+                .setPositiveButton("Fermer", null)
+                .show()
             return
         }
         val labels = entries.map { (file, name, date) ->
