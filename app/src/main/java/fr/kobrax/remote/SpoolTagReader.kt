@@ -89,7 +89,7 @@ object SpoolTagReader {
                     .put("type_hex", hex(record.type))
                     .put("id_hex", hex(record.id))
                     .put("payload_base64", Base64.encodeToString(payload, Base64.NO_WRAP)))
-                if (record.tnf == 2.toShort().toShort()) {
+                if (record.tnf == 2.toShort()) {
                     val mime = String(record.type, Charsets.UTF_8).lowercase(Locale.ROOT)
                     when (mime) {
                         "application/vnd.openprinttag", "application/openprinttag" -> decodeOpenPrintTag(payload, data)
@@ -104,7 +104,7 @@ object SpoolTagReader {
                     }
                 }
                 val type = record.type ?: ByteArray(0)
-                if (record.tnf == 1.toShort().toShort() && type.contentEquals(byteArrayOf(0x54))) {
+                if (record.tnf == 1.toShort() && type.contentEquals(byteArrayOf(0x54))) {
                     val languageLength = if (payload.isNotEmpty()) payload[0].toInt() and 0x3F else 0
                     val offset = (1 + languageLength).coerceAtMost(payload.size)
                     texts.add(String(payload, offset, (payload.size - offset).coerceAtLeast(0), Charsets.UTF_8))
