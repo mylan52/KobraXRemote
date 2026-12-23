@@ -42,7 +42,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s' "" > /dev/null
           base64 --decode app/kxremote-debug.keystore.b64 > app/kxremote-debug.keystore
           test -s app/kxremote-debug.keystore
           chmod 600 app/kxremote-debug.keystore
