@@ -15,6 +15,13 @@ object FilamentStockSync {
 
     private val numberPattern = Regex("[-+]?(?:\\d+(?:[.,]\\d*)?|[.,]\\d+)(?:[eE][-+]?\\d+)?")
 
+    fun activeSpoolPreferenceKey(printerName: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(printerName.trim().ifBlank { "Kobra X" }.toByteArray(Charsets.UTF_8))
+        val suffix = digest.take(8).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return "filament_inventory_active_spool_id_$suffix"
+    }
+
     fun parseGrams(rawState: String, unit: String = "g"): Double? {
         val match = numberPattern.find(rawState) ?: return null
         val value = match.value.replace(',', '.').toDoubleOrNull() ?: return null
@@ -42,7 +49,7 @@ object FilamentStockSync {
         val inventory = try {
             JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]")
         } catch (_: Exception) { JSONArray() }
-        val activeId = prefs.getString("filament_inventory_active_spool_id", "") ?: ""
+        val activeId = prefs.getString(activeSpoolPreferenceKey(printerName), "") ?: ""
         if (!isPrinting) {
             prefs.edit().remove("filament_sync_last_key").remove("filament_sync_last_g")
                 .putBoolean("filament_sync_was_printing", false).apply()
@@ -80,7 +87,7 @@ object FilamentStockSync {
             }
         }
         if (target == null) {
-            prefs.edit().remove("filament_inventory_active_spool_id")
+            prefs.edit().remove(activeSpoolPreferenceKey(printerName))
                 .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
             return Result(message = "La bobine chargée n'existe plus dans le stock.")
         }
