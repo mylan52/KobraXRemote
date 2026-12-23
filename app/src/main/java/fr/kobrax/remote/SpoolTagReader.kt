@@ -237,6 +237,8 @@ object SpoolTagReader {
     }
 
     private fun decodeAnycubicAce(memory: ByteArray, data: JSONObject) {
+        if (memory.size < 128 || memory[16].toInt() != 0x7B || memory[17].toInt() != 0x00 ||
+            memory[18].toInt() != 0x65 || memory[19].toInt() != 0x00) return
         fun ascii(offset: Int, length: Int): String {
             if (offset >= memory.size) return ""
             val count = length.coerceAtMost(memory.size - offset)
