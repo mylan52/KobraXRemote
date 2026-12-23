@@ -278,7 +278,7 @@ object SpoolTagReader {
             .put("note", "Lecture limitée aux formats reconnus et aux clés documentées."))
         try {
             tech.connect()
-            decodeQidiClassic(tech, raw, data)
+            if (!decodeQidiClassic(tech, raw, data)) decodeBambuClassic(tech, raw, data, tag.id ?: ByteArray(0))
         } catch (e: Exception) {
             raw.put("mifare_classic_read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible"))
         } finally {
@@ -337,6 +337,104 @@ object SpoolTagReader {
             .put("manufacturer_code", manufacturerCode)
             .put("authentication_method", keyLabel))
         return true
+    }
+
+    private fun decodeBambuClassic(tech: MifareClassic, raw: JSONObject, data: JSONObject, uid: ByteArray) {
+        if (uid.size != 4) return
+        val master = byteArrayOf(
+            0x9A.toByte(), 0x75.toByte(), 0x9C.toByte(), 0xF2.toByte(),
+            0xC4.toByte(), 0xF7.toByte(), 0xCA.toByte(), 0xFF.toByte(),
+            0x22.toByte(), 0x2C.toByte(), 0xB9.toByte(), 0x76.toByte(),
+            0x9B.toByte(), 0x41.toByte(), 0xBC.toByte(), 0x96.toByte()
+        )
+        val keys = deriveBambuKeys(uid, master)
+        val blocks = JSONObject()
+        for (sector in 0..9) {
+            try {
+                if (!tech.authenticateSectorWithKeyA(sector, keys[sector])) continue
+                val first = tech.sectorToBlock(sector)
+                for (offset in 0..2) {
+                    val blockNumber = first + offset
+                    if (blockNumber == 0) continue
+                    blocks.put(blockNumber.toString(), hex(tech.readBlock(blockNumber)))
+                }
+            } catch (_: Exception) { }
+        }
+        raw.put("bambu_classic_blocks", blocks)
+        fun block(number: Int): ByteArray? {
+            val value = blocks.optString(number.toString())
+            if (value.length != 32) return null
+            return ByteArray(16) { value.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        }
+        fun ascii(value: ByteArray?): String =
+            value?.let { String(it, Charsets.US_ASCII).trim('\u0000', ' ', '\u007F') } ?: ""
+        fun u16le(value: ByteArray?, offset: Int): Int {
+            if (value == null || offset < 0 || offset + 1 >= value.size) return 0
+            return (value[offset].toInt() and 0xFF) or ((value[offset + 1].toInt() and 0xFF) shl 8)
+        }
+        val tray = block(1)
+        val baseType = ascii(block(2))
+        val detailType = ascii(block(4))
+        val spool = block(5)
+        if (tray == null || (baseType.isBlank() && detailType.isBlank()) || spool == null) return
+        val red = spool[0].toInt() and 0xFF
+        val green = spool[1].toInt() and 0xFF
+        val blue = spool[2].toInt() and 0xFF
+        val weight = u16le(spool, 4)
+        val diameter = try {
+            java.nio.ByteBuffer.wrap(spool, 8, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).float
+        } catch (_: Exception) { 0f }
+        val materialId = ascii(tray.copyOfRange(8, 16))
+        data.put("format", "Bambu Lab RFID · MIFARE Classic")
+            .put("brand", "Bambu Lab")
+            .put("material", detailType.ifBlank { baseType })
+            .put("color", "#%02X%02X%02X".format(red, green, blue))
+            .put("sku", materialId)
+            .put("signature_verified", false)
+        if (weight in 1..20000) data.put("weight_g", weight)
+        if (diameter in 0.5f..5.0f) data.put("diameter_mm", diameter.toDouble())
+        val thermal = block(6)
+        if (thermal != null) {
+            val bed = u16le(thermal, 6)
+            val nozzleMax = u16le(thermal, 8)
+            val nozzleMin = u16le(thermal, 10)
+            if (bed in 0..200) data.put("bed_temp_c", bed)
+            if (nozzleMin in 100..400 && nozzleMax in nozzleMin..450) {
+                data.put("nozzle_temp_min_c", nozzleMin).put("nozzle_temp_max_c", nozzleMax)
+            }
+        }
+        val length = u16le(block(14), 4)
+        if (length in 1..20000) data.put("filament_length_m", length)
+        val production = ascii(block(12))
+        if (production.isNotBlank()) data.put("serial", production)
+        raw.put("bambu", JSONObject()
+            .put("decoded_blocks", blocks.length())
+            .put("signature_verified", false)
+            .put("note", "Décodage communautaire ; la signature RSA du tag n'est pas vérifiée."))
+    }
+
+    private fun deriveBambuKeys(uid: ByteArray, salt: ByteArray): List<ByteArray> {
+        val extract = javax.crypto.Mac.getInstance("HmacSHA256")
+        extract.init(javax.crypto.spec.SecretKeySpec(salt, "HmacSHA256"))
+        val pseudoRandomKey = extract.doFinal(uid)
+        val info = byteArrayOf(0x52, 0x46, 0x49, 0x44, 0x2D, 0x41, 0x00)
+        val output = ByteArray(96)
+        var previous = ByteArray(0)
+        var offset = 0
+        var counter = 1
+        while (offset < output.size) {
+            val expand = javax.crypto.Mac.getInstance("HmacSHA256")
+            expand.init(javax.crypto.spec.SecretKeySpec(pseudoRandomKey, "HmacSHA256"))
+            expand.update(previous)
+            expand.update(info)
+            expand.update(counter.toByte())
+            previous = expand.doFinal()
+            val count = minOf(previous.size, output.size - offset)
+            System.arraycopy(previous, 0, output, offset, count)
+            offset += count
+            counter++
+        }
+        return (0 until 16).map { output.copyOfRange(it * 6, it * 6 + 6) }
     }
 
     private fun captureOtherMetadata(tag: Tag, raw: JSONObject) {
