@@ -259,6 +259,13 @@ class MainActivity : Activity() {
 
         root = pages.getValue("Accueil")
         root.addView(label("TABLEAU DE BORD", 15f, Color.CYAN, true))
+        root.addView(label("MES IMPRIMANTES", 13f, Color.CYAN, true))
+        val printerTiles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, 4)
+        }
+        renderPrinterTiles(printerTiles)
+        root.addView(printerTiles)
 
         val overviewCard = dashboardCard()
         instanceConnectionText = label("Home Assistant : vérification…", 14f, Color.WHITE, true).apply {
@@ -3126,6 +3133,262 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun readPrinterProfiles(): org.json.JSONArray = try {
+        org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]")
+    } catch (_: Exception) { org.json.JSONArray() }
+
+    private fun activePrinterProfile(): JSONObject? {
+        val activeName = prefs.getString("active_printer_profile", "") ?: return null
+        val profiles = readPrinterProfiles()
+        for (i in 0 until profiles.length()) {
+            val item = profiles.optJSONObject(i) ?: continue
+            if (item.optString("name").equals(activeName, true)) return item
+        }
+        return null
+    }
+
+    private fun activatePrinterProfile(profile: JSONObject) {
+        val selectedName = profile.optString("name").trim()
+        val selectedHost = profile.optString("ha_host").trim().trimEnd('/')
+        val selectedToken = profile.optString("ha_token")
+        val selectedSlicerUrl = profile.optString("slicer_url").trim().trimEnd('/')
+        val selectedSlicerToken = profile.optString("slicer_token")
+        if (selectedName.isBlank() || !isAllowedHomeAssistantUrl(selectedHost) || selectedToken.isBlank() ||
+            (selectedSlicerUrl.isNotBlank() && !isAllowedSlicerUrl(selectedSlicerUrl)) ||
+            (selectedSlicerToken.isNotBlank() && selectedSlicerToken.length < 32) ||
+            (selectedSlicerUrl.isNotBlank() != selectedSlicerToken.isNotBlank())) {
+            message("Profil incomplet ou invalide : vérifie Home Assistant et le slicer dans la gestion des imprimantes.")
+            return
+        }
+        host = selectedHost
+        prefs.edit()
+            .putString("host", selectedHost)
+            .putString("token", selectedToken)
+            .putString("slicer_url", selectedSlicerUrl)
+            .putString("slicer_token", selectedSlicerToken)
+            .putString("active_printer_profile", selectedName)
+            .apply()
+        buildUi()
+        refresh()
+        message("Imprimante « $selectedName » sélectionnée.")
+    }
+
+    private fun loadPrinterTileImage(imageView: ImageView, imageUrl: String) {
+        if (imageUrl.isBlank()) return
+        imageView.tag = imageUrl
+        thread {
+            try {
+                val imageRequest = Request.Builder().url(imageUrl)
+                    .header("User-Agent", "KobraXRemote/1.4")
+                    .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                    .get().build()
+                val bitmap = slicerHttp.newCall(imageRequest).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("Image HTTP ${response.code}")
+                    val bytes = response.body?.bytes() ?: throw IOException("Image vide")
+                    if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) throw IOException("Image invalide")
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: throw IOException("Format d'image inconnu")
+                }
+                runOnUiThread {
+                    if (imageView.tag == imageUrl) imageView.setImageBitmap(bitmap)
+                }
+            } catch (_: Exception) {
+                // Keep the neutral model placeholder when the official image cannot be reached.
+            }
+        }
+    }
+
+    private fun renderPrinterTiles(container: LinearLayout) {
+        container.removeAllViews()
+        val profiles = readPrinterProfiles()
+        val activeName = prefs.getString("active_printer_profile", "") ?: ""
+        val tileRows = mutableListOf<LinearLayout>()
+        var currentRow: LinearLayout? = null
+
+        fun addTile(title: String, subtitle: String, imageUrl: String?, active: Boolean, onClick: () -> Unit) {
+            if (currentRow == null || currentRow!!.childCount >= 2) {
+                currentRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                }
+                tileRows.add(currentRow!!)
+                container.addView(currentRow, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+            }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(8, 8, 8, 10)
+                background = roundedBackground(
+                    if (active) paletteRaised() else paletteSurface(),
+                    16f,
+                    if (active) paletteAccent() else if (darkTheme) Color.rgb(48, 65, 87) else Color.rgb(218, 226, 237)
+                )
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    animateButtonPress(this)
+                    onClick()
+                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(4, 4, 4, 6)
+                }
+            }
+            val photo = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Photo $title"
+                setBackgroundColor(if (darkTheme) Color.rgb(22, 30, 43) else Color.rgb(246, 248, 251))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (104 * resources.displayMetrics.density).toInt()
+                )
+                setImageResource(R.drawable.ic_launcher_foreground)
+            }
+            card.addView(photo)
+            if (!imageUrl.isNullOrBlank()) loadPrinterTileImage(photo, imageUrl)
+            card.addView(label(title, 14f, paletteText(), true).apply {
+                gravity = Gravity.CENTER
+                maxLines = 2
+                setPadding(2, 8, 2, 2)
+            })
+            card.addView(label(subtitle, 11f, if (active) paletteAccent() else paletteMuted(), active).apply {
+                gravity = Gravity.CENTER
+                maxLines = 2
+                setPadding(2, 2, 2, 0)
+            })
+            currentRow!!.addView(card)
+        }
+
+        for (i in 0 until profiles.length()) {
+            val profile = profiles.optJSONObject(i) ?: continue
+            val name = profile.optString("name").trim()
+            if (name.isBlank()) continue
+            val model = AnycubicPrinterCatalog.find(profile.optString("model_id"))
+                ?: AnycubicPrinterCatalog.infer(name)
+            val modelName = profile.optString("model_name").ifBlank { model?.name ?: "Anycubic" }
+            val typeLabel = when (profile.optString("printer_type", model?.technology ?: "fdm")) {
+                "resin" -> "Résine · Photon"
+                else -> "Filament · FDM"
+            }
+            val isActive = name.equals(activeName, true)
+            addTile(
+                name,
+                if (isActive) "✓ Active · $modelName" else "$modelName · $typeLabel",
+                profile.optString("image_url").ifBlank { model?.imageUrl.orEmpty() },
+                isActive
+            ) { activatePrinterProfile(profile) }
+        }
+
+        addTile("＋ Ajouter une imprimante", "Catalogue Anycubic · FDM et résine", null, false) {
+            showAddPrinterDialog()
+        }
+        if (profiles.length() == 0) {
+            container.addView(label(
+                "Aucune imprimante enregistrée. Appuie sur « Ajouter une imprimante » pour créer ton premier profil.",
+                12f, Color.LTGRAY
+            ))
+        }
+    }
+
+    private fun showAddPrinterDialog() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 4)
+        }
+        val modelNames = AnycubicPrinterCatalog.models.map { it.name }
+        val modelSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, modelNames)
+        }
+        val printerName = EditText(this).apply {
+            hint = "Nom de cette imprimante (ex. Kobra X atelier)"
+            setSingleLine(true)
+        }
+        val currentHost = prefs.getString("host", host) ?: host
+        val currentToken = prefs.getString("token", "") ?: ""
+        val haAddress = EditText(this).apply {
+            hint = "Adresse Home Assistant"
+            setSingleLine(true)
+            setText(currentHost)
+        }
+        val haToken = EditText(this).apply {
+            hint = "Jeton longue durée Home Assistant"
+            inputType = textPasswordType()
+            setText(currentToken)
+        }
+        panel.addView(label("1. Modèle Anycubic", 12f, Color.DKGRAY, true))
+        panel.addView(modelSpinner)
+        panel.addView(label("2. Nom de la tuile", 12f, Color.DKGRAY, true))
+        panel.addView(printerName)
+        panel.addView(label("3. Connexion Home Assistant propre à cette imprimante", 12f, Color.DKGRAY, true))
+        panel.addView(haAddress)
+        panel.addView(haToken)
+        panel.addView(label(
+            "Le slicer reste facultatif. Les entités et commandes propres au modèle seront configurées séparément avant d'activer le pilotage.",
+            11f, Color.DKGRAY
+        ))
+        modelSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val selected = AnycubicPrinterCatalog.models.getOrNull(position) ?: return
+                if (printerName.text.isNullOrBlank() ||
+                    printerName.text.toString().equals(AnycubicPrinterCatalog.models.getOrNull(position - 1)?.name, true)) {
+                    printerName.setText(selected.name)
+                    printerName.setSelection(printerName.text.length)
+                }
+            }
+        }
+        val addDialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Ajouter une imprimante Anycubic")
+            .setView(panel)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Ajouter", null)
+            .create()
+        addDialog.setOnShowListener {
+            addDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val model = AnycubicPrinterCatalog.models.getOrNull(modelSpinner.selectedItemPosition)
+                    ?: return@setOnClickListener
+                val name = printerName.text.toString().trim().take(40)
+                val newHost = haAddress.text.toString().trim().trimEnd('/')
+                val newToken = haToken.text.toString().trim()
+                if (name.isBlank()) {
+                    message("Donne un nom à cette imprimante.")
+                    return@setOnClickListener
+                }
+                if (!isAllowedHomeAssistantUrl(newHost) || newToken.isBlank()) {
+                    message("Renseigne une adresse Home Assistant privée/Tailscale valide et un jeton.")
+                    return@setOnClickListener
+                }
+                val current = readPrinterProfiles()
+                if (current.length() >= 12) {
+                    message("Limite de 12 imprimantes atteinte.")
+                    return@setOnClickListener
+                }
+                for (i in 0 until current.length()) {
+                    if (current.optJSONObject(i)?.optString("name").equals(name, true)) {
+                        message("Une imprimante porte déjà ce nom.")
+                        return@setOnClickListener
+                    }
+                }
+                val profile = JSONObject()
+                    .put("name", name)
+                    .put("model_id", model.id)
+                    .put("model_name", model.name)
+                    .put("printer_type", model.technology)
+                    .put("image_url", model.imageUrl)
+                    .put("ha_host", newHost)
+                    .put("ha_token", newToken)
+                    .put("slicer_url", "")
+                    .put("slicer_token", "")
+                current.put(profile)
+                prefs.edit().putString("printer_profiles", current.toString()).apply()
+                addDialog.dismiss()
+                activatePrinterProfile(profile)
+            }
+        }
+        addDialog.show()
+    }
+
     private fun showPrinterProfiles() {
         fun readProfiles(): org.json.JSONArray = try {
             org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]")
@@ -3193,8 +3456,13 @@ class MainActivity : Activity() {
                 message("Renseigne à la fois l'adresse et le jeton du slicer, ou laisse les deux vides.")
                 return null
             }
+            val inferredModel = AnycubicPrinterCatalog.infer(name)
             return JSONObject()
                 .put("name", name.trim().take(40))
+                .put("model_id", inferredModel?.id ?: "custom_fdm")
+                .put("model_name", inferredModel?.name ?: "Anycubic (modèle personnalisé)")
+                .put("printer_type", inferredModel?.technology ?: "fdm")
+                .put("image_url", inferredModel?.imageUrl ?: "")
                 .put("ha_host", currentHost)
                 .put("ha_token", currentHaToken)
                 .put("slicer_url", currentSlicerUrl)
