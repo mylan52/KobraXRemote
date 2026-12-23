@@ -1,8 +1,8 @@
-# Kobra X Remote
+# Any Remote
 
 [![Ajouter le dépôt à Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmylan52%2FKobraXRemote)
 
-Projet Android + Home Assistant pour préparer des fichiers d'impression destinés à l'Anycubic Kobra X, avec OrcaSlicer exécuté localement sur un Raspberry Pi 5.
+Application Android Any Remote + add-on Home Assistant pour préparer des fichiers d'impression destinés à l'Anycubic Kobra X, avec OrcaSlicer exécuté localement sur un Raspberry Pi 5.
 
 > **État actuel :** le tranchage et le téléchargement du G-code sont disponibles. L'application Android peut aussi envoyer un G-code déjà tranché à la Kobra X via l'API OctoPrint de l'intégration Anycubic dans Home Assistant. Le module OrcaSlicer du Raspberry Pi ne commande jamais directement l'imprimante par le protocole LAN Anycubic. Le premier lancement doit être surveillé physiquement.
 
@@ -91,9 +91,9 @@ L'application refuse les URL HTTP publiques pour Home Assistant et limite l'URL 
 
 ## Compilation Android
 
-Le workflow [Build Kobra X Remote APK](.github/workflows/android-apk.yml) compile l'APK debug avec Java 17, Gradle 8.9 et Android SDK 35. Il est disponible uniquement sur lancement manuel (`workflow_dispatch`) ; aucun push ni pull request ne déclenche automatiquement une compilation.
+Le workflow [Build Any Remote Release APK](.github/workflows/android-release.yml) compile un APK Release signé avec la clé stable déjà utilisée par les installations précédentes. Il est disponible uniquement sur lancement manuel (`workflow_dispatch`). Le workflow [Build Kobra X Remote APK](.github/workflows/android-apk.yml) conserve la compilation Debug.
 
-Après une exécution réussie, télécharger l'artefact **KobraXRemote-debug-apk** depuis la page de l'exécution. L'APK debug est destiné aux essais ; ce n'est pas une publication Play Store.
+Après une exécution Release réussie, télécharger l'artefact **AnyRemote-release-apk** depuis la page de l'exécution. Cette signature stable conserve la compatibilité de mise à jour avec les APK existants, mais reste une clé de débogage et ne constitue pas une signature de publication Google Play.
 
 ## Tests du module ARM64
 
