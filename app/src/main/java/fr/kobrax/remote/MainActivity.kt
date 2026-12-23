@@ -143,7 +143,9 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
+        val kobraXControlsEnabled = isKobraXPrinterSelected()
         val pageNames = listOf("Accueil", "Impression", "Caméra", "Slicer", "Réglages")
+        val visiblePageNames = if (kobraXControlsEnabled) pageNames else listOf("Accueil", "Réglages")
         val pages = linkedMapOf<String, LinearLayout>()
         pageNames.forEach { name ->
             pages[name] = LinearLayout(this).apply {
@@ -204,7 +206,7 @@ class MainActivity : Activity() {
             }
             scroll.scrollTo(0, 0)
         }
-        pageNames.forEach { name ->
+        visiblePageNames.forEach { name ->
             val button = Button(this).apply {
                 text = when (name) { "Accueil" -> "⌂\nAccueil"; "Impression" -> "▣\nImprimer"; "Caméra" -> "◉\nCaméra"; "Slicer" -> "⌘\nSlicer"; else -> "⚙\nRéglages" }
                 isAllCaps = false
@@ -296,63 +298,78 @@ class MainActivity : Activity() {
         }
         overviewCard.addView(progress)
         root.addView(overviewCard)
-        root.addView(action("Santé imprimante & diagnostic", false) { showPrinterHealth() })
-        root.addView(action("Maintenance préventive", false) { showMaintenanceTracker() })
-        root.addView(action("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
-        root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
-        root.addView(action("Vue globale multi-imprimantes", false) { showMultiPrinterOverview() })
-        root.addView(gap(8))
-        root.addView(label("SURVEILLANCE & ALERTES", 15f, Color.CYAN, true))
-        root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
-        filamentSensorEntityInput = EditText(this).apply {
-            hint = "binary_sensor.capteur_filament"
-            textSize = 14f
-            setTextColor(paletteText())
-            setHintTextColor(paletteMuted())
-            background = roundedBackground(paletteSurface(), 12f, if (darkTheme) Color.rgb(51, 68, 91) else Color.rgb(211, 221, 234))
-            setPadding(16, 10, 16, 10)
-            minHeight = (48 * resources.displayMetrics.density).toInt()
-            setSingleLine(true)
-            setText(prefs.getString("filament_sensor_entity", ""))
-        }
-        root.addView(filamentSensorEntityInput)
-        root.addView(action("Enregistrer le capteur filament", false) {
-            val entity = filamentSensorEntityInput.text.toString().trim()
-            if (entity.isNotEmpty() && !entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
-                message("Identifiant invalide. Exemple : binary_sensor.capteur_filament")
-            } else {
-                prefs.edit().putString("filament_sensor_entity", entity).remove("monitor_filament_state").apply()
-                message(if (entity.isBlank()) "Détection de fin de filament désactivée." else "Capteur enregistré : état ON = filament épuisé.")
-                refresh()
+        if (kobraXControlsEnabled) {
+            root.addView(action("Santé imprimante & diagnostic", false) { showPrinterHealth() })
+            root.addView(action("Maintenance préventive", false) { showMaintenanceTracker() })
+            root.addView(action("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
+            root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
+            root.addView(action("Vue globale multi-imprimantes", false) { showMultiPrinterOverview() })
+            root.addView(gap(8))
+            root.addView(label("SURVEILLANCE & ALERTES", 15f, Color.CYAN, true))
+            root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
+            filamentSensorEntityInput = EditText(this).apply {
+                hint = "binary_sensor.capteur_filament"
+                textSize = 14f
+                setTextColor(paletteText())
+                setHintTextColor(paletteMuted())
+                background = roundedBackground(paletteSurface(), 12f, if (darkTheme) Color.rgb(51, 68, 91) else Color.rgb(211, 221, 234))
+                setPadding(16, 10, 16, 10)
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                setSingleLine(true)
+                setText(prefs.getString("filament_sensor_entity", ""))
             }
-        })
-        root.addView(action("Personnaliser les notifications", false) { showAlertPreferences() })
-        root.addView(action("Plage silencieuse des notifications", false) { showQuietHoursPreferences() })
-        root.addView(action(
-            if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
-            false
-        ) { toggleMonitoring() })
-
-        root.addView(label("La surveillance utilise un service Android au premier plan et continue en arrière-plan. Android 15 limite ce type de service à 6 h par période de 24 h ; si le système l’arrête, rouvre l'application pour réactiver la surveillance.", 11f, Color.LTGRAY))
-
-        root.addView(gap(12))
-
-        root.addView(label("SURVEILLANCE LAN DIRECTE — LECTURE SEULE", 15f, Color.CYAN, true))
-        printerLanText = label(
-            "Statut LAN direct désactivé par sécurité : le bootstrap Anycubic transmet actuellement un jeton en HTTP non chiffré. Aucun contact avec l'imprimante.",
-            14f,
-            Color.WHITE
-        )
-        root.addView(printerLanText)
-        root.addView(action("Pourquoi le statut LAN direct est désactivé ?", false) {
-            message("Le bootstrap Anycubic /info → /ctrl utilise HTTP non chiffré. Le certificat MQTT ne protège pas cet échange. Aucun appel n'est envoyé à l'imprimante.")
-        })
-        root.addView(label(
-            "Le certificat client seul ne sécurise pas le bootstrap HTTP. Le statut restera bloqué tant qu'un échange initial chiffré et authentifié n'aura pas été vérifié.",
-            12f,
-            Color.LTGRAY
-        ))
-        root.addView(gap(14))
+            root.addView(filamentSensorEntityInput)
+            root.addView(action("Enregistrer le capteur filament", false) {
+                val entity = filamentSensorEntityInput.text.toString().trim()
+                if (entity.isNotEmpty() && !entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
+                    message("Identifiant invalide. Exemple : binary_sensor.capteur_filament")
+                } else {
+                    prefs.edit().putString("filament_sensor_entity", entity).remove("monitor_filament_state").apply()
+                    message(if (entity.isBlank()) "Détection de fin de filament désactivée." else "Capteur enregistré : état ON = filament épuisé.")
+                    refresh()
+                }
+            })
+            root.addView(action("Personnaliser les notifications", false) { showAlertPreferences() })
+            root.addView(action("Plage silencieuse des notifications", false) { showQuietHoursPreferences() })
+            root.addView(action(
+                if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
+                false
+            ) { toggleMonitoring() })
+    
+            root.addView(label("La surveillance utilise un service Android au premier plan et continue en arrière-plan. Android 15 limite ce type de service à 6 h par période de 24 h ; si le système l’arrête, rouvre l'application pour réactiver la surveillance.", 11f, Color.LTGRAY))
+    
+            root.addView(gap(12))
+    
+            root.addView(label("SURVEILLANCE LAN DIRECTE — LECTURE SEULE", 15f, Color.CYAN, true))
+            printerLanText = label(
+                "Statut LAN direct désactivé par sécurité : le bootstrap Anycubic transmet actuellement un jeton en HTTP non chiffré. Aucun contact avec l'imprimante.",
+                14f,
+                Color.WHITE
+            )
+            root.addView(printerLanText)
+            root.addView(action("Pourquoi le statut LAN direct est désactivé ?", false) {
+                message("Le bootstrap Anycubic /info → /ctrl utilise HTTP non chiffré. Le certificat MQTT ne protège pas cet échange. Aucun appel n'est envoyé à l'imprimante.")
+            })
+            root.addView(label(
+                "Le certificat client seul ne sécurise pas le bootstrap HTTP. Le statut restera bloqué tant qu'un échange initial chiffré et authentifié n'aura pas été vérifié.",
+                12f,
+                Color.LTGRAY
+            ))
+            root.addView(gap(14))
+    
+    
+        } else {
+            val selectedModel = selectedPrinterModel()
+            root.addView(label(
+                if (selectedModel?.technology == "resin")
+                    "Profil Photon résine sélectionné. Les commandes FDM sont masquées. Configure les entités de cette machine dans Home Assistant pour afficher sa télémétrie."
+                else
+                    "Profil Anycubic sélectionné. Les commandes Kobra X sont désactivées pour éviter d'envoyer des ordres au mauvais modèle. Configure les entités Home Assistant de cette imprimante pour afficher ses données.",
+                12f, Color.LTGRAY
+            ))
+            root.addView(action("Configurer les entités Home Assistant", true) { showPrinterEntityConfig() })
+            root.addView(action("Actualiser les données de cette imprimante", false) { refresh() })
+        }
 
         root = pages.getValue("Impression")
         root.addView(label("COMMANDES", 15f, Color.CYAN, true))
@@ -2593,6 +2610,63 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
+        if (!isKobraXPrinterSelected() && !isOfflineMode()) {
+            if (!::statusText.isInitialized || refreshInFlight) return
+            refreshInFlight = true
+            statusText.text = "Lecture du profil Home Assistant…"
+            if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : vérification…"
+            if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : vérification…"
+            thread {
+                try {
+                    val apiResponse = http.newCall(request("/api/")).execute()
+                    val apiBody = apiResponse.body?.string().orEmpty()
+                    if (!apiResponse.isSuccessful) throw IOException("API Home Assistant " + apiResponse.code + " : " + apiBody)
+                    val profile = activePrinterProfile()
+                    val entities = profile?.optJSONObject("entities") ?: JSONObject()
+                    val values = linkedMapOf<String, String>()
+                    val fields = linkedMapOf(
+                        "État" to "status",
+                        "Progression" to "progress",
+                        "Buse" to "nozzle",
+                        "Plateau" to "bed",
+                        "Temps restant" to "remaining",
+                        "Fichier" to "file"
+                    )
+                    for ((label, key) in fields) {
+                        val entity = entities.optString(key).trim()
+                        if (!entity.matches(Regex("^[a-z_]+\\.[a-zA-Z0-9_]+$"))) continue
+                        try {
+                            val response = http.newCall(request("/api/states/$entity")).execute()
+                            val raw = response.body?.string().orEmpty()
+                            if (response.isSuccessful) values[label] = JSONObject(raw).optString("state", "—")
+                        } catch (_: Exception) {}
+                    }
+                    runOnUiThread {
+                        instanceConnectionText.text = "Home Assistant : connecté"
+                        instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
+                        val printerState = values["État"].orEmpty().lowercase(java.util.Locale.ROOT)
+                        val available = printerState.isNotBlank() && printerState !in setOf("unknown", "unavailable", "none", "offline")
+                        printerConnectionText.text = if (available) "Imprimante : connectée · ${values["État"]}" else "Imprimante : entités non configurées / indisponibles"
+                        printerConnectionText.setTextColor(if (available) Color.rgb(46, 190, 110) else Color.rgb(235, 166, 55))
+                        progress.progress = values["Progression"]?.toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
+                        statusText.text = if (values.isEmpty()) "Aucune entité de télémétrie configurée. Appuie sur « Configurer les entités Home Assistant »." else values.entries.joinToString("\n") { "${it.key} : ${it.value}" }
+                        refreshInFlight = false
+                        prefs.edit().putBoolean("monitor_last_connected", true).apply()
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        instanceConnectionText.text = "Home Assistant : déconnecté / inaccessible"
+                        instanceConnectionText.setTextColor(Color.rgb(235, 80, 80))
+                        printerConnectionText.text = "Imprimante : non vérifiable"
+                        printerConnectionText.setTextColor(paletteMuted())
+                        statusText.text = "Erreur de connexion : ${e.message}"
+                        refreshInFlight = false
+                        prefs.edit().putBoolean("monitor_last_connected", false).apply()
+                    }
+                }
+            }
+            return
+        }
         if (isOfflineMode()) {
             if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
             if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : non vérifié (mode hors ligne)"
@@ -3139,6 +3213,109 @@ class MainActivity : Activity() {
                 if (deleteWhenFinished) file.delete()
             }
         }
+    }
+
+    private fun selectedPrinterModel(): AnycubicPrinterModel? {
+        val profile = activePrinterProfile() ?: return AnycubicPrinterCatalog.find("kobra_x")
+        return AnycubicPrinterCatalog.find(profile.optString("model_id"))
+            ?: AnycubicPrinterCatalog.infer(profile.optString("name"))
+    }
+
+    private fun isKobraXPrinterSelected(): Boolean {
+        // Preserve the original single-printer experience for installations without a saved profile.
+        if (activePrinterProfile() == null &&
+            (prefs.getString("active_printer_profile", "") ?: "").isBlank()) return true
+        return selectedPrinterModel()?.id == "kobra_x"
+    }
+
+    private fun showPrinterEntityConfig() {
+        val profile = activePrinterProfile()
+        if (profile == null) {
+            message("Enregistre d'abord un profil d'imprimante.")
+            return
+        }
+        val fields = linkedMapOf(
+            "status" to "État / statut (sensor.)",
+            "progress" to "Progression en % (sensor.)",
+            "nozzle" to "Température buse (sensor., FDM)",
+            "bed" to "Température plateau (sensor., FDM)",
+            "remaining" to "Temps restant (sensor.)",
+            "file" to "Nom du fichier (sensor.)",
+            "pause" to "Bouton pause (button.)",
+            "resume" to "Bouton reprise (button.)",
+            "stop" to "Bouton arrêt (button.)",
+            "camera" to "Caméra (camera.)"
+        )
+        val defaults = profile.optJSONObject("entities") ?: JSONObject()
+        val inputs = linkedMapOf<String, EditText>()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 8, 22, 8)
+        }
+        panel.addView(label(
+            "Profil : ${profile.optString("name")} · ${profile.optString("model_name", "Anycubic")}\nRenseigne les identifiants réellement présents dans Home Assistant. Laisse vide les fonctions absentes.",
+            12f, Color.DKGRAY
+        ))
+        for ((key, caption) in fields) {
+            val input = EditText(this).apply {
+                hint = caption
+                setSingleLine(true)
+                setText(defaults.optString(key, ""))
+                textSize = 13f
+            }
+            inputs[key] = input
+            panel.addView(input)
+        }
+        val scroll = ScrollView(this).apply { addView(panel) }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Entités Home Assistant")
+            .setView(scroll)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val updatedEntities = JSONObject()
+                val domains = mapOf(
+                    "status" to setOf("sensor", "binary_sensor"),
+                    "progress" to setOf("sensor"),
+                    "nozzle" to setOf("sensor"),
+                    "bed" to setOf("sensor"),
+                    "remaining" to setOf("sensor"),
+                    "file" to setOf("sensor"),
+                    "pause" to setOf("button"),
+                    "resume" to setOf("button"),
+                    "stop" to setOf("button"),
+                    "camera" to setOf("camera")
+                )
+                for ((key, input) in inputs) {
+                    val entity = input.text.toString().trim()
+                    if (entity.isBlank()) continue
+                    val domain = entity.substringBefore('.', "")
+                    if (!entity.matches(Regex("^[a-z_]+\\.[a-zA-Z0-9_]+$")) ||
+                        domain !in (domains[key] ?: emptySet())) {
+                        message("Identifiant invalide pour « ${fields[key]} » : $entity")
+                        return@setOnClickListener
+                    }
+                    updatedEntities.put(key, entity)
+                }
+                val all = readPrinterProfiles()
+                val saved = org.json.JSONArray()
+                for (i in 0 until all.length()) {
+                    val item = all.optJSONObject(i) ?: continue
+                    if (item.optString("name").equals(profile.optString("name"), true)) {
+                        item.put("entities", updatedEntities)
+                    }
+                    saved.put(item)
+                }
+                prefs.edit().putString("printer_profiles", saved.toString()).apply()
+                dialog.dismiss()
+                buildUi()
+                refresh()
+                message("Entités enregistrées pour « ${profile.optString("name")} ».")
+            }
+        }
+        dialog.show()
     }
 
     private fun readPrinterProfiles(): org.json.JSONArray = try {
