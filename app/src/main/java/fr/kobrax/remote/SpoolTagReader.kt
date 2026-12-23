@@ -256,9 +256,9 @@ object SpoolTagReader {
             val main = sequence[1]
             val aux = if (sequence.size > 2) sequence[2] else null
             fun value(map: CBORObject?, key: Int): CBORObject? {
-                if (map == null || !map.isMap) return null
+                if (map == null) return null
                 val keyObject = CBORObject.FromObject(key)
-                return if (map.ContainsKey(keyObject)) map[keyObject] else null
+                return try { if (map.ContainsKey(keyObject)) map[keyObject] else null } catch (_: Exception) { null }
             }
             fun string(map: CBORObject?, key: Int): String =
                 try { value(map, key)?.AsString().orEmpty() } catch (_: Exception) { "" }
@@ -536,13 +536,19 @@ object SpoolTagReader {
         if (text.isEmpty()) return null
         try {
             val source = JSONObject(text)
-            return JSONObject()
-                .put("format", source.optString("format", "NDEF générique"))
-                .put("brand", source.optString("brand", source.optString("manufacturer")))
+            val color = source.optString("color", source.optString("color_hex", source.optString("colorHex")))
+            val result = JSONObject()
+                .put("format", source.optString("format", source.optString("protocol", "NDEF générique")))
+                .put("brand", source.optString("brand", source.optString("manufacturer", source.optString("vendor"))))
                 .put("sku", source.optString("sku", source.optString("SKU")))
-                .put("material", source.optString("material", source.optString("type")))
-                .put("color", source.optString("color"))
-                .put("weight_g", source.opt("weight_g") ?: source.opt("weight") ?: JSONObject.NULL)
+                .put("material", source.optString("material", source.optString("type", source.optString("material_name", source.optString("filament_type")))))
+                .put("color", if (color.matches(Regex("(?i)[0-9a-f]{6}([0-9a-f]{2})?"))) "#" + color else color)
+                .put("weight_g", source.opt("weight_g") ?: source.opt("weight") ?: source.opt("remaining_weight_g") ?: JSONObject.NULL)
+            val minTemp = source.opt("min_temp") ?: source.opt("min_print_temperature")
+            val maxTemp = source.opt("max_temp") ?: source.opt("max_print_temperature")
+            if (minTemp != null && minTemp != JSONObject.NULL) result.put("nozzle_temp_min_c", minTemp.toString().toDoubleOrNull() ?: JSONObject.NULL)
+            if (maxTemp != null && maxTemp != JSONObject.NULL) result.put("nozzle_temp_max_c", maxTemp.toString().toDoubleOrNull() ?: JSONObject.NULL)
+            return result
         } catch (_: Exception) { }
         val fields = linkedMapOf<String, String>()
         text.split(Regex("[;,&\\n\\r]")).forEach { part ->
