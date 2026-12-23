@@ -49,7 +49,7 @@ object FilamentStockSync {
         val inventory = try {
             JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]")
         } catch (_: Exception) { JSONArray() }
-        val activeId = prefs.getString(activeSpoolPreferenceKey(printerName), "") ?: ""
+        var activeId = prefs.getString(activeSpoolPreferenceKey(printerName), "") ?: ""
         if (!isPrinting) {
             prefs.edit().remove("filament_sync_last_key").remove("filament_sync_last_g")
                 .putBoolean("filament_sync_was_printing", false).apply()
@@ -57,13 +57,13 @@ object FilamentStockSync {
         }
         if (activeId.isBlank()) return Result(message = "Aucune bobine chargée dans l'application.")
         val printer = printerName.trim().ifBlank { "Kobra X" }
-        val key = printer + "|" + activeId + "|" + jobKey.trim().take(180)
+        // Keep the consumption baseline tied to the print, not the physical spool.
+        // This allows an automatic spool rollover without losing the next sensor delta.
+        val key = printer + "|" + jobKey.trim().take(180)
         val previousKey = prefs.getString("filament_sync_last_key", "") ?: ""
         val previousValue = prefs.getFloat("filament_sync_last_g", -1f).toDouble()
         val hasPrevious = previousKey == key && previousValue >= 0.0 && !newPrintDetected
         if (!hasPrevious || newPrintDetected) {
-            // Establish a fresh baseline at the first sample of each job. This avoids
-            // treating a lifetime-total sensor as if it were reset for every print.
             prefs.edit().putString("filament_sync_last_key", key)
                 .putFloat("filament_sync_last_g", consumedGrams.toFloat())
                 .putBoolean("filament_sync_was_printing", true).apply()
@@ -74,29 +74,74 @@ object FilamentStockSync {
             .putFloat("filament_sync_last_g", consumedGrams.toFloat())
             .putBoolean("filament_sync_was_printing", true).apply()
         if (delta <= 0.0001) return Result(message = "Aucune nouvelle consommation.")
-        // Reject abrupt sensor jumps; the next valid sample becomes the new baseline.
         if (delta > 100.0) return Result(message = "Variation capteur anormale ignorée.")
-        var targetIndex = -1
-        var target: JSONObject? = null
-        for (i in 0 until inventory.length()) {
-            val item = inventory.optJSONObject(i) ?: continue
-            if (item.optString("id") == activeId) {
-                targetIndex = i
-                target = item
-                break
+
+        fun findSpool(id: String): Pair<Int, JSONObject>? {
+            for (i in 0 until inventory.length()) {
+                val item = inventory.optJSONObject(i) ?: continue
+                if (item.optString("id") == id) return i to item
             }
+            return null
         }
-        if (target == null) {
+        fun sameFilament(a: JSONObject, b: JSONObject): Boolean {
+            fun normalized(value: String) = value.trim().lowercase(Locale.ROOT)
+                .replace(Regex("\\s+"), " ")
+            val diameterA = a.optDouble("diameter_mm", 1.75)
+            val diameterB = b.optDouble("diameter_mm", 1.75)
+            return normalized(a.optString("name")) == normalized(b.optString("name")) &&
+                normalized(a.optString("material")) == normalized(b.optString("material")) &&
+                normalized(a.optString("color")) == normalized(b.optString("color")) &&
+                normalized(a.optString("slicer_profile")) == normalized(b.optString("slicer_profile")) &&
+                kotlin.math.abs(diameterA - diameterB) < 0.001
+        }
+
+        var current = findSpool(activeId)
+        if (current == null) {
             prefs.edit().remove(activeSpoolPreferenceKey(printerName))
                 .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
             return Result(message = "La bobine chargée n'existe plus dans le stock.")
         }
-        val remaining = target.optDouble("remaining_g", 0.0).coerceAtLeast(0.0)
-        val actualDeduction = minOf(delta, remaining)
-        val newRemaining = (remaining - actualDeduction).coerceAtLeast(0.0)
-        target.put("remaining_g", newRemaining)
-        inventory.put(targetIndex, target)
+        val originalSpool = current.second
+        var remainingDelta = delta
+        var totalDeducted = 0.0
+        var lastRemaining = 0.0
+        var switchedNames = mutableListOf<String>()
+        var safety = 0
+        while (remainingDelta > 0.0001 && safety++ < inventory.length() + 1) {
+            val (index, spool) = current
+            val available = spool.optDouble("remaining_g", 0.0).coerceAtLeast(0.0)
+            val deduction = minOf(remainingDelta, available)
+            val after = (available - deduction).coerceAtLeast(0.0)
+            spool.put("remaining_g", after)
+            inventory.put(index, spool)
+            totalDeducted += deduction
+            remainingDelta -= deduction
+            lastRemaining = after
+            if (after > 0.0001) break
+
+            val next = (0 until inventory.length()).mapNotNull { i ->
+                val candidate = inventory.optJSONObject(i) ?: return@mapNotNull null
+                if (candidate.optString("id") == spool.optString("id")) null else
+                    if (candidate.optDouble("remaining_g", 0.0) > 0.0001 && sameFilament(originalSpool, candidate))
+                        i to candidate else null
+            }.firstOrNull()
+            if (next == null) break
+            current = next
+            activeId = next.second.optString("id")
+            prefs.edit().putString(activeSpoolPreferenceKey(printerName), activeId).apply()
+            switchedNames.add(
+                next.second.optString("spool_code").takeIf { it.isNotBlank() }
+                    ?: next.second.optString("name") + " · …" + activeId.takeLast(4)
+            )
+        }
         prefs.edit().putString("filament_inventory", inventory.toString()).apply()
-        return Result(actualDeduction, newRemaining, "Stock mis à jour.")
+        val currentSpool = findSpool(activeId)?.second
+        val currentRemaining = currentSpool?.optDouble("remaining_g", 0.0) ?: lastRemaining
+        val switchMessage = if (switchedNames.isEmpty()) "" else
+            " Bobine suivante sélectionnée automatiquement : " + switchedNames.joinToString(", ") + "."
+        val shortageMessage = if (remainingDelta > 0.0001) " Stock des bobines identiques épuisé : ajoute une bobine pour continuer le suivi." else ""
+        return Result(totalDeducted, currentRemaining,
+            String.format(Locale.FRANCE, "%.2f g débités.", totalDeducted) + switchMessage + shortageMessage)
+
     }
 }
