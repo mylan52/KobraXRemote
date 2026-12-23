@@ -812,7 +812,10 @@ object SpoolTagReader {
     private fun captureOtherMetadata(tag: Tag, raw: JSONObject) {
         NfcB.get(tag)?.let { raw.put("nfc_b", JSONObject().put("application_data_hex", hex(it.applicationData)).put("protocol_info_hex", hex(it.protocolInfo))) }
         NfcF.get(tag)?.let { raw.put("nfc_f", JSONObject().put("system_code_hex", hex(it.systemCode)).put("manufacturer_hex", hex(it.manufacturer))) }
-        NfcBarcode.get(tag)?.let { raw.put("nfc_barcode", JSONObject().put("type", it.type)) }
+        NfcBarcode.get(tag)?.let {
+            val barcode = it.barcode
+            raw.put("nfc_barcode", JSONObject().put("type", it.type).put("barcode_hex", hex(barcode)))
+        }
         raw.put("ndef_formatable_available", NdefFormatable.get(tag) != null)
     }
 
