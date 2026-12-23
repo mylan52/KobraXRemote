@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.2 — 2026-12-23
+
+### Fixed
+- Model selection now updates the suggested printer name for every catalogue entry, not only when the previous item happens to match.
+- The suggested name continues to follow model changes until the user edits it manually.
+- Existing printer tiles now use the current canonical catalogue image instead of retaining an outdated image URL saved in the profile.
+- Kobra X tile now uses a clean, isolated manufacturer product photo showing the complete printer clearly.
+
+### Notes
+- No build or compile was run. Build the Debug APK with Codemagic and test model-name updates and the Kobra X tile image.
+
 ## 1.4.1 — 2026-12-23
 
 ### Added
