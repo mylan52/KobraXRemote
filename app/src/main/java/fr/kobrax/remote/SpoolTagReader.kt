@@ -219,7 +219,7 @@ object SpoolTagReader {
 
     fun decodeNdefMessageBytes(messageBytes: ByteArray, context: Context): JSONObject {
         val raw = JSONObject().put("schema", 1).put("captured_at", System.currentTimeMillis())
-            .put("transport", "NDEF Type 4 via USB CCID")
+            .put("transport", "NDEF message decoder")
             .put("ndef_message_base64", Base64.encodeToString(messageBytes, Base64.NO_WRAP))
         val data = JSONObject().put("format", "NDEF générique").put("brand", "").put("material", "").put("color", "")
         try {
@@ -263,7 +263,7 @@ object SpoolTagReader {
                 }
             }
             raw.put("records", records)
-            if (texts.isNotEmpty()) parseTextPayload(texts.joinToString("\\n"))?.let { mergeDecodedData(data, it) }
+            if (texts.isNotEmpty()) parseTextPayload(texts.joinToString("\n"))?.let { mergeDecodedData(data, it) }
             if (data.optString("material").isNotBlank() || data.optString("brand").isNotBlank()) {
                 data.put("format", data.optString("format").ifBlank { "NDEF décodé" })
             }
