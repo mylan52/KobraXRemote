@@ -1279,7 +1279,7 @@ class MainActivity : Activity() {
             "Poids indiqué : " + weightLabel,
             "UID : " + data.optString("uid").ifBlank { "non fourni" },
             "Données brutes : " + if (data.optBoolean("archive_saved")) "conservées dans les archives" else "non archivées"
-        ).joinToString("\\n")
+        ).joinToString("\n")
         val raw = data.optString("raw_archive_json")
         android.app.AlertDialog.Builder(this).setTitle("Étiquette lue").setMessage(details)
             .setPositiveButton(if (onUse != null && data.optString("material").isNotBlank()) "Préremplir une bobine" else "Copier les informations") { _, _ ->
