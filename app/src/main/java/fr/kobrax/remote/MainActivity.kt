@@ -1334,8 +1334,8 @@ class MainActivity : Activity() {
         } catch (_: Exception) { }
         val rawTrimmed = raw.trim()
         val hasEpcPrefix = rawTrimmed.startsWith("EPC:", true) || rawTrimmed.startsWith("EPC=", true)
-        val compactHex = rawTrimmed.removePrefix("0x").removePrefix("0X")
-            .replace(Regex("(?i)^(EPC|NFC|RAW)[:=]"), "").replace(Regex("[\\s:-]"), "")
+        val compactHex = rawTrimmed.replace(Regex("(?i)^(EPC|NFC|RAW)[:=]"), "")
+            .trim().removePrefix("0x").removePrefix("0X").replace(Regex("[\\s:-]"), "")
         if (compactHex.length in 288..8192 && compactHex.length % 2 == 0 &&
             compactHex.matches(Regex("(?i)[0-9a-f]+"))) {
             val bytes = ByteArray(compactHex.length / 2) { compactHex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
