@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.2 — 2026-12-23
+
+### Changed
+- Rename the Android application to **Any Remote** across the launcher label, dashboard header, assistant, history and diagnostics.
+- Keep the existing application ID (`fr.kobrax.remote`) and stable signing certificate so this update can be installed over the existing app.
+- Add a dedicated signed Release APK workflow for Codemagic and GitHub Actions; retain the Debug workflow.
+
+### Signing note
+- The Release APK uses the repository's existing stable debug keystore for update compatibility. It is suitable for direct testing/sideloading, but is not a production Play Store signing key.
+
 ## 1.5.1 — 2026-12-23
 
 ### Changed
