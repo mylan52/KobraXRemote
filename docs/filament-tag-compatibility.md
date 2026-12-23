@@ -19,7 +19,7 @@ This document describes what Kobra X Remote 1.3.9 can currently read. A detected
 
 Remaining-weight fields are only populated when the tag format contains a current/consumed quantity (TigerTag and OpenPrintTag). Formats that store only the factory spool weight populate nominal_weight_g instead; that value must not be mistaken for current stock.
 
-The app keeps the 20 most recent reads in encrypted local preferences. Each entry contains the timestamp, UID or USB transport, detected technologies, raw NDEF payloads and any memory pages/blocks that the reader could access. Raw data is retained even when decoding fails.
+The app keeps the 100 most recent reads in encrypted local preferences. Each entry contains the timestamp, UID or USB transport, detected technologies, raw NDEF payloads and any memory pages/blocks that the reader could access. Raw data is retained even when decoding fails.
 
 ## Reader limitations
 
