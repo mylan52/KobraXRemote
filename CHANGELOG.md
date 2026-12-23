@@ -1,9 +1,17 @@
 # Changelog
 
+## 1.4.6 — 2026-12-23
+
+### Fixed
+- Correct the default maintenance elapsed-time sensor to match the entity exposed by Anycubic Home Assistant integration v1.5.1: `sensor.anycubic_kobra_x_elapsed_time` (unit: hours, `h`).
+- Update the maintenance settings hint and documentation; users no longer need to manually replace the incorrect `print_time` entity ID.
+
+## 1.4.5 — 2026-12-23
+
 ## 1.4.5 — 2026-12-23
 
 ### Changed
-- Replaced the maintenance counter's primary estimated wall-clock accumulation with the Anycubic integration's per-job elapsed-time sensor (`sensor.anycubic_kobra_x_print_time`), available in integration v1.5.0 and later.
+- Replaced the maintenance counter's primary estimated wall-clock accumulation with the Anycubic integration's per-job elapsed-time sensor (`sensor.anycubic_kobra_x_elapsed_time`), available in integration v1.5.0 and later.
 - The app now accumulates only elapsed-time deltas, detects the sensor reset between prints, captures the final delta on completion, and preserves the existing counter when initializing or changing sources.
 - Added a configurable per-job elapsed-time entity; a cumulative lifetime-hours entity remains the highest-priority source, and wall-clock observation remains an explicit fallback when the per-job sensor is disabled.
 - Paused jobs are treated as active for maintenance time tracking; the elapsed-time sensor itself determines whether the timer advances.
