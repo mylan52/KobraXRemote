@@ -1294,7 +1294,8 @@ class MainActivity : Activity() {
                     val pending = android.app.PendingIntent.getBroadcast(
                         this, candidate.device.deviceId,
                         android.content.Intent(action).setPackage(packageName),
-                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                            (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
                     )
                     manager.requestPermission(candidate.device, pending)
                 }
