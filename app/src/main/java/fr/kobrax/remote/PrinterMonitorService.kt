@@ -428,8 +428,10 @@ class PrinterMonitorService : Service() {
                 val previous = prefs.getString("monitor_service_last_state", "")?.lowercase().orEmpty()
                 val hasBaseline = prefs.getBoolean("monitor_service_has_baseline", false)
                 val normalized = current.lowercase()
-                val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
+                val wasPrinting = previous.contains("printing") || previous.contains("impression") ||
+                    previous.contains("busy") || previous.contains("paused") || previous.contains("pause")
                 val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
+                val isJobActive = isPrintingNow || normalized.contains("paused") || normalized.contains("pause")
                 if (isPrintingNow) {
                     val jobEntity = (prefs.getString("filament_job_entity", "sensor.anycubic_kobra_x_file_name")
                         ?: "sensor.anycubic_kobra_x_file_name").trim()
@@ -448,6 +450,7 @@ class PrinterMonitorService : Service() {
                 val finished = normalized.contains("idle") || normalized.contains("finished") ||
                     normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
                 val maintenanceHoursEntity = MaintenanceTracker.hoursEntity(prefs)
+                val jobTimeEntity = MaintenanceTracker.jobTimeEntity(prefs)
                 val maintenanceNow = System.currentTimeMillis()
                 if (maintenanceHoursEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
                     try {
@@ -455,14 +458,25 @@ class PrinterMonitorService : Service() {
                         val hoursUnit = hoursSensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
                         MaintenanceTracker.syncHoursFromEntity(prefs, hoursSensor.optString("state", ""), hoursUnit)
                     } catch (_: Exception) {
-                        // A configured cumulative HA counter remains authoritative; do not mix it with an estimate.
+                        // A configured cumulative HA counter remains authoritative; do not mix it with another source.
+                    }
+                } else if (jobTimeEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                    try {
+                        val elapsedSensor = stateObject(jobTimeEntity, host, token)
+                        val elapsedUnit = elapsedSensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
+                        MaintenanceTracker.recordJobElapsedTimeSample(
+                            prefs, elapsedSensor.optString("state", ""), elapsedUnit, isJobActive,
+                            completed = hasBaseline && wasPrinting && finished
+                        )
+                    } catch (_: Exception) {
+                        // Do not mix the per-job elapsed sensor with wall-clock estimates.
                     }
                 }
                 MaintenanceTracker.recordPrintObservation(
                     prefs,
-                    isPrintingNow,
+                    isJobActive,
                     maintenanceNow,
-                    accumulate = maintenanceHoursEntity.isBlank(),
+                    accumulate = maintenanceHoursEntity.isBlank() && jobTimeEntity.isBlank(),
                     completed = hasBaseline && wasPrinting && finished
                 )
                 if (hasBaseline && wasPrinting && finished) {
