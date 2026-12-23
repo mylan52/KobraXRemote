@@ -447,10 +447,30 @@ class PrinterMonitorService : Service() {
                 }
                 val finished = normalized.contains("idle") || normalized.contains("finished") ||
                     normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
+                val maintenanceHoursEntity = MaintenanceTracker.hoursEntity(prefs)
+                val maintenanceNow = System.currentTimeMillis()
+                if (maintenanceHoursEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                    try {
+                        val hoursSensor = stateObject(maintenanceHoursEntity, host, token)
+                        val hoursUnit = hoursSensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
+                        MaintenanceTracker.syncHoursFromEntity(prefs, hoursSensor.optString("state", ""), hoursUnit)
+                    } catch (_: Exception) {
+                        // A configured cumulative HA counter remains authoritative; do not mix it with an estimate.
+                    }
+                }
+                MaintenanceTracker.recordPrintObservation(
+                    prefs,
+                    isPrintingNow,
+                    maintenanceNow,
+                    accumulate = maintenanceHoursEntity.isBlank(),
+                    completed = hasBaseline && wasPrinting && finished
+                )
                 if (hasBaseline && wasPrinting && finished) {
+                    MaintenanceTracker.markPrintCompleted(prefs)
                     showAlert("Impression terminée", "La Kobra X est revenue à l'état : $current.", "alert_completed")
                     PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $current.")
                 }
+                checkMaintenanceAlerts()
                 val anomaly = normalized.contains("error") || normalized.contains("failed") ||
                     normalized.contains("fault") || normalized.contains("anomal")
                 if (anomaly && (!hasBaseline || previous != normalized)) {
@@ -557,6 +577,28 @@ class PrinterMonitorService : Service() {
             } finally {
                 pollInFlight = false
                 if (polling) handler.postDelayed(pollTask, POLL_INTERVAL)
+            }
+        }
+    }
+
+    private fun checkMaintenanceAlerts() {
+        val current = MaintenanceTracker.currentHours(prefs)
+        for (task in MaintenanceTracker.tasks(prefs)) {
+            val storageKey = MaintenanceTracker.alertStorageKey(prefs, task.id)
+            val alert = MaintenanceTracker.alertFor(task, current)
+            if (alert == null) {
+                prefs.edit().remove(storageKey).apply()
+                continue
+            }
+            val previous = prefs.getString(storageKey, "") ?: ""
+            if (previous != alert.state && !isWithinQuietHours()) {
+                showAlert(
+                    if (alert.state == "upcoming") "Maintenance à prévoir" else "Maintenance à effectuer",
+                    "${alert.title} · ${alert.message}",
+                    "alert_maintenance"
+                )
+                PrinterHistory.recordEvent(prefs, "maintenance_reminder", "${alert.title} · ${alert.message}")
+                prefs.edit().putString(storageKey, alert.state).apply()
             }
         }
     }
