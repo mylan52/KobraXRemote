@@ -974,6 +974,7 @@ class MainActivity : Activity() {
                 if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             }
             val name = field("Nom / marque", existing?.optString("name").orEmpty())
+            val spoolCode = field("Repère de cette bobine (ex. PLA blanc n°2)", existing?.optString("spool_code").orEmpty())
             val material = field("Matière (PLA, PETG, TPU…)", existing?.optString("material").orEmpty())
             val color = field("Couleur", existing?.optString("color").orEmpty())
             val remaining = field("Poids restant en grammes", existing?.opt("remaining_g")?.toString().orEmpty(), true)
@@ -981,8 +982,8 @@ class MainActivity : Activity() {
             val diameter = field("Diamètre du filament (mm)", existing?.opt("diameter_mm")?.toString() ?: "1.75", true)
             val slicerProfile = field("Profil filament OrcaSlicer (nom exact, facultatif)", existing?.optString("slicer_profile").orEmpty())
             val price = field("Prix en €/kg", existing?.opt("price_per_kg")?.toString().orEmpty(), true)
-            val inputs = listOf(name, material, color, remaining, initial, diameter, slicerProfile, price)
-            listOf("Nom / marque", "Matière", "Couleur", "Stock restant (g)", "Poids initial (g)", "Diamètre (mm)", "Profil OrcaSlicer", "Prix (€/kg)").forEachIndexed { i, title ->
+            val inputs = listOf(name, spoolCode, material, color, remaining, initial, diameter, slicerProfile, price)
+            listOf("Nom / marque", "Repère individuel de la bobine", "Matière", "Couleur", "Stock restant (g)", "Poids initial (g)", "Diamètre (mm)", "Profil OrcaSlicer", "Prix (€/kg)").forEachIndexed { i, title ->
                 panel.addView(label(title, 12f, Color.DKGRAY, true))
                 panel.addView(inputs[i])
             }
@@ -1002,7 +1003,8 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
                 val item = JSONObject().put("id", existing?.optString("id")?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString())
-                    .put("name", title).put("material", material.text.toString().trim().take(40))
+                    .put("name", title).put("spool_code", spoolCode.text.toString().trim().take(60))
+                    .put("material", material.text.toString().trim().take(40))
                     .put("color", color.text.toString().trim().take(40))
                     .put("remaining_g", grams.toDouble()).put("initial_g", initialGrams.toDouble())
                     .put("diameter_mm", diameterMm.toDouble())
@@ -1026,10 +1028,17 @@ class MainActivity : Activity() {
             .firstOrNull { it.optString("id") == activeSpoolId }
         val usageEntity = prefs.getString("filament_usage_sensor_entity", "sensor.anycubic_kobra_x_filament_used")
             ?: "sensor.anycubic_kobra_x_filament_used"
-        val status = if (activeSpool == null) "Aucune bobine chargée" else
-            "Bobine chargée : ${activeSpool.optString("name")} · ${String.format(java.util.Locale.FRANCE, "%.1f g", activeSpool.optDouble("remaining_g"))} restants"
+        val stockSpools = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            .filter { it.optString("id") != activeSpoolId }
+        val stockWeight = stockSpools.sumOf { it.optDouble("remaining_g", 0.0).coerceAtLeast(0.0) }
+        val activeLabel = activeSpool?.optString("spool_code")?.takeIf { it.isNotBlank() }
+            ?: activeSpool?.let { "Bobine …${it.optString("id").takeLast(4)}" }
+        val status = if (activeSpool == null) "Aucune bobine chargée dans l'imprimante" else
+            "BOBINE CHARGÉE : ${activeSpool.optString("name")} · ${activeLabel} · ${String.format(java.util.Locale.FRANCE, "%.1f g", activeSpool.optDouble("remaining_g"))} restants"
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 8, 16, 4) }
         panel.addView(label(status, 13f, if (activeSpool == null) Color.LTGRAY else Color.GREEN, true))
+        panel.addView(label("EN STOCK : ${stockSpools.size} bobine(s) non chargée(s) · ${String.format(java.util.Locale.FRANCE, "%.0f g", stockWeight)} disponibles", 12f, Color.CYAN, true))
+        panel.addView(label("Chaque bobine est un exemplaire indépendant, même si plusieurs ont exactement la même marque, matière et couleur. Seule la bobine marquée CHARGÉE est débitée ; les autres restent en stock.", 11f, Color.LTGRAY))
         panel.addView(label("Le stock est déduit à partir des grammes réellement consommés. Active la surveillance en arrière-plan pour une synchronisation automatique ; sinon, utilise « Actualiser les données » pendant l'impression.", 11f, Color.LTGRAY))
         panel.addView(action("Configurer le capteur de consommation", false) {
             val input = EditText(this).apply { setSingleLine(true); setText(usageEntity); hint = "sensor.anycubic_kobra_x_filament_used" }
@@ -1055,8 +1064,9 @@ class MainActivity : Activity() {
             } else {
                 val names = choices.map { item ->
                     item.optString("name") + " · " +
+                        (item.optString("spool_code").takeIf { it.isNotBlank() } ?: "Bobine …${item.optString("id").takeLast(4)}") + " · " +
                         String.format(java.util.Locale.FRANCE, "%.0f g", item.optDouble("remaining_g")) +
-                        if (item.optString("id") == activeSpoolId) " · CHARGÉE" else ""
+                        if (item.optString("id") == activeSpoolId) " · CHARGÉE" else " · EN STOCK"
                 }.toTypedArray()
                 android.app.AlertDialog.Builder(this).setTitle("Quelle bobine est chargée sur $activePrinterName ?")
                     .setItems(names) { _, selected ->
@@ -1084,11 +1094,13 @@ class MainActivity : Activity() {
         val labels = (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.let { item ->
             val grams = String.format(java.util.Locale.FRANCE, "%.0f g", item.optDouble("remaining_g"))
             val price = String.format(java.util.Locale.FRANCE, "%.2f €/kg", item.optDouble("price_per_kg"))
-            (if (item.optString("id") == activeSpoolId) "● CHARGÉE · " else "") +
-                "${item.optString("name")} · ${item.optString("material")} · ${item.optString("color")} · " +
+            (if (item.optString("id") == activeSpoolId) "● CHARGÉE · " else "EN STOCK · ") +
+                "${item.optString("name")} · " +
+                (item.optString("spool_code").takeIf { it.isNotBlank() } ?: "Bobine …${item.optString("id").takeLast(4)}") + " · " +
+                "${item.optString("material")} · ${item.optString("color")} · " +
                 String.format(java.util.Locale.FRANCE, "%.2f mm", item.optDouble("diameter_mm", 1.75)) + " · $grams · $price"
         } }.toTypedArray()
-        val listDialog = android.app.AlertDialog.Builder(this).setTitle("Bobines enregistrées (" + labels.size + ")")
+        val listDialog = android.app.AlertDialog.Builder(this).setTitle("Toutes les bobines · ${items.length()} exemplaire(s) · ${stockSpools.size} en stock")
             .setItems(labels) { _, selected ->
                 val item = items.optJSONObject(selected) ?: return@setItems
                 android.app.AlertDialog.Builder(this).setTitle(item.optString("name"))
@@ -1120,10 +1132,10 @@ class MainActivity : Activity() {
                         }
                     }.setNegativeButton("Fermer", null).show()
             }.setNegativeButton("Fermer", null).setPositiveButton("Ajouter une bobine") { _, _ -> addOrEdit() }.create()
-        android.app.AlertDialog.Builder(this).setTitle("Stock de filament")
+        android.app.AlertDialog.Builder(this).setTitle("Bobines chargées et stock")
             .setView(panel).setNegativeButton("Fermer", null)
-            .setPositiveButton("Gérer les bobines") { _, _ -> listDialog.show() }
-            .setNeutralButton("Ajouter une bobine") { _, _ -> addOrEdit() }.show()
+            .setPositiveButton("Voir / charger une bobine") { _, _ -> listDialog.show() }
+            .setNeutralButton("Ajouter un exemplaire") { _, _ -> addOrEdit() }.show()
     }
     private fun estimatedFinishLabel(rawValue: String): String {
         val raw = rawValue.trim().lowercase()
