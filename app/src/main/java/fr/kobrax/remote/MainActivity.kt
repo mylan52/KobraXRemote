@@ -1106,6 +1106,188 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun showNfcSpoolReader(onDecoded: (JSONObject) -> Unit) {
+        val input = EditText(this).apply {
+            hint = "Données envoyées par le lecteur USB-C en mode clavier"
+            setSingleLine(true)
+            textSize = 14f
+        }
+        val adapter = nfcAdapter
+        val nfcStatus = when {
+            adapter == null -> "NFC intégré : non disponible sur cet appareil."
+            !adapter.isEnabled -> "NFC intégré : présent mais désactivé dans les réglages Android."
+            else -> "NFC intégré : prêt. Approche une étiquette ACE du téléphone."
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 8, 20, 4)
+            addView(label(nfcStatus, 12f, Color.LTGRAY))
+            addView(label("Lecteur externe : branche un lecteur USB-C/OTG configuré en clavier (HID), place le curseur dans le champ et scanne. Les lecteurs USB CCID/PC-SC nécessitent un modèle et un pilote dédiés.", 11f, Color.LTGRAY))
+            addView(input)
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Lire une étiquette de bobine")
+            .setView(panel)
+            .setPositiveButton("Décoder USB", null)
+            .setNegativeButton("Fermer", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val decoded = parseUsbSpoolPayload(input.text.toString().trim())
+                if (decoded == null) {
+                    message("Données USB non reconnues. Le lecteur doit transmettre les données de l'étiquette, pas seulement son UID.")
+                } else {
+                    stopNfcReader()
+                    dialog.dismiss()
+                    onDecoded(decoded)
+                }
+            }
+        }
+        dialog.setOnDismissListener { stopNfcReader() }
+        dialog.show()
+        if (adapter != null && adapter.isEnabled) {
+            try {
+                adapter.enableReaderMode(this, { tag ->
+                    val decoded = readSpoolNfcTag(tag)
+                    runOnUiThread {
+                        stopNfcReader()
+                        if (dialog.isShowing) dialog.dismiss()
+                        if (decoded != null) onDecoded(decoded)
+                        else message("Étiquette détectée, mais format non reconnu. Les tags Anycubic ACE compatibles sont pris en charge.")
+                    }
+                }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null)
+                nfcReaderActive = true
+            } catch (e: Exception) {
+                message("Impossible d'activer le lecteur NFC : " + (e.message ?: "erreur Android"))
+            }
+        }
+    }
+
+    private fun stopNfcReader() {
+        if (!nfcReaderActive) return
+        try { nfcAdapter?.disableReaderMode(this) } catch (_: Exception) { }
+        nfcReaderActive = false
+    }
+
+    private fun readSpoolNfcTag(tag: Tag): JSONObject? {
+        val uid = tag.id?.joinToString("") { "%02X".format(it) }.orEmpty()
+        val nfc = NfcA.get(tag)
+        if (nfc != null) {
+            try {
+                nfc.connect()
+                val memory = ByteArray(128)
+                for (page in 4..28 step 4) {
+                    val block = nfc.transceive(byteArrayOf(0x30, page.toByte()))
+                    if (block.size < 16) throw IOException("Réponse NFC incomplète")
+                    System.arraycopy(block, 0, memory, page * 4, 16)
+                }
+                nfc.close()
+                fun ascii(offset: Int, length: Int): String =
+                    String(memory, offset, length, Charsets.US_ASCII).trim('\u0000', ' ', '\u0001', '\u007F')
+                val sku = ascii(20, 12)
+                val brand = ascii(40, 4)
+                val material = ascii(60, 4)
+                val red = memory[81].toInt() and 0xFF
+                val green = memory[82].toInt() and 0xFF
+                val blue = memory[83].toInt() and 0xFF
+                val weight = (memory[124].toInt() and 0xFF) or ((memory[125].toInt() and 0xFF) shl 8)
+                if (sku.isNotBlank() || material.isNotBlank()) {
+                    return JSONObject()
+                        .put("format", "Anycubic ACE")
+                        .put("uid", uid)
+                        .put("sku", sku)
+                        .put("brand", brand)
+                        .put("material", material)
+                        .put("color", "#%02X%02X%02X".format(red, green, blue))
+                        .put("weight_g", if (weight in 1..20000) weight else JSONObject.NULL)
+                }
+            } catch (_: Exception) {
+                try { nfc.close() } catch (_: Exception) { }
+            }
+        }
+        try {
+            val ndef = Ndef.get(tag)
+            if (ndef != null) {
+                ndef.connect()
+                val records = ndef.ndefMessage?.records.orEmpty()
+                val text = records.joinToString("\n") { record ->
+                    val payload = record.payload ?: byteArrayOf()
+                    if (record.tnf == 1 && record.type.contentEquals(byteArrayOf(0x54))) {
+                        val langLength = if (payload.isNotEmpty()) payload[0].toInt() and 0x3F else 0
+                        String(payload, (1 + langLength).coerceAtMost(payload.size),
+                            (payload.size - 1 - langLength).coerceAtLeast(0), Charsets.UTF_8)
+                    } else String(payload, Charsets.UTF_8)
+                }.trim()
+                ndef.close()
+                if (text.isNotBlank()) {
+                    val parsed = parseUsbSpoolPayload(text)
+                    if (parsed != null) return parsed.put("uid", uid)
+                    return JSONObject().put("format", "NDEF").put("uid", uid).put("raw", text)
+                }
+            }
+        } catch (_: Exception) { }
+        return null
+    }
+
+    private fun parseUsbSpoolPayload(raw: String): JSONObject? {
+        if (raw.isBlank()) return null
+        try {
+            val json = JSONObject(raw)
+            val result = JSONObject()
+                .put("format", json.optString("format", "Données USB"))
+                .put("sku", json.optString("sku", json.optString("SKU")))
+                .put("brand", json.optString("brand", json.optString("manufacturer")))
+                .put("material", json.optString("material", json.optString("type")))
+                .put("color", json.optString("color"))
+                .put("weight_g", json.opt("weight_g") ?: json.opt("weight") ?: JSONObject.NULL)
+                .put("raw", raw)
+            if (result.optString("material").isNotBlank() || result.optString("sku").isNotBlank()) return result
+        } catch (_: Exception) { }
+        val fields = linkedMapOf<String, String>()
+        raw.split(Regex("[;,&\\n\\r]")).forEach { part ->
+            val pair = part.split("=", ":", limit = 2)
+            if (pair.size == 2) fields[pair[0].trim().lowercase(java.util.Locale.ROOT)] = pair[1].trim()
+        }
+        val material = fields["material"] ?: fields["type"] ?: ""
+        val sku = fields["sku"] ?: ""
+        if (material.isBlank() && sku.isBlank()) return null
+        return JSONObject()
+            .put("format", "Données USB")
+            .put("sku", sku)
+            .put("brand", fields["brand"] ?: fields["manufacturer"] ?: "")
+            .put("material", material)
+            .put("color", fields["color"] ?: "")
+            .put("weight_g", fields["weight_g"] ?: fields["weight"] ?: JSONObject.NULL)
+            .put("raw", raw)
+    }
+
+    private fun showDecodedSpoolTag(data: JSONObject, onUse: (() -> Unit)? = null) {
+        val weightValue = data.opt("weight_g")?.toString()?.takeUnless { it == "null" } ?: ""
+        val weightLabel = if (weightValue.isBlank()) "non indiqué" else "$weightValue g"
+        val details = listOf(
+            "Format : " + data.optString("format", "inconnu"),
+            "Fabricant : " + data.optString("brand").ifBlank { "non indiqué" },
+            "Matière : " + data.optString("material").ifBlank { "non indiquée" },
+            "Couleur : " + data.optString("color").ifBlank { "non indiquée" },
+            "SKU : " + data.optString("sku").ifBlank { "non indiqué" },
+            "Poids indiqué : " + weightLabel,
+            "UID : " + data.optString("uid").ifBlank { "non fourni" }
+        ).joinToString("\n")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Étiquette lue")
+            .setMessage(details)
+            .setPositiveButton(if (onUse != null) "Préremplir une bobine" else "Copier les informations") { _, _ ->
+                if (onUse != null) onUse() else {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Étiquette filament", details))
+                    message("Informations de l'étiquette copiées.")
+                }
+            }
+            .setNegativeButton("Fermer", null)
+            .show()
+    }
+
     private fun showAceFilamentInventory() {
         scanAceSlotsAndPrompt(force = true)
         if (isOfflineMode()) {
