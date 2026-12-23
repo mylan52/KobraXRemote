@@ -111,7 +111,11 @@ workflows:
           : "${ANYREMOTE_STORE_PASSWORD:?Missing secure Codemagic variable ANYREMOTE_STORE_PASSWORD}"
           : "${ANYREMOTE_KEY_ALIAS:?Missing secure Codemagic variable ANYREMOTE_KEY_ALIAS}"
           : "${ANYREMOTE_KEY_PASSWORD:?Missing secure Codemagic variable ANYREMOTE_KEY_PASSWORD}"
-          printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 --decode > app/anyremote-release.keystore
+          if [ "$(uname -s)" = "Darwin" ]; then
+            printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 -D > app/anyremote-release.keystore
+          else
+            printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 --decode > app/anyremote-release.keystore
+          fi
           test -s app/anyremote-release.keystore
           chmod 600 app/anyremote-release.keystore
 
