@@ -44,7 +44,7 @@ object SpoolTagReader {
         captureNdef(tag, raw, data)
         captureNfcA(tag, raw)
         captureUltralight(tag, raw, data, context)
-        captureNfcV(tag, raw)
+        captureNfcV(tag, raw, data, context)
         captureIsoDep(tag, raw)
         captureIsoDepNdef(tag, raw, data, context)
         captureClassicMetadata(tag, raw, data)
@@ -98,7 +98,7 @@ object SpoolTagReader {
                                 parseTextPayload(textPayload)?.let { mergeDecodedData(data, it) }
                             } else decodeOpenTag3d(payload, data)
                         }
-                        "application/vnd.opentag3d", "application/json" ->
+                        "application/vnd.opentag3d", "application/json", "application/vnd.openspool+json", "application/openspool+json", "application/vnd.openspool" ->
                             parseTextPayload(String(payload, Charsets.UTF_8))?.let { mergeDecodedData(data, it) }
                     }
                 }
@@ -163,17 +163,21 @@ object SpoolTagReader {
                 pagesRead += response.size / 4
                 page += 4
             }
+            val memory = bytes.toByteArray()
             raw.put("mifare_ultralight", JSONObject()
                 .put("type", tech.type)
                 .put("pages_read", pagesRead)
-                .put("memory_base64", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)))
-            if (!decodeTigerTag(bytes.toByteArray(), data, context)) decodeAnycubicAce(bytes.toByteArray(), data)
+                .put("memory_base64", Base64.encodeToString(memory, Base64.NO_WRAP)))
+            decodeType2Ndef(memory, raw, data, context)
+            if (!decodeTigerTag(memory, data, context)) decodeAnycubicAce(memory, data)
         } catch (e: Exception) {
             raw.put("mifare_ultralight", JSONObject()
                 .put("pages_read", pagesRead)
                 .put("partial_memory_base64", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
                 .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
-            if (!decodeTigerTag(bytes.toByteArray(), data, context)) decodeAnycubicAce(bytes.toByteArray(), data)
+            val partialMemory = bytes.toByteArray()
+            decodeType2Ndef(partialMemory, raw, data, context)
+            if (!decodeTigerTag(partialMemory, data, context)) decodeAnycubicAce(partialMemory, data)
         } finally {
             try { tech.close() } catch (_: Exception) { }
         }
@@ -508,9 +512,10 @@ object SpoolTagReader {
         data.put("openprinttag_regions", regionCount)
     }
 
-    private fun captureNfcV(tag: Tag, raw: JSONObject) {
+    private fun captureNfcV(tag: Tag, raw: JSONObject, data: JSONObject, context: Context) {
         val tech = NfcV.get(tag) ?: return
         val blocks = JSONArray()
+        val memory = java.io.ByteArrayOutputStream()
         try {
             tech.connect()
             try {
@@ -526,6 +531,7 @@ object SpoolTagReader {
                 if (response.isEmpty()) break
                 val entry = JSONObject().put("block", block).put("response_hex", hex(response))
                 blocks.put(entry)
+                if (response.size > 1) memory.write(response, 1, response.size - 1)
                 totalBytes += response.size
                 if ((response[0].toInt() and 0x01) != 0) break
             }
@@ -533,6 +539,7 @@ object SpoolTagReader {
                 .put("dsf_id_hex", hex(tech.dsfId))
                 .put("max_transceive_length", tech.maxTransceiveLength)
                 .put("blocks", blocks))
+            decodeType5Ndef(memory.toByteArray(), raw, data, context)
         } catch (e: Exception) {
             raw.put("nfc_v", JSONObject()
                 .put("dsf_id_hex", hex(tech.dsfId))
@@ -540,6 +547,47 @@ object SpoolTagReader {
                 .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
         } finally {
             try { tech.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun decodeType2Ndef(memory: ByteArray, raw: JSONObject, data: JSONObject, context: Context) {
+        decodeNdefTlv(memory, 16, raw, data, context, "NFC-A Type 2")
+    }
+
+    private fun decodeType5Ndef(memory: ByteArray, raw: JSONObject, data: JSONObject, context: Context) {
+        if (memory.size < 8 || (memory[0].toInt() and 0xFF) != 0xE1) return
+        val version = memory[1].toInt() and 0xFF
+        val memorySize = (memory[2].toInt() and 0xFF) * 8
+        raw.put("nfc_v_type5_cc", JSONObject().put("version", version)
+            .put("memory_size_bytes", memorySize).put("read_access", (memory[3].toInt() ushr 4) and 0x0F)
+            .put("write_access", memory[3].toInt() and 0x0F))
+        decodeNdefTlv(memory, 4, raw, data, context, "NFC-V Type 5")
+    }
+
+    private fun decodeNdefTlv(memory: ByteArray, start: Int, raw: JSONObject, data: JSONObject, context: Context, source: String) {
+        var index = start.coerceAtLeast(0)
+        while (index < memory.size) {
+            val type = memory[index++].toInt() and 0xFF
+            if (type == 0x00) continue
+            if (type == 0xFE) return
+            if (index >= memory.size) return
+            var length = memory[index++].toInt() and 0xFF
+            if (length == 0xFF) {
+                if (index + 1 >= memory.size) return
+                length = ((memory[index].toInt() and 0xFF) shl 8) or (memory[index + 1].toInt() and 0xFF)
+                index += 2
+            }
+            if (length < 0 || index + length > memory.size) return
+            if (type == 0x03 && length > 0) {
+                val message = memory.copyOfRange(index, index + length)
+                val decoded = decodeNdefMessageBytes(message, context)
+                val decodedData = decoded.optJSONObject("data")
+                if (decodedData != null) mergeDecodedData(data, decodedData)
+                val decodedRaw = decoded.optJSONObject("raw") ?: JSONObject()
+                raw.put("ndef_tlv_source", source).put("ndef_tlv", decodedRaw)
+                return
+            }
+            index += length
         }
     }
 
