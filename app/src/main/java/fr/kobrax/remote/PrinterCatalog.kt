@@ -68,7 +68,7 @@ object AnycubicPrinterCatalog {
             CDN + "1_a69195eb-55c5-4b4d-8f0c-a7d569b5b730.png?v=1788416039&width=640",
             R.drawable.printer_kobra_3),
         AnycubicPrinterModel("kobra_3_max_combo", "Anycubic Kobra 3 Max Combo", "fdm",
-            CDN + "1_a69195eb-55c5-4b4d-8f0c-a7d569b5b730.png?v=1788416039&width=640",
+            CDN + "K3MaxV2.jpg?v=1796350370&width=640",
             R.drawable.printer_kobra_3_max_v2),
         AnycubicPrinterModel("kobra_2_neo", "Anycubic Kobra 2 Neo", "fdm",
             CDN + "Kobra2Neo.png?v=1788415305&width=640",
