@@ -362,28 +362,19 @@ object SpoolTagReader {
             fun integer(map: CBORObject?, key: Int): Int? =
                 try { value(map, key)?.AsInt32() } catch (_: Exception) { null }
             val stream = java.io.ByteArrayInputStream(payload)
-            val first = CBORObject.Read(stream)
+            val meta = CBORObject.Read(stream)
             val metaEnd = payload.size - stream.available()
-            val declaredMainOffset = integer(first, 0)
-            val declaredMainSize = integer(first, 1)
-            val auxOffset = integer(first, 2)
-            val hasMetaRegion = declaredMainOffset != null || declaredMainSize != null || auxOffset != null
-            val main: CBORObject
-            val aux: CBORObject?
-            var regionCount = 1
-            if (hasMetaRegion) {
-                val mainOffset = (declaredMainOffset ?: metaEnd).coerceIn(metaEnd, payload.size)
-                val mainEnd = (declaredMainSize?.let { mainOffset + it } ?: (auxOffset ?: payload.size))
-                    .coerceIn(mainOffset, payload.size)
-                main = CBORObject.Read(java.io.ByteArrayInputStream(payload.copyOfRange(mainOffset, mainEnd)))
-                aux = if (auxOffset != null && auxOffset in mainEnd..payload.size) {
-                    regionCount++
-                    CBORObject.Read(java.io.ByteArrayInputStream(payload.copyOfRange(auxOffset, payload.size)))
-                } else null
-            } else {
-                main = first
-                aux = null
-            }
+            val mainOffset = (integer(meta, 0) ?: metaEnd).coerceIn(metaEnd, payload.size)
+            val auxOffset = integer(meta, 2)
+            val mainEnd = (integer(meta, 1)?.let { mainOffset + it } ?: (auxOffset ?: payload.size))
+                .coerceIn(mainOffset, payload.size)
+            val main = CBORObject.Read(java.io.ByteArrayInputStream(payload.copyOfRange(mainOffset, mainEnd)))
+            val auxSize = integer(meta, 3)
+            val aux: CBORObject? = if (auxOffset != null && auxOffset in mainEnd..payload.size) {
+                val auxEnd = (auxSize?.let { auxOffset + it } ?: payload.size).coerceIn(auxOffset, payload.size)
+                CBORObject.Read(java.io.ByteArrayInputStream(payload.copyOfRange(auxOffset, auxEnd)))
+            } else null
+            val regionCount = if (aux == null) 1 else 2
             fun string(map: CBORObject?, key: Int): String =
                 try { value(map, key)?.AsString().orEmpty() } catch (_: Exception) { "" }
             fun number(map: CBORObject?, key: Int): Double? =
@@ -391,7 +382,7 @@ object SpoolTagReader {
             fun bytes(map: CBORObject?, key: Int): ByteArray? =
                 try { value(map, key)?.GetByteString() } catch (_: Exception) { null }
 
-            val brand = string(main, 11)
+            val brand = string(main, 12)
             val namedMaterial = string(main, 10)
             val materialType = number(main, 9)?.toInt()
             val materialNames = mapOf(
@@ -430,7 +421,7 @@ object SpoolTagReader {
             number(main, 37)?.let { data.put("bed_temp_min_c", it) }
             number(main, 38)?.let { data.put("bed_temp_max_c", it) }
             number(main, 57)?.let { data.put("drying_temp_c", it) }
-            number(main, 58)?.let { data.put("drying_time_h", it) }
+            number(main, 58)?.let { data.put("drying_time_min", it) }
             string(main, 5).takeIf { it.isNotBlank() }?.let { data.put("serial", it) }
             string(main, 6).takeIf { it.isNotBlank() }?.let { data.put("sku", it) }
             rawOpenPrintTagSummary(data, regionCount)
