@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.4 — 2026-12-24
+
+### Added
+- Add an in-app stable update checker using the public GitHub Releases API.
+- Check for updates automatically at most once every 24 hours, with a manual check in Settings.
+- Display the release notes and let the user download the published APK.
+- Verify the downloaded APK against the SHA-256 checksum published with the release before opening the Android installer.
+- Add a GitHub Actions workflow to build and publish a signed APK plus its checksum when a `v*` tag is pushed.
+
+### Security
+- APK installation is delegated to Android and remains subject to the user’s unknown-app installation permission and Android package-signature verification.
+
 ## 1.5.2 — 2026-12-23
 
 ### Changed
