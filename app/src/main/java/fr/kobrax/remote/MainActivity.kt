@@ -3555,6 +3555,10 @@ class MainActivity : Activity() {
                         return@setOnClickListener
                     }
                 }
+                val selectedSlicerUrl = if (model.id == "kobra_x")
+                    (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/') else ""
+                val selectedSlicerToken = if (model.id == "kobra_x")
+                    prefs.getString("slicer_token", "") ?: "" else ""
                 val profile = JSONObject()
                     .put("name", name)
                     .put("model_id", model.id)
@@ -3563,8 +3567,8 @@ class MainActivity : Activity() {
                     .put("image_url", model.imageUrl)
                     .put("ha_host", newHost)
                     .put("ha_token", newToken)
-                    .put("slicer_url", "")
-                    .put("slicer_token", "")
+                    .put("slicer_url", selectedSlicerUrl)
+                    .put("slicer_token", selectedSlicerToken)
                 current.put(profile)
                 prefs.edit().putString("printer_profiles", current.toString()).apply()
                 addDialog.dismiss()
