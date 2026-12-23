@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.0 — 2026-12-23
+
+### Added
+- USB Host discovery and permission handling for standard CCID smart-card readers (USB class 0x0B).
+- Read-only CCID transport: power-on, sequence-checked APDU exchange, time-extension handling, Type 4 NDEF application/Capability Container/file selection, and bounded NDEF file reads.
+- Reuse the manufacturer/open-format NDEF decoders for messages read through USB CCID.
+- Read-only ISO-DEP Type 4 NDEF fallback on Android NFC when the platform does not expose an Ndef technology object.
+- Expanded NFC discovery to include NFC-A, NFC-B, NFC-F, NFC-V / ISO15693 and NFC barcode polling; archive barcode payload bytes and NFC-V system information.
+- Optional Android USB Host feature declaration; built-in NFC and USB host remain optional device capabilities.
+
+### Limits
+- CCID support is for readers exposing contactless ISO-DEP / Type 4 NDEF cards through APDU exchange; it is not a generic driver for UHF EPC Gen2 or proprietary reader commands.
+- UHF EPC can still be imported from a HID keyboard-wedge reader; direct UHF reader control and USB CDC/vendor-specific protocols require a model-specific driver.
+- NFC-B/F metadata and NFC-V memory capture are conservative; proprietary secure services and protected blocks are not bypassed.
+
 ## 1.3.9 — 2026-12-23
 
 ### Added
