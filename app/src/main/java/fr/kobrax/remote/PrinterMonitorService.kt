@@ -452,7 +452,7 @@ class PrinterMonitorService : Service() {
                 val maintenanceHoursEntity = MaintenanceTracker.hoursEntity(prefs)
                 val jobTimeEntity = MaintenanceTracker.jobTimeEntity(prefs)
                 val maintenanceNow = System.currentTimeMillis()
-                if (maintenanceHoursEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                if (maintenanceHoursEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
                         val hoursSensor = stateObject(maintenanceHoursEntity, host, token)
                         val hoursUnit = hoursSensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
@@ -460,7 +460,7 @@ class PrinterMonitorService : Service() {
                     } catch (_: Exception) {
                         // A configured cumulative HA counter remains authoritative; do not mix it with another source.
                     }
-                } else if (jobTimeEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                } else if (jobTimeEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
                         val elapsedSensor = stateObject(jobTimeEntity, host, token)
                         val elapsedUnit = elapsedSensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
