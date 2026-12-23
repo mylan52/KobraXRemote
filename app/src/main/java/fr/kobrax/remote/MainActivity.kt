@@ -2864,6 +2864,33 @@ class MainActivity : Activity() {
 
                     result[name] = JSONObject(raw).optString("state", "—")
                 }
+                val maintenanceState = (result["État"] ?: "").trim().lowercase(java.util.Locale.ROOT)
+                val maintenancePrinting = maintenanceState.contains("printing") ||
+                    maintenanceState.contains("impression") || maintenanceState.contains("busy")
+                val maintenanceFinished = maintenanceState.contains("idle") ||
+                    maintenanceState.contains("finished") || maintenanceState.contains("complete") ||
+                    maintenanceState.contains("terminé") || maintenanceState.contains("ready")
+                val maintenanceEntity = MaintenanceTracker.hoursEntity(prefs)
+                if (maintenanceEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                    try {
+                        val sensorResponse = http.newCall(request("/api/states/$maintenanceEntity")).execute()
+                        val sensorRaw = sensorResponse.body?.string().orEmpty()
+                        if (sensorResponse.isSuccessful) {
+                            val sensor = JSONObject(sensorRaw)
+                            val unit = sensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
+                            MaintenanceTracker.syncHoursFromEntity(prefs, sensor.optString("state", ""), unit)
+                        }
+                    } catch (_: Exception) {
+                        // Le compteur HA configuré reste prioritaire ; aucune estimation parallèle n'est ajoutée.
+                    }
+                }
+                MaintenanceTracker.recordPrintObservation(
+                    prefs,
+                    maintenancePrinting,
+                    System.currentTimeMillis(),
+                    accumulate = maintenanceEntity.isBlank(),
+                    completed = maintenanceFinished
+                )
                 result["Fin estimée"] = estimatedFinishLabel(result["Temps restant"] ?: "")
                 syncFilamentStockFromRefresh(result)
                 val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
