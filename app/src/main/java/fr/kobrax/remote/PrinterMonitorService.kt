@@ -151,6 +151,46 @@ class PrinterMonitorService : Service() {
         }
     }
 
+    private fun syncAceSlotInventory(host: String, token: String) {
+        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        if (!printerName.contains("Kobra X", ignoreCase = true)) return
+        val cache = try {
+            JSONObject(prefs.getString("ace_slot_cache", "{}") ?: "{}")
+        } catch (_: Exception) { JSONObject() }
+
+        for (slot in 1..4) {
+            val cached = cache.optJSONObject(slot.toString()) ?: JSONObject()
+            var material = cached.optString("material", "")
+            var color = cached.optString("color", "")
+            var remaining = cached.optDouble("remaining_g", -1.0)
+
+            try {
+                val sensor = stateObject("sensor.multi_color_unit_slot_$slot", host, token)
+                val attributes = sensor.optJSONObject("attributes")
+                val detectedMaterial = attributes?.optString("material", "").orEmpty().trim()
+                val detectedColor = attributes?.optString("color", "").orEmpty().trim()
+                if (detectedMaterial.isNotBlank()) material = detectedMaterial
+                if (detectedColor.isNotBlank()) color = detectedColor
+            } catch (_: Exception) {
+                // Preserve last known filament identity when the printer/ACE is offline.
+            }
+
+            try {
+                val weight = stateObject("input_number.bobine_ace_emplacement_${slot}_restant", host, token)
+                    .optString("state", "").replace(',', '.').toDoubleOrNull()
+                if (weight != null && weight.isFinite() && weight >= 0.0) remaining = weight
+            } catch (_: Exception) {
+                // Preserve last known weight if Home Assistant is temporarily unreachable.
+            }
+
+            cache.put(slot.toString(), JSONObject()
+                .put("slot", slot)
+                .put("material", material)
+                .put("color", color)
+                .put("remaining_g", remaining))
+        }
+        prefs.edit().putString("ace_slot_cache", cache.toString()).apply()
+    }
     private fun syncLoadedFilament(
         host: String,
         token: String,
@@ -382,6 +422,8 @@ class PrinterMonitorService : Service() {
         thread {
             try {
                 val current = state("sensor.anycubic_kobra_x_status", host, token)
+                if (!polling) return@thread
+                syncAceSlotInventory(host, token)
                 if (!polling) return@thread
                 val previous = prefs.getString("monitor_service_last_state", "")?.lowercase().orEmpty()
                 val hasBaseline = prefs.getBoolean("monitor_service_has_baseline", false)
