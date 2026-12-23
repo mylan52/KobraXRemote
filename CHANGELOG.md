@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.7 — 2026-12-23
+
+### Fixed
+- Automatically migrate the previously suggested but incorrect `sensor.anycubic_kobra_x_print_time` maintenance setting to the actual Anycubic integration v1.5.1 entity `sensor.anycubic_kobra_x_elapsed_time`.
+- Preserve custom elapsed-time sensor entities; only the obsolete default identifier is migrated.
+- Keep the Kobra X maintenance hour counter based on elapsed-time deltas in hours (`h`).
+
+
 ## 1.4.6 — 2026-12-23
 
 ### Fixed
