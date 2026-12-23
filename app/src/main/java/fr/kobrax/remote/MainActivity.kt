@@ -132,9 +132,12 @@ class MainActivity : Activity() {
         }
         darkTheme = prefs.getBoolean("dark_theme", true)
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
-        monitorActive = prefs.getBoolean("monitor_enabled", false) && !prefs.getBoolean("offline_mode", false)
-        if (!monitorActive && prefs.getBoolean("offline_mode", false)) {
+        monitorActive = prefs.getBoolean("monitor_enabled", false) &&
+            !prefs.getBoolean("offline_mode", false) && isKobraXPrinterSelected()
+        if (!monitorActive && prefs.getBoolean("monitor_enabled", false) &&
+            (prefs.getBoolean("offline_mode", false) || !isKobraXPrinterSelected())) {
             prefs.edit().putBoolean("monitor_enabled", false).apply()
+            stopService(Intent(this, PrinterMonitorService::class.java))
         }
 
         buildUi()
