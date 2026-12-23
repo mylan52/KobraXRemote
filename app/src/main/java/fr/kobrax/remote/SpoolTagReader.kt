@@ -384,6 +384,7 @@ object SpoolTagReader {
 
             val brand = string(main, 12)
             val namedMaterial = string(main, 10)
+            val materialAbbreviation = string(main, 52)
             val materialType = number(main, 9)?.toInt()
             val materialNames = mapOf(
                 0 to "PLA", 1 to "PETG", 2 to "TPU", 3 to "ABS", 4 to "ASA",
@@ -396,13 +397,14 @@ object SpoolTagReader {
                 35 to "PPE", 36 to "PS", 37 to "PSU", 38 to "TPI", 39 to "SBS",
                 40 to "OBC", 41 to "EVA", 42 to "PA612"
             )
-            val material = namedMaterial.ifBlank { materialNames[materialType] ?: "" }
+            val material = namedMaterial.ifBlank { materialAbbreviation.ifBlank { materialNames[materialType] ?: "" } }
             if (material.isBlank()) return
             val colorBytes = bytes(main, 19)
             val color = if (colorBytes != null && colorBytes.size >= 3) {
                 "#" + colorBytes.take(3).joinToString("") { "%02X".format(it) }
             } else ""
             val fullWeight = number(main, 17) ?: number(main, 16)
+            val emptyContainerWeight = number(main, 18)
             val consumed = number(aux, 0) ?: 0.0
             val remaining = fullWeight?.let { (it - consumed).coerceAtLeast(0.0) }
             val fullLengthMm = number(main, 54) ?: number(main, 53)
@@ -413,6 +415,7 @@ object SpoolTagReader {
                 .put("color", color)
             if (remaining != null) data.put("weight_g", remaining)
             if (fullWeight != null) data.put("nominal_weight_g", fullWeight)
+            if (emptyContainerWeight != null) data.put("empty_spool_weight_g", emptyContainerWeight)
             if (consumed > 0) data.put("consumed_weight_g", consumed)
             if (fullLengthMm != null) data.put("filament_length_m", fullLengthMm / 1000.0)
             if (diameter != null) data.put("diameter_mm", diameter)
@@ -423,7 +426,7 @@ object SpoolTagReader {
             number(main, 57)?.let { data.put("drying_temp_c", it) }
             number(main, 58)?.let { data.put("drying_time_min", it) }
             string(main, 5).takeIf { it.isNotBlank() }?.let { data.put("serial", it) }
-            string(main, 6).takeIf { it.isNotBlank() }?.let { data.put("sku", it) }
+            string(main, 6).ifBlank { string(main, 7) }.takeIf { it.isNotBlank() }?.let { data.put("sku", it) }
             rawOpenPrintTagSummary(data, regionCount)
         } catch (_: Exception) {
             // Le payload CBOR non reconnu reste conservé dans l'archive brute.
