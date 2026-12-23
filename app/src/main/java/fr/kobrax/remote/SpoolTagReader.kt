@@ -1,5 +1,6 @@
 package fr.kobrax.remote
 
+import android.content.Context
 import android.nfc.Ndef
 import android.nfc.Tag
 import android.nfc.tech.IsoDep
@@ -24,7 +25,7 @@ object SpoolTagReader {
     private const val MAX_CAPTURE_BYTES = 4096
     private const val MAX_V_BLOCKS = 128
 
-    fun read(tag: Tag): JSONObject {
+    fun read(tag: Tag, context: Context): JSONObject {
         val uid = tag.id?.joinToString("") { "%02X".format(it) }.orEmpty()
         val technologies = JSONArray().apply { tag.techList.forEach { put(it.substringAfterLast('.')) } }
         val raw = JSONObject()
@@ -39,7 +40,7 @@ object SpoolTagReader {
 
         captureNdef(tag, raw, data)
         captureNfcA(tag, raw)
-        captureUltralight(tag, raw, data)
+        captureUltralight(tag, raw, data, context)
         captureNfcV(tag, raw)
         captureIsoDep(tag, raw)
         captureClassicMetadata(tag, raw, data)
@@ -141,7 +142,7 @@ object SpoolTagReader {
         raw.put("nfc_a", meta)
     }
 
-    private fun captureUltralight(tag: Tag, raw: JSONObject, data: JSONObject) {
+    private fun captureUltralight(tag: Tag, raw: JSONObject, data: JSONObject, context: Context) {
         val tech = MifareUltralight.get(tag) ?: return
         val bytes = ArrayList<Byte>()
         var pagesRead = 0
