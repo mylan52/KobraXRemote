@@ -8,7 +8,7 @@ import android.app.Dialog
 import android.os.Bundle
 import android.nfc.NfcAdapter
 import android.nfc.Tag
-import android.nfc.Ndef
+import android.nfc.tech.Ndef
 import android.nfc.tech.NfcA
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -31,6 +31,7 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -1184,7 +1185,7 @@ class MainActivity : Activity() {
             addView(label(nfcStatus, 12f, Color.LTGRAY))
             addView(label("Lecture multi-technologies : NFC-A, NFC-B, NFC-F et NFC-V / ISO15693. Les données accessibles sont archivées même sans décodeur. Les secteurs protégés ne sont pas forcés.", 11f, Color.LTGRAY))
             addView(label("Lecteur externe : clavier HID pour les dumps texte, ou CCID pour les étiquettes NFC Type 4 / ISO-DEP. UHF EPC et les lecteurs propriétaires nécessitent leur protocole matériel.", 11f, Color.LTGRAY))
-            addView(Button(this).apply { text = "Détecter un lecteur USB CCID"; setOnClickListener { startUsbCcidScan(onDecoded) } })
+            addView(Button(this@MainActivity).apply { text = "Détecter un lecteur USB CCID"; setOnClickListener { startUsbCcidScan(onDecoded) } })
             addView(input)
         }
         val dialog = android.app.AlertDialog.Builder(this).setTitle("Lire une étiquette de bobine")
