@@ -12,7 +12,6 @@ import android.nfc.tech.NfcV
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import java.nio.charset.Charset
 import java.util.Locale
 
 /**
@@ -39,7 +38,7 @@ object SpoolTagReader {
 
         captureNdef(tag, raw, data)
         captureNfcA(tag, raw)
-        captureUltralight(tag, raw)
+        captureUltralight(tag, raw, data)
         captureNfcV(tag, raw)
         captureIsoDep(tag, raw)
         captureClassicMetadata(tag, raw)
@@ -83,6 +82,9 @@ object SpoolTagReader {
                     .put("type_hex", hex(record.type))
                     .put("id_hex", hex(record.id))
                     .put("payload_base64", Base64.encodeToString(payload, Base64.NO_WRAP)))
+                if (record.tnf == 2 && String(record.type, Charsets.UTF_8).equals("application/opentag3d", ignoreCase = true)) {
+                    decodeOpenTag3d(payload, data)
+                }
                 val type = record.type ?: ByteArray(0)
                 if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x54))) {
                     val languageLength = if (payload.isNotEmpty()) payload[0].toInt() and 0x3F else 0
@@ -114,7 +116,7 @@ object SpoolTagReader {
         raw.put("nfc_a", meta)
     }
 
-    private fun captureUltralight(tag: Tag, raw: JSONObject) {
+    private fun captureUltralight(tag: Tag, raw: JSONObject, data: JSONObject) {
         val tech = MifareUltralight.get(tag) ?: return
         val bytes = ArrayList<Byte>()
         var pagesRead = 0
@@ -135,6 +137,7 @@ object SpoolTagReader {
                 .put("type", tech.type)
                 .put("pages_read", pagesRead)
                 .put("memory_base64", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)))
+            decodeAnycubicAce(bytes.toByteArray(), data)
         } catch (e: Exception) {
             raw.put("mifare_ultralight", JSONObject()
                 .put("pages_read", pagesRead)
@@ -143,6 +146,84 @@ object SpoolTagReader {
         } finally {
             try { tech.close() } catch (_: Exception) { }
         }
+    }
+
+
+    private fun decodeAnycubicAce(memory: ByteArray, data: JSONObject) {
+        fun ascii(offset: Int, length: Int): String {
+            if (offset >= memory.size) return ""
+            val count = length.coerceAtMost(memory.size - offset)
+            return String(memory, offset, count, Charsets.US_ASCII)
+                .trim('\u0000', ' ', '\u0001', '\u007F')
+        }
+        fun u16le(offset: Int): Int {
+            if (offset < 0 || offset + 1 >= memory.size) return 0
+            return (memory[offset].toInt() and 0xFF) or ((memory[offset + 1].toInt() and 0xFF) shl 8)
+        }
+        val sku = ascii(20, 12)
+        val brand = ascii(40, 16)
+        val material = ascii(60, 16)
+        if (sku.isBlank() || material.isBlank()) return
+        val red = if (memory.size > 83) memory[83].toInt() and 0xFF else 0
+        val green = if (memory.size > 82) memory[82].toInt() and 0xFF else 0
+        val blue = if (memory.size > 81) memory[81].toInt() and 0xFF else 0
+        val diameter = u16le(120)
+        val length = u16le(122)
+        data.put("format", "Anycubic ACE · MIFARE Ultralight")
+            .put("brand", brand.ifBlank { "Anycubic" })
+            .put("sku", sku)
+            .put("material", material)
+            .put("color", "#%02X%02X%02X".format(red, green, blue))
+        if (diameter in 50..500) data.put("diameter_mm", diameter / 100.0)
+        if (length in 1..20000) data.put("filament_length_m", length)
+        val nozzleMin = u16le(96)
+        val nozzleMax = u16le(98)
+        val bedMin = u16le(116)
+        val bedMax = u16le(118)
+        if (nozzleMin in 100..400 && nozzleMax in nozzleMin..450) {
+            data.put("nozzle_temp_min_c", nozzleMin).put("nozzle_temp_max_c", nozzleMax)
+        }
+        if (bedMin in 0..200 && bedMax in bedMin..250) {
+            data.put("bed_temp_min_c", bedMin).put("bed_temp_max_c", bedMax)
+        }
+    }
+
+    private fun decodeOpenTag3d(payload: ByteArray, data: JSONObject) {
+        fun byteAt(offset: Int): Int = if (offset in payload.indices) payload[offset].toInt() and 0xFF else 0
+        fun u16be(offset: Int): Int = (byteAt(offset) shl 8) or byteAt(offset + 1)
+        fun text(offset: Int, length: Int): String {
+            if (offset >= payload.size) return ""
+            val count = length.coerceAtMost(payload.size - offset)
+            return String(payload, offset, count, Charsets.UTF_8).trim('\u0000', ' ', '\u007F')
+        }
+        val version = u16be(0)
+        val material = text(2, 5)
+        val modifier = text(7, 5)
+        val brand = text(12, 16)
+        val colorName = text(0x1C, 32)
+        val red = byteAt(0x3C)
+        val green = byteAt(0x3D)
+        val blue = byteAt(0x3E)
+        val serial = text(0x4C, 32)
+        val sku = text(0x6C, 16)
+        if (material.isBlank() || version == 0) return
+        data.put("format", "OpenTag3D v" + String.format(Locale.ROOT, "%.3f", version / 1000.0))
+            .put("brand", brand)
+            .put("material", (material + if (modifier.isBlank()) "" else "-" + modifier))
+            .put("color", if (red == 0 && green == 0 && blue == 0) colorName else "#%02X%02X%02X".format(red, green, blue))
+            .put("color_name", colorName)
+            .put("serial", serial)
+            .put("sku", sku)
+        val diameter = u16be(0x8C)
+        val nozzle = byteAt(0x90) * 5
+        val bed = byteAt(0x94) * 5
+        val targetWeight = u16be(0x9E)
+        val measuredWeight = u16be(0xA4)
+        if (diameter in 500..5000) data.put("diameter_mm", diameter / 1000.0)
+        if (nozzle in 50..400) data.put("nozzle_temp_c", nozzle)
+        if (bed in 0..200) data.put("bed_temp_c", bed)
+        if (targetWeight in 1..20000) data.put("weight_g", targetWeight)
+        if (measuredWeight in 1..20000) data.put("measured_weight_g", measuredWeight)
     }
 
     private fun captureNfcV(tag: Tag, raw: JSONObject) {
