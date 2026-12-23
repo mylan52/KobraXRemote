@@ -73,6 +73,7 @@ object MaintenanceTracker {
             .putFloat(key(prefs, "total_hours"), value.toFloat())
             .remove(key(prefs, "last_observation_ms"))
             .remove(key(prefs, "last_observation_printing"))
+            .remove(key(prefs, "hours_source_offset"))
             .apply()
     }
 
@@ -81,13 +82,16 @@ object MaintenanceTracker {
         prefs: SharedPreferences,
         isPrinting: Boolean,
         nowMillis: Long = System.currentTimeMillis(),
-        maxGapMillis: Long = 180_000L
+        maxGapMillis: Long = 180_000L,
+        accumulate: Boolean = true,
+        completed: Boolean = false
     ) {
         val lastKey = key(prefs, "last_observation_ms")
         val printingKey = key(prefs, "last_observation_printing")
         val last = prefs.getLong(lastKey, 0L)
         val wasPrinting = prefs.getBoolean(printingKey, false)
-        if (last > 0L && wasPrinting && nowMillis > last) {
+        if (completed && last > 0L && wasPrinting && !isPrinting) markPrintCompleted(prefs)
+        if (accumulate && last > 0L && wasPrinting && nowMillis > last) {
             val elapsed = nowMillis - last
             if (elapsed <= maxGapMillis) {
                 val addedHours = elapsed.toDouble() / 3_600_000.0
@@ -247,6 +251,9 @@ object MaintenanceTracker {
             if (task.afterEachPrint) task.copy(afterPrintPending = true) else task
         })
     }
+
+    fun alertStorageKey(prefs: SharedPreferences, taskId: String): String =
+        key(prefs, "alert_" + taskId.replace(Regex("[^a-zA-Z0-9_-]"), "_"))
 
     fun alertFor(task: Task, currentHours: Double, nowMillis: Long = System.currentTimeMillis()): Alert? {
         if (task.afterEachPrint) {
