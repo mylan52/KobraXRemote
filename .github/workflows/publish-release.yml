@@ -1,4 +1,4 @@
-name: Publish Any Remote update
+name: Publish Any Remote source release
 
 on:
   push:
@@ -9,62 +9,18 @@ permissions:
   contents: write
 
 concurrency:
-  group: any-remote-publish-${{ github.ref }}
+  group: any-remote-source-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build-and-publish:
-    runs-on: ubuntu-22.04
+  publish-source-release:
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
+      - name: Checkout tagged source
         uses: actions/checkout@v5
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platforms;android-35 build-tools;35.0.0'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Prepare release signing key
-        shell: bash
-        env:
-          ANYREMOTE_KEYSTORE_BASE64: ${{ secrets.ANYREMOTE_KEYSTORE_BASE64 }}
-          ANYREMOTE_STORE_PASSWORD: ${{ secrets.ANYREMOTE_STORE_PASSWORD }}
-          ANYREMOTE_KEY_ALIAS: ${{ secrets.ANYREMOTE_KEY_ALIAS }}
-          ANYREMOTE_KEY_PASSWORD: ${{ secrets.ANYREMOTE_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          : "${ANYREMOTE_KEYSTORE_BASE64:?Missing secret ANYREMOTE_KEYSTORE_BASE64}"
-          : "${ANYREMOTE_STORE_PASSWORD:?Missing secret ANYREMOTE_STORE_PASSWORD}"
-          : "${ANYREMOTE_KEY_ALIAS:?Missing secret ANYREMOTE_KEY_ALIAS}"
-          : "${ANYREMOTE_KEY_PASSWORD:?Missing secret ANYREMOTE_KEY_PASSWORD}"
-          printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 --decode > app/anyremote-release.keystore
-          test -s app/anyremote-release.keystore
-          chmod 600 app/anyremote-release.keystore
-      - name: Build signed Release APK
-        env:
-          ANYREMOTE_STORE_PASSWORD: ${{ secrets.ANYREMOTE_STORE_PASSWORD }}
-          ANYREMOTE_KEY_ALIAS: ${{ secrets.ANYREMOTE_KEY_ALIAS }}
-          ANYREMOTE_KEY_PASSWORD: ${{ secrets.ANYREMOTE_KEY_PASSWORD }}
-        run: gradle --no-daemon --stacktrace lintRelease assembleRelease
-      - name: Verify and checksum APK
-        run: |
-          set -euo pipefail
-          APK="app/build/outputs/apk/release/app-release.apk"
-          test -s "$APK"
-          cp "$APK" AnyRemote-release.apk
-          sha256sum AnyRemote-release.apk > AnyRemote-release.apk.sha256
-      - name: Publish GitHub Release
+      - name: Publish source-only GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: Any Remote ${{ github.ref_name }}
           generate_release_notes: true
-          files: |
-            AnyRemote-release.apk
-            AnyRemote-release.apk.sha256
+          fail_on_unmatched_files: false
