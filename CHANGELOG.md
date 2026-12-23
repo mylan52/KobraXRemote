@@ -9,9 +9,11 @@
 - Official Anycubic product photos are loaded asynchronously; the dashboard remains usable if an image cannot be downloaded.
 - Selecting a printer tile switches the active Home Assistant host/token and slicer profile to that saved profile.
 - Legacy profiles are assigned a best-effort model identity from their saved profile name.
+- Added per-printer Home Assistant telemetry entity mapping for status, progress, temperatures, remaining time and file name.
+- Non-Kobra-X profiles hide Kobra X print, camera and slicer controls to prevent commands and measurements from being sent to the wrong printer. Their telemetry appears after their actual Home Assistant entities are mapped.
 
 ### Notes
-- Each added profile currently stores its own Home Assistant connection and model identity. Model-specific Home Assistant entity mapping and the complete feature matrix for Photon resin printers are still required before all controls can be used on every Anycubic model.
+- Each profile has its own Home Assistant connection, model identity, photo and telemetry mapping. Model-specific command controls and complete Photon resin workflows remain future work.
 - No build or compile was run. Build the Debug APK with Codemagic and test the dashboard before installing.
 
 # Changelog
