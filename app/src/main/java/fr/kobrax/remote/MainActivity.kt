@@ -1240,6 +1240,7 @@ class MainActivity : Activity() {
     }
 
     private fun startUsbCcidScan(onDecoded: (JSONObject) -> Unit) {
+        stopNfcReader()
         val manager = getSystemService(USB_SERVICE) as android.hardware.usb.UsbManager
         val candidates = UsbCcidReader.candidates(manager)
         if (candidates.isEmpty()) {
@@ -1270,7 +1271,15 @@ class MainActivity : Activity() {
                             decoded.put("archive_saved", true).put("raw_archive_json", raw.toString())
                             runOnUiThread { onDecoded(decoded) }
                         } catch (e: Exception) {
-                            runOnUiThread { message("Lecture CCID impossible : " + (e.message ?: e.javaClass.simpleName)) }
+                            val failedRaw = JSONObject().put("schema", 1)
+                                .put("captured_at", System.currentTimeMillis())
+                                .put("transport", "USB CCID")
+                                .put("device_name", candidate.device.deviceName)
+                                .put("vendor_id", candidate.device.vendorId)
+                                .put("product_id", candidate.device.productId)
+                                .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible"))
+                            archiveSpoolTag(failedRaw)
+                            runOnUiThread { message("Lecture CCID impossible. L'erreur et l'identité du lecteur ont été archivées : " + (e.message ?: e.javaClass.simpleName)) }
                         }
                     }
                 }
