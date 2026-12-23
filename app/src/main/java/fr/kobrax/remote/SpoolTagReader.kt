@@ -11,6 +11,8 @@ import android.nfc.tech.NfcA
 import android.nfc.tech.NfcB
 import android.nfc.tech.NfcF
 import android.nfc.tech.NfcV
+import android.nfc.tech.NfcBarcode
+import android.nfc.tech.NdefFormatable
 import android.util.Base64
 import com.upokecenter.cbor.CBORObject
 import org.json.JSONArray
@@ -44,6 +46,7 @@ object SpoolTagReader {
         captureUltralight(tag, raw, data, context)
         captureNfcV(tag, raw)
         captureIsoDep(tag, raw)
+        captureIsoDepNdef(tag, raw, data, context)
         captureClassicMetadata(tag, raw, data)
         captureOtherMetadata(tag, raw)
 
@@ -498,6 +501,12 @@ object SpoolTagReader {
         val blocks = JSONArray()
         try {
             tech.connect()
+            try {
+                val systemInfo = tech.transceive(byteArrayOf(0x02, 0x2B))
+                raw.put("nfc_v_system_info_hex", hex(systemInfo))
+            } catch (e: Exception) {
+                raw.put("nfc_v_system_info_error", e.javaClass.simpleName + ": " + (e.message ?: "non disponible"))
+            }
             var totalBytes = 0
             for (block in 0 until MAX_V_BLOCKS) {
                 if (totalBytes >= MAX_CAPTURE_BYTES) break
@@ -529,6 +538,65 @@ object SpoolTagReader {
             .put("hi_layer_response_hex", hex(tech.hiLayerResponse))
             .put("max_transceive_length", tech.maxTransceiveLength)
             .put("extended_length_supported", tech.isExtendedLengthApduSupported))
+    }
+
+    private fun captureIsoDepNdef(tag: Tag, raw: JSONObject, data: JSONObject, context: Context) {
+        if (Ndef.get(tag) != null) return
+        val tech = IsoDep.get(tag) ?: return
+        try {
+            tech.connect()
+            fun apdu(command: ByteArray): ByteArray {
+                val response = tech.transceive(command)
+                if (response.size < 2 || response[response.size - 2] != 0x90.toByte() || response.last() != 0x00.toByte()) {
+                    throw IllegalStateException("APDU Type 4 refusée : " + hex(response.takeLast(2).toByteArray()))
+                }
+                return response.copyOfRange(0, response.size - 2)
+            }
+            apdu(byteArrayOf(0x00, 0xA4.toByte(), 0x04, 0x00, 0x07, 0xD2.toByte(), 0x76, 0x00, 0x00, 0x85.toByte(), 0x01, 0x01, 0x00))
+            apdu(byteArrayOf(0x00, 0xA4.toByte(), 0x00, 0x0C, 0x02, 0xE1.toByte(), 0x03))
+            val cc = apdu(byteArrayOf(0x00, 0xB0.toByte(), 0x00, 0x00, 0x0F))
+            if (cc.size < 15) throw IllegalStateException("Capability Container Type 4 incomplet.")
+            val maxRead = ((((cc[3].toInt() and 0xFF) shl 8) or (cc[4].toInt() and 0xFF)).coerceIn(1, 240))
+                .coerceAtMost((tech.maxTransceiveLength - 5).coerceAtLeast(1))
+            var cursor = 7
+            var fileId = -1
+            var maxNdef = 0
+            while (cursor + 1 < cc.size) {
+                val tagByte = cc[cursor].toInt() and 0xFF
+                val length = cc[cursor + 1].toInt() and 0xFF
+                if (cursor + 2 + length > cc.size) break
+                if (tagByte == 0x04 && length >= 6) {
+                    fileId = ((cc[cursor + 2].toInt() and 0xFF) shl 8) or (cc[cursor + 3].toInt() and 0xFF)
+                    maxNdef = ((cc[cursor + 4].toInt() and 0xFF) shl 8) or (cc[cursor + 5].toInt() and 0xFF)
+                    break
+                }
+                cursor += 2 + length
+            }
+            if (fileId < 0 || maxNdef <= 0) throw IllegalStateException("Fichier NDEF Type 4 absent.")
+            apdu(byteArrayOf(0x00, 0xA4.toByte(), 0x00, 0x0C, 0x02, (fileId shr 8).toByte(), fileId.toByte()))
+            val lengthBytes = apdu(byteArrayOf(0x00, 0xB0.toByte(), 0x00, 0x00, 0x02))
+            if (lengthBytes.size != 2) throw IllegalStateException("NLEN illisible.")
+            val nlen = ((lengthBytes[0].toInt() and 0xFF) shl 8) or (lengthBytes[1].toInt() and 0xFF)
+            if (nlen <= 0 || nlen > maxNdef || nlen > 16384) throw IllegalStateException("Taille NDEF invalide : " + nlen)
+            val output = java.io.ByteArrayOutputStream(nlen)
+            while (output.size() < nlen) {
+                val count = minOf(maxRead, nlen - output.size())
+                val position = 2 + output.size()
+                if (position > 0x7FFF) throw IllegalStateException("Offset NDEF hors plage.")
+                val chunk = apdu(byteArrayOf(0x00, 0xB0.toByte(), (position shr 8).toByte(), position.toByte(), count.toByte()))
+                if (chunk.isEmpty() || chunk.size > count) throw IllegalStateException("Lecture NDEF interrompue.")
+                output.write(chunk)
+            }
+            val decoded = decodeNdefMessageBytes(output.toByteArray(), context)
+            val decodedData = decoded.optJSONObject("data")
+            if (decodedData != null) mergeDecodedData(data, decodedData)
+            raw.put("iso_dep_ndef", decoded.optJSONObject("raw") ?: JSONObject())
+                .put("iso_dep_ndef_file_id", "%04X".format(fileId))
+        } catch (e: Exception) {
+            raw.put("iso_dep_ndef_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture Type 4 impossible"))
+        } finally {
+            try { tech.close() } catch (_: Exception) { }
+        }
     }
 
     private fun captureClassicMetadata(tag: Tag, raw: JSONObject, data: JSONObject) {
@@ -744,6 +812,8 @@ object SpoolTagReader {
     private fun captureOtherMetadata(tag: Tag, raw: JSONObject) {
         NfcB.get(tag)?.let { raw.put("nfc_b", JSONObject().put("application_data_hex", hex(it.applicationData)).put("protocol_info_hex", hex(it.protocolInfo))) }
         NfcF.get(tag)?.let { raw.put("nfc_f", JSONObject().put("system_code_hex", hex(it.systemCode)).put("manufacturer_hex", hex(it.manufacturer))) }
+        NfcBarcode.get(tag)?.let { raw.put("nfc_barcode", JSONObject().put("type", it.type)) }
+        raw.put("ndef_formatable_available", NdefFormatable.get(tag) != null)
     }
 
     private fun parseTextPayload(value: String): JSONObject? {
