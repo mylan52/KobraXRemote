@@ -1004,9 +1004,7 @@ class MainActivity : Activity() {
     @Volatile private var aceScanInProgress = false
 
     private fun scanAceSlotsAndPrompt(force: Boolean = false) {
-        if (isOfflineMode()) return
-        val selectedPrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
-        if (!selectedPrinter.contains("Kobra X", ignoreCase = true)) return
+        if (isOfflineMode() || !isKobraXPrinterSelected()) return
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong("ace_last_startup_scan", 0L) < 120_000L) return
         if (aceScanInProgress) return
@@ -2286,6 +2284,10 @@ class MainActivity : Activity() {
     }
 
     private fun toggleMonitoring() {
+        if (!isKobraXPrinterSelected()) {
+            message("La surveillance en arrière-plan est actuellement configurée pour la Kobra X uniquement.")
+            return
+        }
         if (isOfflineMode()) {
             message("Désactive d'abord le mode hors ligne pour activer la surveillance.")
             return
@@ -2307,6 +2309,10 @@ class MainActivity : Activity() {
     }
 
     private fun enableMonitoring() {
+        if (!isKobraXPrinterSelected()) {
+            message("La surveillance en arrière-plan est actuellement configurée pour la Kobra X uniquement.")
+            return
+        }
         if (isOfflineMode()) {
             message("Désactive d'abord le mode hors ligne pour activer la surveillance.")
             return
@@ -2337,14 +2343,18 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         val wasMonitoring = monitorActive
-        monitorActive = prefs.getBoolean("monitor_enabled", monitorActive) && !isOfflineMode()
+        monitorActive = prefs.getBoolean("monitor_enabled", monitorActive) && !isOfflineMode() && isKobraXPrinterSelected()
+        if (!isKobraXPrinterSelected() && prefs.getBoolean("monitor_enabled", false)) {
+            prefs.edit().putBoolean("monitor_enabled", false).apply()
+            stopService(Intent(this, PrinterMonitorService::class.java))
+        }
         if (wasMonitoring != monitorActive) buildUi()
         if (monitorActive) {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
             } else startMonitorService()
         }
-        scanAceSlotsAndPrompt()
+        if (isKobraXPrinterSelected()) scanAceSlotsAndPrompt()
     }
 
     override fun onPause() {
@@ -3353,6 +3363,11 @@ class MainActivity : Activity() {
             .putString("slicer_token", selectedSlicerToken)
             .putString("active_printer_profile", selectedName)
             .apply()
+        if (selectedPrinterModel()?.id != "kobra_x") {
+            monitorActive = false
+            prefs.edit().putBoolean("monitor_enabled", false).apply()
+            stopService(Intent(this, PrinterMonitorService::class.java))
+        }
         buildUi()
         refresh()
         message("Imprimante « $selectedName » sélectionnée.")
@@ -3770,27 +3785,8 @@ class MainActivity : Activity() {
                 message("Sélectionne une imprimante enregistrée.")
                 return@action
             }
-            val selectedHost = selected.optString("ha_host").trim().trimEnd('/')
-            val selectedHaToken = selected.optString("ha_token")
-            val selectedSlicerUrl = selected.optString("slicer_url").trim().trimEnd('/')
-            val selectedSlicerToken = selected.optString("slicer_token")
-            if (!isAllowedHomeAssistantUrl(selectedHost) || selectedHaToken.isBlank() ||
-                (selectedSlicerUrl.isNotBlank() && !isAllowedSlicerUrl(selectedSlicerUrl)) || (selectedSlicerToken.isNotBlank() && selectedSlicerToken.length < 32) || (selectedSlicerUrl.isNotBlank() != selectedSlicerToken.isNotBlank())) {
-                message("Profil incomplet : vérifie l'adresse HA, le jeton HA, l'URL du slicer et son jeton API.")
-                return@action
-            }
-            host = selectedHost
-            prefs.edit()
-                .putString("host", selectedHost)
-                .putString("token", selectedHaToken)
-                .putString("slicer_url", selectedSlicerUrl)
-                .putString("slicer_token", selectedSlicerToken)
-                .putString("active_printer_profile", selected.optString("name"))
-                .apply()
             dialog.dismiss()
-            buildUi()
-            refresh()
-            message("Imprimante « ${selected.optString("name")} » activée.")
+            activatePrinterProfile(selected)
         })
 
         panel.addView(action("Supprimer l'imprimante sélectionnée", false) {
