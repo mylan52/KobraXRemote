@@ -1917,16 +1917,21 @@ class MainActivity : Activity() {
     private fun showMaintenanceTracker() {
         val current = MaintenanceTracker.currentHours(prefs)
         val sourceEntity = MaintenanceTracker.hoursEntity(prefs)
+        val jobTimeEntity = MaintenanceTracker.jobTimeEntity(prefs)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 8, 20, 8)
         }
         panel.addView(label("Compteur cumulé : ${MaintenanceTracker.formatHours(current)}", 16f, paletteText(), true))
         panel.addView(label(
-            if (sourceEntity.isBlank())
-                "Suivi automatique estimé : les heures sont additionnées lorsque Home Assistant confirme une impression entre deux relevés réussis. La surveillance en arrière-plan doit rester active pour un suivi continu."
-            else
-                "Source Home Assistant configurée : $sourceEntity. Cette source cumulative est prioritaire sur le comptage estimé.",
+            when {
+                sourceEntity.isNotBlank() ->
+                    "Source cumulative Home Assistant : $sourceEntity. Ce compteur total est prioritaire sur les autres sources."
+                jobTimeEntity.isNotBlank() ->
+                    "Source automatique : $jobTimeEntity. L'intégration Anycubic fournit le temps écoulé de chaque impression ; Kobra X Remote additionne les différences entre relevés pour construire un compteur cumulatif. La surveillance en arrière-plan doit rester active."
+                else ->
+                    "Suivi estimé : les heures sont additionnées entre les relevés où Home Assistant confirme une impression. La surveillance en arrière-plan doit rester active."
+            },
             12f, paletteMuted()
         ))
         panel.addView(gap(8))
@@ -1946,6 +1951,15 @@ class MainActivity : Activity() {
         }
         panel.addView(entityInput)
         panel.addView(label("Le capteur doit mesurer un total cumulatif et exposer une unité reconnue : h, min ou s. Un capteur de durée restante ou de durée du travail en cours ne convient pas.", 11f, paletteMuted()))
+        panel.addView(gap(8))
+        panel.addView(label("Capteur Anycubic · durée écoulée du travail en cours", 12f, paletteText(), true))
+        val jobTimeInput = EditText(this).apply {
+            setSingleLine(true)
+            setText(jobTimeEntity)
+            hint = "sensor.anycubic_kobra_x_print_time"
+        }
+        panel.addView(jobTimeInput)
+        panel.addView(label("L'intégration Anycubic v1.5.0+ expose ce capteur en minutes. L'application cumule les écarts entre relevés et détecte la remise à zéro entre deux impressions. Laisser vide pour revenir au comptage estimé par état.", 11f, paletteMuted()))
         val maintenanceNotifications = Switch(this).apply {
             text = "Notifications de maintenance"
             isChecked = prefs.getBoolean("alert_maintenance", true)
@@ -1979,10 +1993,21 @@ class MainActivity : Activity() {
                 showMaintenanceTracker()
             }
         })
+        panel.addView(action("Enregistrer le capteur de durée d'impression", false) {
+            val entity = jobTimeInput.text.toString().trim()
+            if (entity.isNotBlank() && !entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
+                message("Entité invalide. Exemple : sensor.anycubic_kobra_x_print_time")
+            } else {
+                MaintenanceTracker.setJobTimeEntity(prefs, entity)
+                message(if (entity.isBlank()) "Capteur désactivé : retour au comptage estimé par état." else "Capteur de durée d'impression enregistré.")
+                dialog?.dismiss()
+                showMaintenanceTracker()
+            }
+        })
         if (sourceEntity.isNotBlank()) {
-            panel.addView(action("Revenir au suivi automatique estimé", false) {
+            panel.addView(action("Désactiver le compteur cumulatif HA", false) {
                 MaintenanceTracker.setHoursEntity(prefs, "")
-                message("Le suivi automatique estimé est réactivé.")
+                message("Le capteur cumulatif est désactivé ; le temps écoulé Anycubic sera utilisé.")
                 dialog?.dismiss()
                 showMaintenanceTracker()
             })
@@ -2884,11 +2909,13 @@ class MainActivity : Activity() {
                 }
                 val maintenanceState = (result["État"] ?: "").trim().lowercase(java.util.Locale.ROOT)
                 val maintenancePrinting = maintenanceState.contains("printing") ||
-                    maintenanceState.contains("impression") || maintenanceState.contains("busy")
+                    maintenanceState.contains("impression") || maintenanceState.contains("busy") ||
+                    maintenanceState.contains("paused") || maintenanceState.contains("pause")
                 val maintenanceFinished = maintenanceState.contains("idle") ||
                     maintenanceState.contains("finished") || maintenanceState.contains("complete") ||
                     maintenanceState.contains("terminé") || maintenanceState.contains("ready")
                 val maintenanceEntity = MaintenanceTracker.hoursEntity(prefs)
+                val jobTimeEntity = MaintenanceTracker.jobTimeEntity(prefs)
                 if (maintenanceEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
                     try {
                         val sensorResponse = http.newCall(request("/api/states/$maintenanceEntity")).execute()
@@ -2899,14 +2926,29 @@ class MainActivity : Activity() {
                             MaintenanceTracker.syncHoursFromEntity(prefs, sensor.optString("state", ""), unit)
                         }
                     } catch (_: Exception) {
-                        // Le compteur HA configuré reste prioritaire ; aucune estimation parallèle n'est ajoutée.
+                        // Le compteur cumulatif configuré reste prioritaire ; aucune source parallèle n'est ajoutée.
+                    }
+                } else if (jobTimeEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                    try {
+                        val sensorResponse = http.newCall(request("/api/states/$jobTimeEntity")).execute()
+                        val sensorRaw = sensorResponse.body?.string().orEmpty()
+                        if (sensorResponse.isSuccessful) {
+                            val sensor = JSONObject(sensorRaw)
+                            val unit = sensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
+                            MaintenanceTracker.recordJobElapsedTimeSample(
+                                prefs, sensor.optString("state", ""), unit, maintenancePrinting,
+                                completed = maintenanceFinished
+                            )
+                        }
+                    } catch (_: Exception) {
+                        // Ne pas mélanger le capteur par impression avec le comptage estimé.
                     }
                 }
                 MaintenanceTracker.recordPrintObservation(
                     prefs,
                     maintenancePrinting,
                     System.currentTimeMillis(),
-                    accumulate = maintenanceEntity.isBlank(),
+                    accumulate = maintenanceEntity.isBlank() && jobTimeEntity.isBlank(),
                     completed = maintenanceFinished
                 )
                 result["Fin estimée"] = estimatedFinishLabel(result["Temps restant"] ?: "")
