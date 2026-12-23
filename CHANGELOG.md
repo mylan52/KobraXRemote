@@ -5,7 +5,7 @@
 ### Added
 - Dashboard printer tiles: one tile per saved printer profile, with a dedicated model photo and a visible active selection.
 - Permanent “Add printer” tile opens an Anycubic model picker and creates a separate encrypted Home Assistant profile for the selected printer.
-- Anycubic catalogue expanded to 36 FDM and resin models across Kobra, Vyper and Photon families, including older Kobra / Kobra 2 models, Photon Mono X / X2 / 2 / 4 / M5s / M7 and Photon M3 variants.
+- Anycubic catalogue expanded to 37 FDM and resin models across Kobra, Vyper and Photon families, including older Kobra / Kobra 2 models, Photon Mono X / X2 / 2 / 4 / M5s / M7 and Photon M3 variants.
 - Official Anycubic product photos are loaded asynchronously; the dashboard remains usable if an image cannot be downloaded.
 - Selecting a printer tile switches the active Home Assistant host/token and slicer profile to that saved profile.
 - Legacy profiles are assigned a best-effort model identity from their saved profile name.
