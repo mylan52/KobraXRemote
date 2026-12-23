@@ -1146,6 +1146,7 @@ class MainActivity : Activity() {
         }
         dialog.setOnDismissListener { stopNfcReader() }
         dialog.show()
+        input.requestFocus()
         if (adapter != null && adapter.isEnabled) {
             try {
                 adapter.enableReaderMode(this, { tag ->
@@ -1445,7 +1446,7 @@ class MainActivity : Activity() {
             val spoolCode = field("Repère de cette bobine (ex. PLA blanc n°2)", existing?.optString("spool_code").orEmpty().ifBlank { scanned?.optString("sku").orEmpty() })
             val material = field("Matière (PLA, PETG, TPU…)", existing?.optString("material").orEmpty().ifBlank { scanned?.optString("material").orEmpty() })
             val color = field("Couleur", existing?.optString("color").orEmpty().ifBlank { scanned?.optString("color").orEmpty() })
-            val remaining = field("Poids restant en grammes", existing?.opt("remaining_g")?.toString().orEmpty().ifBlank { scannedWeight }, true)
+            val remaining = field("Poids restant en grammes", existing?.opt("remaining_g")?.toString().orEmpty(), true)
             val initial = field("Poids initial de la bobine (g)", (existing?.opt("initial_g") ?: existing?.opt("remaining_g"))?.toString().orEmpty().ifBlank { scannedWeight }, true)
             val diameter = field("Diamètre du filament (mm)", existing?.opt("diameter_mm")?.toString() ?: "1.75", true)
             val slicerProfile = field("Profil filament OrcaSlicer (nom exact, facultatif)", existing?.optString("slicer_profile").orEmpty())
