@@ -25,12 +25,12 @@ This document describes the reader transports and tag formats implemented in Kob
 | NFC-V / ISO 15693 / NFC Forum Type 5 | Android ReaderMode; system-information probe, bounded read-only block capture and Type 5 NDEF TLV fallback. | Some tags use addressed/security modes or nonstandard block layouts; protected blocks remain unreadable. |
 | ISO-DEP / ISO 14443-4 | Android IsoDep; read-only Type 4 NDEF application selection and file reading fallback. | Does not implement arbitrary payment, access-control or vendor APDUs. |
 | NFC Forum NDEF Types 1–5 | Android Ndef API and MIME / Text / URI record capture. | Raw record payloads are archived if no decoder recognizes them. |
-| MIFARE Classic | Android MifareClassic API, documented candidate keys only for the current Bambu/QIDI/Creality decoders. | Controller support is optional; no key brute-force or sector writes. |
+| MIFARE Classic | Android MifareClassic API, documented candidate keys only for the current Bambu/QIDI/Creality decoders; additionally archives data blocks readable with the standard FF:FF:FF:FF:FF:FF key. | Controller support is optional; no key brute-force or sector writes. |
 | MIFARE Ultralight / NTAG Type 2 | Android MifareUltralight page reads and format-specific decoders. | Password-protected pages are not bypassed. |
 | NFC barcode / Kovio | Android NfcBarcode API; raw barcode bytes retained. | GS1/EPC payload interpretation is not yet a full barcode/GS1 decoder. |
 | USB HID keyboard wedge | Text/hex input from readers that emulate a keyboard; EPC-256 and supported memory dumps can be decoded. | Requires the reader to emit a supported text representation. |
 | USB CCID / PC-SC | USB Host discovers class 0x0B readers, requests permission, powers the card and exchanges APDUs; reads NFC Forum Type 4 NDEF files. | Only CCID readers that expose contactless ISO-DEP cards as APDU smart cards. CCID is not a universal UHF or raw NFC radio API. |
-| UHF RFID / EPC Gen2 (ISO/IEC 18000-63) | EPC values can be accepted through a USB HID reader output. | Direct UHF inventory/control needs a specific reader SDK or vendor command protocol; generic CCID does not provide it. |
+| UHF RFID / EPC Gen2 (ISO/IEC 18000-63) | EPC-256 ELEGOO values are decoded; other EPC Gen2 identifiers prefixed with EPC: are retained with their bit length through a USB HID reader output. | Direct UHF inventory/control needs a specific reader SDK or vendor command protocol; generic CCID does not provide it. |
 | USB CDC/serial and proprietary USB | Not yet a universal reader driver. | Baud rate, framing, command set and RF protocol are manufacturer-specific; model/SDK required. |
 
 ## Raw archive
