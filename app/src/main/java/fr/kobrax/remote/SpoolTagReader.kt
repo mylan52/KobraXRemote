@@ -308,14 +308,40 @@ object SpoolTagReader {
             .put("sku", sku)
         val diameter = u16be(0x8C)
         val nozzle = byteAt(0x90) * 5
+        val nozzleMin = byteAt(0x91) * 5
+        val nozzleMax = byteAt(0x92) * 5
+        val chamber = byteAt(0x93) * 5
         val bed = byteAt(0x94) * 5
+        val bedMin = byteAt(0x95) * 5
+        val bedMax = byteAt(0x96) * 5
         val targetWeight = u16be(0x9E)
+        val emptySpoolWeight = u16be(0xA0)
+        val measuredLength = u16be(0xA2)
         val measuredWeight = u16be(0xA4)
+        val dryTemp = byteAt(0x9A) * 5
+        val dryTime = byteAt(0x9B)
+        val density = u16be(0x9C)
+        val year = u16be(0x84)
+        val month = byteAt(0x86)
+        val day = byteAt(0x87)
         if (diameter in 500..5000) data.put("diameter_mm", diameter / 1000.0)
         if (nozzle in 50..400) data.put("nozzle_temp_c", nozzle)
+        if (nozzleMin in 50..400) data.put("nozzle_temp_min_c", nozzleMin)
+        if (nozzleMax in 50..400) data.put("nozzle_temp_max_c", nozzleMax)
+        if (chamber in 5..200) data.put("chamber_temp_c", chamber)
         if (bed in 0..200) data.put("bed_temp_c", bed)
+        if (bedMin in 0..200) data.put("bed_temp_min_c", bedMin)
+        if (bedMax in 0..200) data.put("bed_temp_max_c", bedMax)
         if (targetWeight in 1..20000) data.put("weight_g", targetWeight)
+        if (emptySpoolWeight in 1..5000) data.put("empty_spool_weight_g", emptySpoolWeight)
+        if (measuredLength in 1..20000) data.put("filament_length_m", measuredLength)
         if (measuredWeight in 1..20000) data.put("measured_weight_g", measuredWeight)
+        if (dryTemp in 20..200) data.put("drying_temp_c", dryTemp)
+        if (dryTime in 1..100) data.put("drying_time_h", dryTime)
+        if (density in 500..5000) data.put("density_g_cm3", density / 1000.0)
+        if (year in 2000..2100 && month in 1..12 && day in 1..31) {
+            data.put("manufacture_date", "%04d-%02d-%02d".format(year, month, day))
+        }
     }
 
     private fun mergeDecodedData(target: JSONObject, source: JSONObject) {
