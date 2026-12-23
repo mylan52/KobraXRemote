@@ -9,13 +9,14 @@ import java.util.UUID
 
 /**
  * Per-printer preventive-maintenance ledger.
- * Print hours are accumulated only from successful, consecutive observations of a printing state,
- * unless the user configures a cumulative Home Assistant hours sensor.
+ * Print hours prefer the Anycubic integration's per-job elapsed-time sensor and accumulate its
+ * deltas locally. A cumulative lifetime sensor remains an optional higher-priority source.
  * This class never sends commands to the printer.
  */
 object MaintenanceTracker {
     private const val DAY_MS = 86_400_000L
     private const val MAX_HISTORY = 200
+    private const val DEFAULT_JOB_TIME_ENTITY = "sensor.anycubic_kobra_x_print_time"
 
     data class Task(
         val id: String,
@@ -74,6 +75,8 @@ object MaintenanceTracker {
             .remove(key(prefs, "last_observation_ms"))
             .remove(key(prefs, "last_observation_printing"))
             .remove(key(prefs, "hours_source_offset"))
+            .remove(key(prefs, "last_job_elapsed_minutes"))
+            .remove(key(prefs, "last_job_elapsed_active"))
             .apply()
     }
 
@@ -110,7 +113,85 @@ object MaintenanceTracker {
         prefs.edit()
             .putString(key(prefs, "hours_entity"), entity)
             .remove(key(prefs, "hours_source_offset"))
+            .remove(key(prefs, "last_job_elapsed_minutes"))
+            .remove(key(prefs, "last_job_elapsed_active"))
             .apply()
+    }
+
+    fun jobTimeEntity(prefs: SharedPreferences): String =
+        prefs.getString(key(prefs, "job_time_entity"), DEFAULT_JOB_TIME_ENTITY)?.trim().orEmpty()
+
+    fun setJobTimeEntity(prefs: SharedPreferences, entity: String) {
+        require(entity.isBlank() || entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$")))
+        prefs.edit()
+            .putString(key(prefs, "job_time_entity"), entity)
+            .remove(key(prefs, "last_job_elapsed_minutes"))
+            .remove(key(prefs, "last_job_elapsed_active"))
+            .apply()
+    }
+
+    private fun parseElapsedMinutes(raw: String, unit: String): Double? {
+        val normalized = unit.trim().lowercase(Locale.ROOT)
+        val numeric = raw.trim().replace(',', '.').toDoubleOrNull()
+        val minutes = if (numeric != null) {
+            when (normalized) {
+                "min", "minute", "minutes" -> numeric
+                "h", "hr", "hrs", "hour", "hours", "heure", "heures" -> numeric * 60.0
+                "s", "sec", "second", "seconds", "seconde", "secondes" -> numeric / 60.0
+                else -> return null
+            }
+        } else {
+            val parts = raw.trim().split(":")
+            if (parts.size !in 2..3) return null
+            val values = parts.map { it.toDoubleOrNull() ?: return null }
+            if (values.any { !it.isFinite() || it < 0.0 }) return null
+            if (parts.size == 3) values[0] * 60.0 + values[1] + values[2] / 60.0
+            else values[0] + values[1] / 60.0
+        }
+        return minutes.takeIf { it.isFinite() && it in 0.0..43200.0 }
+    }
+
+    /**
+     * Adds only the increase of Anycubic's per-print elapsed-time sensor.
+     * The sensor resets for a new job, so a lower reading starts a new segment.
+     * The completed flag allows the final delta to be captured on the first idle report.
+     */
+    @Synchronized
+    fun recordJobElapsedTimeSample(
+        prefs: SharedPreferences,
+        rawValue: String,
+        unit: String,
+        isJobActive: Boolean,
+        completed: Boolean = false
+    ): Boolean {
+        val currentMinutes = parseElapsedMinutes(rawValue, unit) ?: return false
+        val lastKey = key(prefs, "last_job_elapsed_minutes")
+        val activeKey = key(prefs, "last_job_elapsed_active")
+        val hasBaseline = prefs.contains(lastKey)
+        val previousMinutes = prefs.getFloat(lastKey, 0f).toDouble()
+        val wasActive = prefs.getBoolean(activeKey, false)
+        var deltaMinutes = 0.0
+
+        if (isJobActive) {
+            deltaMinutes = when {
+                !hasBaseline -> if (currentHours(prefs) <= 0.001) currentMinutes else 0.0
+                !wasActive -> currentMinutes
+                currentMinutes + 0.01 >= previousMinutes -> (currentMinutes - previousMinutes).coerceAtLeast(0.0)
+                else -> currentMinutes
+            }
+        } else if (completed && hasBaseline && wasActive && currentMinutes + 0.01 >= previousMinutes) {
+            deltaMinutes = (currentMinutes - previousMinutes).coerceAtLeast(0.0)
+        }
+
+        if (deltaMinutes > 0.0) {
+            val total = (currentHours(prefs) + deltaMinutes / 60.0).coerceAtMost(100000.0)
+            prefs.edit().putFloat(key(prefs, "total_hours"), total.toFloat()).apply()
+        }
+        prefs.edit()
+            .putFloat(lastKey, currentMinutes.toFloat())
+            .putBoolean(activeKey, isJobActive)
+            .apply()
+        return true
     }
 
     /** Synchronizes a cumulative HA sensor only when its unit is explicit and recognized. */
