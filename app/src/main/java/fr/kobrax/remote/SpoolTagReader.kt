@@ -705,11 +705,42 @@ object SpoolTagReader {
         try {
             tech.connect()
             if (!decodeQidiClassic(tech, raw, data) && !decodeCrealityClassic(tech, raw, data)) decodeBambuClassic(tech, raw, data, tag.id ?: ByteArray(0))
+            captureClassicPublicBlocks(tech, raw)
         } catch (e: Exception) {
             raw.put("mifare_classic_read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible"))
         } finally {
             try { tech.close() } catch (_: Exception) { }
         }
+    }
+
+    private fun captureClassicPublicBlocks(tech: MifareClassic, raw: JSONObject) {
+        val blocks = JSONObject()
+        val defaultKey = byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
+        var capturedBytes = 0
+        for (sector in 0 until tech.sectorCount) {
+            if (capturedBytes >= MAX_CAPTURE_BYTES) break
+            val authenticatedWith = try {
+                when {
+                    tech.authenticateSectorWithKeyA(sector, defaultKey) -> "A"
+                    tech.authenticateSectorWithKeyB(sector, defaultKey) -> "B"
+                    else -> ""
+                }
+            } catch (_: Exception) { "" }
+            if (authenticatedWith.isBlank()) continue
+            val firstBlock = tech.sectorToBlock(sector)
+            val dataBlockCount = (tech.getBlockCountInSector(sector) - 1).coerceAtLeast(0)
+            for (offset in 0 until dataBlockCount) {
+                if (capturedBytes >= MAX_CAPTURE_BYTES) break
+                val blockNumber = firstBlock + offset
+                try {
+                    val block = tech.readBlock(blockNumber)
+                    blocks.put(blockNumber.toString(), hex(block))
+                    capturedBytes += block.size
+                } catch (_: Exception) { }
+            }
+        }
+        raw.put("mifare_classic_default_key_blocks", blocks)
+            .put("mifare_classic_default_key_capture_bytes", capturedBytes)
     }
 
     private fun decodeQidiClassic(tech: MifareClassic, raw: JSONObject, data: JSONObject): Boolean {
