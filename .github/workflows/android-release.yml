@@ -37,12 +37,15 @@ jobs:
         shell: bash
         env:
           ANYREMOTE_KEYSTORE_BASE64: ${{ secrets.ANYREMOTE_KEYSTORE_BASE64 }}
+          ANYREMOTE_STORE_PASSWORD: ${{ secrets.ANYREMOTE_STORE_PASSWORD }}
+          ANYREMOTE_KEY_ALIAS: ${{ secrets.ANYREMOTE_KEY_ALIAS }}
+          ANYREMOTE_KEY_PASSWORD: ${{ secrets.ANYREMOTE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           : "${ANYREMOTE_KEYSTORE_BASE64:?Missing GitHub secret ANYREMOTE_KEYSTORE_BASE64}"
-          : "${{ secrets.ANYREMOTE_STORE_PASSWORD }}"
-          : "${{ secrets.ANYREMOTE_KEY_ALIAS }}"
-          : "${{ secrets.ANYREMOTE_KEY_PASSWORD }}"
+          : "${ANYREMOTE_STORE_PASSWORD:?Missing GitHub secret ANYREMOTE_STORE_PASSWORD}"
+          : "${ANYREMOTE_KEY_ALIAS:?Missing GitHub secret ANYREMOTE_KEY_ALIAS}"
+          : "${ANYREMOTE_KEY_PASSWORD:?Missing GitHub secret ANYREMOTE_KEY_PASSWORD}"
           printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 --decode > app/anyremote-release.keystore
           test -s app/anyremote-release.keystore
           chmod 600 app/anyremote-release.keystore
