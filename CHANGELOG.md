@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.6 — 2026-12-24
+
+### Fixed
+- Prevent GitHub release metadata values of JSON `null` from appearing literally as "null" in the update dialog.
+- Fall back to the app version as the release title and to a clear "no release notes" message when the title or notes are empty or missing.
+
 ## 1.5.5 — 2026-12-24
 
 ### Fixed
