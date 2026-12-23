@@ -1429,7 +1429,7 @@ class MainActivity : Activity() {
             return items
         }
         fun saveInventory(items: org.json.JSONArray) { prefs.edit().putString("filament_inventory", items.toString()).apply() }
-        fun addOrEdit(index: Int? = null) {
+        fun addOrEdit(index: Int? = null, scanned: JSONObject? = null) {
             val items = readInventory()
             val existing = index?.let { items.optJSONObject(it) }
             val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 4) }
@@ -1437,12 +1437,16 @@ class MainActivity : Activity() {
                 hint = hintText; setSingleLine(true); setText(value)
                 if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             }
-            val name = field("Nom / marque", existing?.optString("name").orEmpty())
-            val spoolCode = field("Repère de cette bobine (ex. PLA blanc n°2)", existing?.optString("spool_code").orEmpty())
-            val material = field("Matière (PLA, PETG, TPU…)", existing?.optString("material").orEmpty())
-            val color = field("Couleur", existing?.optString("color").orEmpty())
-            val remaining = field("Poids restant en grammes", existing?.opt("remaining_g")?.toString().orEmpty(), true)
-            val initial = field("Poids initial de la bobine (g)", (existing?.opt("initial_g") ?: existing?.opt("remaining_g"))?.toString().orEmpty(), true)
+            val scannedWeight = scanned?.opt("weight_g")?.toString()?.takeUnless { it == "null" }.orEmpty()
+            val scannedBrand = scanned?.optString("brand").orEmpty()
+            val name = field("Nom / marque", existing?.optString("name").orEmpty().ifBlank {
+                listOf(scannedBrand, scanned?.optString("material").orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+            })
+            val spoolCode = field("Repère de cette bobine (ex. PLA blanc n°2)", existing?.optString("spool_code").orEmpty().ifBlank { scanned?.optString("sku").orEmpty() })
+            val material = field("Matière (PLA, PETG, TPU…)", existing?.optString("material").orEmpty().ifBlank { scanned?.optString("material").orEmpty() })
+            val color = field("Couleur", existing?.optString("color").orEmpty().ifBlank { scanned?.optString("color").orEmpty() })
+            val remaining = field("Poids restant en grammes", existing?.opt("remaining_g")?.toString().orEmpty().ifBlank { scannedWeight }, true)
+            val initial = field("Poids initial de la bobine (g)", (existing?.opt("initial_g") ?: existing?.opt("remaining_g"))?.toString().orEmpty().ifBlank { scannedWeight }, true)
             val diameter = field("Diamètre du filament (mm)", existing?.opt("diameter_mm")?.toString() ?: "1.75", true)
             val slicerProfile = field("Profil filament OrcaSlicer (nom exact, facultatif)", existing?.optString("slicer_profile").orEmpty())
             val price = field("Prix en €/kg", existing?.opt("price_per_kg")?.toString().orEmpty(), true)
