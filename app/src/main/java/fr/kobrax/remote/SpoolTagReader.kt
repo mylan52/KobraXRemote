@@ -86,10 +86,11 @@ object SpoolTagReader {
                 if (record.tnf == 2) {
                     val mime = String(record.type, Charsets.UTF_8).lowercase(Locale.ROOT)
                     when (mime) {
-                        "application/vnd.openprinttag" -> decodeOpenPrintTag(payload, data)
+                        "application/vnd.openprinttag", "application/openprinttag" -> decodeOpenPrintTag(payload, data)
                         "application/opentag3d" -> {
-                            if (payload.firstOrNull()?.toInt()?.toChar() == '{') {
-                                parseTextPayload(String(payload, Charsets.UTF_8))?.let { mergeDecodedData(data, it) }
+                            val textPayload = String(payload, Charsets.UTF_8).trimStart()
+                            if (textPayload.startsWith("{")) {
+                                parseTextPayload(textPayload)?.let { mergeDecodedData(data, it) }
                             } else decodeOpenTag3d(payload, data)
                         }
                         "application/vnd.opentag3d", "application/json" ->
@@ -102,7 +103,20 @@ object SpoolTagReader {
                     val offset = (1 + languageLength).coerceAtMost(payload.size)
                     texts.add(String(payload, offset, (payload.size - offset).coerceAtLeast(0), Charsets.UTF_8))
                 } else if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x55))) {
-                    texts.add(String(payload, Charsets.UTF_8))
+                    val uri = try { record.toUri()?.toString().orEmpty() } catch (_: Exception) { "" }
+                    if (uri.isNotBlank()) {
+                        data.put("tag_url", uri)
+                        try {
+                            val parsedUri = android.net.Uri.parse(uri)
+                            val query = JSONObject()
+                                .put("brand", parsedUri.getQueryParameter("brand") ?: "")
+                                .put("material", parsedUri.getQueryParameter("type") ?: parsedUri.getQueryParameter("material") ?: "")
+                                .put("color", parsedUri.getQueryParameter("color_hex")?.let { if (it.startsWith("#")) it else "#" + it } ?: "")
+                                .put("nozzle_temp_min_c", parsedUri.getQueryParameter("min_temp") ?: JSONObject.NULL)
+                                .put("nozzle_temp_max_c", parsedUri.getQueryParameter("max_temp") ?: JSONObject.NULL)
+                            if (query.optString("material").isNotBlank()) mergeDecodedData(data, query)
+                        } catch (_: Exception) { }
+                    } else texts.add(String(payload, Charsets.UTF_8))
                 }
             }
             raw.put("ndef", JSONObject()
