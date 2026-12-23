@@ -16,7 +16,7 @@ import java.util.UUID
 object MaintenanceTracker {
     private const val DAY_MS = 86_400_000L
     private const val MAX_HISTORY = 200
-    private const val DEFAULT_JOB_TIME_ENTITY = "sensor.anycubic_kobra_x_print_time"
+    private const val DEFAULT_JOB_TIME_ENTITY = "sensor.anycubic_kobra_x_elapsed_time"
 
     data class Task(
         val id: String,
