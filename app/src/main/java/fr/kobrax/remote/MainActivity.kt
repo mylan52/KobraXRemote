@@ -1451,7 +1451,7 @@ class MainActivity : Activity() {
                 .put("spool_id", parts[6])
         }
         val fields = linkedMapOf<String, String>()
-        raw.split(Regex("[;,&\\n\\r]")).forEach { part ->
+        raw.split(Regex("[;,&\n\\r]")).forEach { part ->
             val pair = part.split("=", ":", limit = 2)
             if (pair.size == 2) fields[pair[0].trim().lowercase(java.util.Locale.ROOT)] = pair[1].trim()
         }
@@ -3272,7 +3272,7 @@ class MainActivity : Activity() {
                 }
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Envoyer et démarrer ?")
-                    .setMessage("Fichier : $name\\nVérifie qu'il est tranché pour la Kobra X, que le plateau est libre et que l'imprimante est prête.")
+                    .setMessage("Fichier : $name\nVérifie qu'il est tranché pour la Kobra X, que le plateau est libre et que l'imprimante est prête.")
                     .setNegativeButton("Annuler", null)
                     .setPositiveButton("Envoyer / démarrer") { _, _ -> upload(uri) }
                     .show()
@@ -6189,7 +6189,7 @@ class MainActivity : Activity() {
         val notes = release.optString("body").takeIf { it.isNotBlank() } ?: "Aucune note de version fournie."
         android.app.AlertDialog.Builder(this)
             .setTitle("Mise à jour disponible")
-            .setMessage("$title\\nVersion installée : ${BuildConfig.VERSION_NAME}\\nNouvelle version : $version\\n\\n$notes")
+            .setMessage("$title\nVersion installée : ${BuildConfig.VERSION_NAME}\nNouvelle version : $version\n\n$notes")
             .setNegativeButton("Plus tard", null)
             .setPositiveButton("Télécharger et installer") { _, _ -> downloadAndInstallUpdate(release) }
             .show()
@@ -6224,7 +6224,7 @@ class MainActivity : Activity() {
                 val checksumRequest = Request.Builder().url(selectedChecksumUrl).header("User-Agent", "AnyRemote-Android").build()
                 val expectedHash = updateHttp.newCall(checksumRequest).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("Téléchargement SHA-256 : HTTP ${response.code}")
-                    (response.body?.string() ?: "").trim().substringBefore(Regex("\\s")).lowercase()
+                    (response.body?.string() ?: "").trim().split(Regex("\\s+")).firstOrNull().orEmpty().lowercase()
                 }
                 val actualHash = MessageDigest.getInstance("SHA-256")
                     .digest(apkBytes).joinToString("") { "%02x".format(it) }
