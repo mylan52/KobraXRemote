@@ -17,6 +17,7 @@ object MaintenanceTracker {
     private const val DAY_MS = 86_400_000L
     private const val MAX_HISTORY = 200
     private const val DEFAULT_JOB_TIME_ENTITY = "sensor.anycubic_kobra_x_elapsed_time"
+    private const val LEGACY_JOB_TIME_ENTITY = "sensor.anycubic_kobra_x_print_time"
 
     data class Task(
         val id: String,
@@ -120,8 +121,16 @@ object MaintenanceTracker {
             .apply()
     }
 
-    fun jobTimeEntity(prefs: SharedPreferences): String =
-        prefs.getString(key(prefs, "job_time_entity"), DEFAULT_JOB_TIME_ENTITY)?.trim().orEmpty()
+    fun jobTimeEntity(prefs: SharedPreferences): String {
+        val storageKey = key(prefs, "job_time_entity")
+        val configured = prefs.getString(storageKey, DEFAULT_JOB_TIME_ENTITY)?.trim().orEmpty()
+        // Migrate the incorrect default used by earlier builds; preserve any other custom entity.
+        if (configured == LEGACY_JOB_TIME_ENTITY) {
+            prefs.edit().putString(storageKey, DEFAULT_JOB_TIME_ENTITY).apply()
+            return DEFAULT_JOB_TIME_ENTITY
+        }
+        return configured
+    }
 
     fun setJobTimeEntity(prefs: SharedPreferences, entity: String) {
         require(entity.isBlank() || entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$")))
