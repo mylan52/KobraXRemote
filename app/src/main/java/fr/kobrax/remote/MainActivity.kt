@@ -1988,7 +1988,7 @@ class MainActivity : Activity() {
                 message("Entité invalide. Exemple : sensor.heures_impression")
             } else {
                 MaintenanceTracker.setHoursEntity(prefs, entity)
-                message(if (entity.isBlank()) "Capteur désactivé : suivi estimé par observation." else "Capteur enregistré. Il sera vérifié au prochain relevé Home Assistant.")
+                message(if (entity.isBlank()) "Capteur cumulatif désactivé : le temps écoulé Anycubic sera utilisé." else "Capteur enregistré. Il sera vérifié au prochain relevé Home Assistant.")
                 dialog?.dismiss()
                 showMaintenanceTracker()
             }
@@ -2937,7 +2937,8 @@ class MainActivity : Activity() {
                             val unit = sensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
                             MaintenanceTracker.recordJobElapsedTimeSample(
                                 prefs, sensor.optString("state", ""), unit, maintenancePrinting,
-                                completed = maintenanceFinished
+                                completed = maintenanceFinished,
+                                jobKey = result["Fichier"] ?: ""
                             )
                         }
                     } catch (_: Exception) {
