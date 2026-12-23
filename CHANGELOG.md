@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1 — 2026-12-23
+
+### Changed
+- Filament inventory explicitly separates the one spool loaded in the active printer from all other physical spools kept in stock.
+- Each physical spool remains a separate inventory record with its own stable ID and remaining weight. Identical brand/material/colour spools are allowed as separate entries and are never merged.
+- Added an optional per-spool label/code to distinguish identical spools (for example, "PLA blanc n°2"). A generated short identifier is displayed when no label is supplied.
+- Inventory overview displays the loaded spool, count and total remaining weight of unloaded stock spools. Only the selected loaded spool receives automatic consumption deductions; stock spools remain untouched until explicitly loaded.
+
 ## 1.3.0 — 2026-12-23
 
 ### Added
