@@ -1167,6 +1167,7 @@ class MainActivity : Activity() {
             textSize = 14f
             minLines = 2
             maxLines = 5
+            showSoftInputOnFocus = false
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
         val adapter = nfcAdapter
@@ -1255,7 +1256,8 @@ class MainActivity : Activity() {
                 .put("weight_g", json.opt("weight_g") ?: json.opt("weight") ?: JSONObject.NULL)
             return result
         } catch (_: Exception) { }
-        val compactHex = raw.trim().removePrefix("0x").removePrefix("0X").replace(Regex("[\\s:-]"), "")
+        val compactHex = raw.trim().removePrefix("0x").removePrefix("0X")
+            .replace(Regex("(?i)^EPC[:=]"), "").replace(Regex("[\\s:-]"), "")
         if (compactHex.matches(Regex("(?i)[0-9a-f]{64}"))) {
             val bytes = ByteArray(32) { compactHex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
             val manufacturer = bytes.sliceArray(1..4).joinToString("") { "%02X".format(it) }
@@ -1319,6 +1321,8 @@ class MainActivity : Activity() {
             "Diamètre : " + if (data.has("diameter_mm")) data.optString("diameter_mm") + " mm" else "non indiqué",
             "Température buse : " + if (data.has("nozzle_temp_c")) data.optString("nozzle_temp_c") + " °C" else if (data.has("nozzle_temp_min_c")) data.optString("nozzle_temp_min_c") + "–" + data.optString("nozzle_temp_max_c") + " °C" else "non indiquée",
             "Température plateau : " + if (data.has("bed_temp_c")) data.optString("bed_temp_c") + " °C" else if (data.has("bed_temp_min_c")) data.optString("bed_temp_min_c") + "–" + data.optString("bed_temp_max_c") + " °C" else "non indiquée",
+            "Longueur de filament : " + if (data.has("filament_length_m")) data.optString("filament_length_m") + " m" else "non indiquée",
+            "Numéro de lot : " + data.optString("serial").ifBlank { data.optString("spool_id").ifBlank { "non indiqué" } },
             "UID : " + data.optString("uid").ifBlank { "non fourni" },
             "Données brutes : " + if (data.optBoolean("archive_saved")) "conservées dans les archives" else "non archivées"
         ).joinToString("\n")
