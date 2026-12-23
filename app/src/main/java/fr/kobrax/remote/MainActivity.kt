@@ -1323,6 +1323,7 @@ class MainActivity : Activity() {
             "Température plateau : " + if (data.has("bed_temp_c")) data.optString("bed_temp_c") + " °C" else if (data.has("bed_temp_min_c")) data.optString("bed_temp_min_c") + "–" + data.optString("bed_temp_max_c") + " °C" else "non indiquée",
             "Longueur de filament : " + if (data.has("filament_length_m")) data.optString("filament_length_m") + " m" else "non indiquée",
             "Numéro de lot : " + data.optString("serial").ifBlank { data.optString("spool_id").ifBlank { "non indiqué" } },
+            "Authenticité : " + if (data.has("signature_verified")) if (data.optBoolean("signature_verified")) "signature vérifiée" else "signature non vérifiée" else "non applicable",
             "UID : " + data.optString("uid").ifBlank { "non fourni" },
             "Données brutes : " + if (data.optBoolean("archive_saved")) "conservées dans les archives" else "non archivées"
         ).joinToString("\n")
