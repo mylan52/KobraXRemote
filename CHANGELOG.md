@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.8 — 2026-12-23
+
+### Added
+- Tapping a printer tile now opens an action menu to select the printer, edit its model/photo, or remove it from the saved configuration.
+- Removing a printer requires explicit confirmation. If the removed printer was active, the app automatically selects another saved profile; if none remain, it clears the active printer connection and stops background monitoring.
+- Removing a profile does not erase its local print history or filament records.
+
 ## 1.4.7 — 2026-12-23
 
 ### Fixed
