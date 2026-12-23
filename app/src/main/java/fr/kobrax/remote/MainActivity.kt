@@ -949,7 +949,128 @@ class MainActivity : Activity() {
             .setNeutralButton("Vider la file") { _, _ -> prefs.edit().remove("print_queue").apply(); message("File d’attente vidée.") }
             .show()
     }
+    private fun showAceFilamentInventory() {
+        if (isOfflineMode()) {
+            message("Le stock ACE nécessite une connexion à Home Assistant.")
+            return
+        }
+        thread {
+            try {
+                val cache = try {
+                    JSONObject(prefs.getString("ace_slot_cache", "{}") ?: "{}")
+                } catch (_: Exception) { JSONObject() }
+                val slots = mutableListOf<JSONObject>()
+                for (slot in 1..4) {
+                    val sensorEntity = "sensor.multi_color_unit_slot_$slot"
+                    val weightEntity = "input_number.bobine_ace_emplacement_${slot}_restant"
+                    val cached = cache.optJSONObject(slot.toString()) ?: JSONObject()
+                    var material = cached.optString("material", "")
+                    var color = cached.optString("color", "")
+                    var remaining = cached.optDouble("remaining_g", -1.0)
+
+                    try {
+                        http.newCall(request("/api/states/$sensorEntity")).execute().use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            if (response.isSuccessful) {
+                                val payload = JSONObject(raw)
+                                val attributes = payload.optJSONObject("attributes")
+                                val newMaterial = attributes?.optString("material", "").orEmpty().trim()
+                                val newColor = attributes?.optString("color", "").orEmpty().trim()
+                                if (newMaterial.isNotBlank()) material = newMaterial
+                                if (newColor.isNotBlank()) color = newColor
+                            }
+                        }
+                    } catch (_: Exception) { }
+
+                    try {
+                        http.newCall(request("/api/states/$weightEntity")).execute().use { response ->
+                            val raw = response.body?.string().orEmpty()
+                            if (response.isSuccessful) {
+                                val value = JSONObject(raw).optString("state", "")
+                                    .replace(',', '.').toDoubleOrNull()
+                                if (value != null && value.isFinite() && value >= 0.0) remaining = value
+                            }
+                        }
+                    } catch (_: Exception) { }
+
+                    val row = JSONObject()
+                        .put("slot", slot)
+                        .put("material", material)
+                        .put("color", color)
+                        .put("remaining_g", remaining)
+                    slots.add(row)
+                    cache.put(slot.toString(), JSONObject(row.toString()))
+                }
+                prefs.edit().putString("ace_slot_cache", cache.toString()).apply()
+
+                runOnUiThread {
+                    val groups = linkedMapOf<String, MutableList<JSONObject>>()
+                    for (row in slots) {
+                        val material = row.optString("material").trim()
+                        val color = row.optString("color").trim()
+                        if (material.isBlank() && color.isBlank()) continue
+                        val key = material.lowercase(java.util.Locale.ROOT) + "|" + color.lowercase(java.util.Locale.ROOT)
+                        groups.getOrPut(key) { mutableListOf() }.add(row)
+                    }
+                    val report = StringBuilder()
+                    var knownTotal = 0.0
+                    var knownSlots = 0
+                    if (groups.isEmpty()) {
+                        report.append("Aucune matière/couleur ACE connue pour le moment. Les dernières informations mémorisées seront réutilisées dès qu'elles auront été détectées.\n\n")
+                    } else {
+                        report.append("STOCK REGROUPÉ PAR FILAMENT\n")
+                        for ((_, group) in groups) {
+                            val first = group.first()
+                            val material = first.optString("material").ifBlank { "Matière inconnue" }
+                            val color = first.optString("color").ifBlank { "Couleur inconnue" }
+                            val validWeights = group.map { it.optDouble("remaining_g", -1.0) }.filter { it >= 0.0 }
+                            val total = validWeights.sum()
+                            knownTotal += total
+                            knownSlots += validWeights.size
+                            report.append("\n").append(material).append(" · ").append(color)
+                                .append("\n").append(String.format(java.util.Locale.FRANCE, "%.1f g au total", total))
+                                .append(" · emplacement(s) ")
+                                .append(group.joinToString(", ") { it.optInt("slot").toString() })
+                                .append("\n")
+                        }
+                        report.append("\nTOTAL DES STOCKS CONNUS : ")
+                            .append(String.format(java.util.Locale.FRANCE, "%.1f g", knownTotal))
+                            .append("\n")
+                    }
+                    report.append("\nDÉTAIL DES 4 EMPLACEMENTS ACE\n")
+                    for (row in slots) {
+                        val slot = row.optInt("slot")
+                        val material = row.optString("material").ifBlank { "Matière inconnue" }
+                        val color = row.optString("color").ifBlank { "Couleur inconnue" }
+                        val grams = row.optDouble("remaining_g", -1.0)
+                        report.append("\nSlot ").append(slot).append(" : ")
+                            .append(material).append(" · ").append(color).append(" · ")
+                        report.append(if (grams >= 0.0)
+                            String.format(java.util.Locale.FRANCE, "%.1f g", grams)
+                            else "poids indisponible")
+                    }
+                    report.append("\n\nLes poids sont lus dans Home Assistant. L'application ne les débite pas : la déduction est effectuée par ton automatisation ACE.")
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Stock filament ACE · $knownSlots/4 poids disponibles")
+                        .setMessage(report.toString())
+                        .setPositiveButton("Actualiser") { _, _ -> showAceFilamentInventory() }
+                        .setNegativeButton("Fermer", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    message("Lecture du stock ACE impossible : ${e.message ?: "erreur Home Assistant"}")
+                }
+            }
+        }
+    }
+
     private fun showFilamentInventory() {
+        val selectedPrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        if (selectedPrinter.contains("Kobra X", ignoreCase = true)) {
+            showAceFilamentInventory()
+            return
+        }
         fun readInventory(): org.json.JSONArray {
             val items = try { org.json.JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
             var migrated = false
@@ -1835,6 +1956,8 @@ class MainActivity : Activity() {
     }
 
     private fun syncFilamentStockFromRefresh(result: Map<String, String>) {
+        val selectedPrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        if (selectedPrinter.contains("Kobra X", ignoreCase = true)) return
         if (monitorActive || isOfflineMode()) return
         val status = result["État"]?.lowercase().orEmpty()
         val isPrinting = status.contains("printing") || status.contains("impression") || status.contains("busy")
