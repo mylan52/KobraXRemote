@@ -1019,7 +1019,9 @@ class MainActivity : Activity() {
             dialog.show()
         }
         val items = readInventory()
-        val activeSpoolId = prefs.getString("filament_inventory_active_spool_id", "") ?: ""
+        val activePrinterName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        val activeSpoolPrefKey = FilamentStockSync.activeSpoolPreferenceKey(activePrinterName)
+        val activeSpoolId = prefs.getString(activeSpoolPrefKey, "") ?: ""
         val activeSpool = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
             .firstOrNull { it.optString("id") == activeSpoolId }
         val usageEntity = prefs.getString("filament_usage_sensor_entity", "sensor.anycubic_kobra_x_filament_used")
@@ -1059,7 +1061,7 @@ class MainActivity : Activity() {
                 android.app.AlertDialog.Builder(this).setTitle("Quelle bobine est montée sur la Kobra X ?")
                     .setItems(names) { _, selected ->
                         val chosen = choices[selected]
-                        prefs.edit().putString("filament_inventory_active_spool_id", chosen.optString("id"))
+                        prefs.edit().putString(activeSpoolPrefKey, chosen.optString("id"))
                             .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
                         PrinterHistory.recordEvent(prefs, "filament_spool_loaded", "Bobine chargée : ${chosen.optString("name")}.")
                         message("Bobine « ${chosen.optString("name")} » définie comme bobine chargée.")
@@ -1068,7 +1070,7 @@ class MainActivity : Activity() {
             }
         })
         if (activeSpool != null) panel.addView(action("Décharger la bobine", false) {
-            prefs.edit().remove("filament_inventory_active_spool_id")
+            prefs.edit().remove(activeSpoolPrefKey)
                 .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
             PrinterHistory.recordEvent(prefs, "filament_spool_unloaded", "Bobine déchargée dans l'application.")
             showFilamentInventory()
@@ -1093,7 +1095,7 @@ class MainActivity : Activity() {
                     .setItems(arrayOf("Charger cette bobine", "Modifier", "Utiliser ce prix pour les estimations", "Supprimer")) { _, action ->
                         when (action) {
                             0 -> {
-                                prefs.edit().putString("filament_inventory_active_spool_id", item.optString("id"))
+                                prefs.edit().putString(activeSpoolPrefKey, item.optString("id"))
                                     .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
                                 PrinterHistory.recordEvent(prefs, "filament_spool_loaded", "Bobine chargée : ${item.optString("name")}.")
                                 message("Bobine « ${item.optString("name")} » définie comme bobine chargée.")
@@ -1111,7 +1113,7 @@ class MainActivity : Activity() {
                                     for (i in 0 until items.length()) if (i != selected) items.optJSONObject(i)?.let { updated.put(it) }
                                     saveInventory(updated)
                                     if (item.optString("id") == activeSpoolId) prefs.edit()
-                                        .remove("filament_inventory_active_spool_id").remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
+                                        .remove(activeSpoolPrefKey).remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
                                     message("Bobine supprimée.")
                                     showFilamentInventory()
                                 }.show()
