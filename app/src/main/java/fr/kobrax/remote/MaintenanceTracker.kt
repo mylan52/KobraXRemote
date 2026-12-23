@@ -116,6 +116,7 @@ object MaintenanceTracker {
             .remove(key(prefs, "hours_source_offset"))
             .remove(key(prefs, "last_job_elapsed_minutes"))
             .remove(key(prefs, "last_job_elapsed_active"))
+            .remove(key(prefs, "last_job_elapsed_job"))
             .apply()
     }
 
@@ -128,6 +129,7 @@ object MaintenanceTracker {
             .putString(key(prefs, "job_time_entity"), entity)
             .remove(key(prefs, "last_job_elapsed_minutes"))
             .remove(key(prefs, "last_job_elapsed_active"))
+            .remove(key(prefs, "last_job_elapsed_job"))
             .apply()
     }
 
