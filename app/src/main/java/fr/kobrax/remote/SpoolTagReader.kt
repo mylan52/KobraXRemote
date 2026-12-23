@@ -340,7 +340,7 @@ object SpoolTagReader {
         if (bed in 0..200) data.put("bed_temp_c", bed)
         if (bedMin in 0..200) data.put("bed_temp_min_c", bedMin)
         if (bedMax in 0..200) data.put("bed_temp_max_c", bedMax)
-        if (targetWeight in 1..20000) data.put("weight_g", targetWeight)
+        if (targetWeight in 1..20000) data.put("nominal_weight_g", targetWeight)
         if (emptySpoolWeight in 1..5000) data.put("empty_spool_weight_g", emptySpoolWeight)
         if (measuredLength in 1..20000) data.put("filament_length_m", measuredLength)
         if (measuredWeight in 1..20000) data.put("measured_weight_g", measuredWeight)
