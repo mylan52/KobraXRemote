@@ -1452,12 +1452,24 @@ class MainActivity : Activity() {
             }.setNegativeButton("Fermer", null).show()
     }
 
+    @Volatile private var aceInventoryLoadInProgress = false
+
     private fun showAceFilamentInventory() {
-        scanAceSlotsAndPrompt(force = true)
+        if (aceInventoryLoadInProgress) {
+            message("Le stock ACE est déjà en cours de chargement. Patiente quelques secondes.")
+            return
+        }
         if (isOfflineMode()) {
             message("Le stock ACE nécessite une connexion à Home Assistant.")
             return
         }
+        aceInventoryLoadInProgress = true
+        val loading = android.app.ProgressDialog(this).apply {
+            setMessage("Lecture des 4 emplacements ACE dans Home Assistant…")
+            setCancelable(false)
+            show()
+        }
+        scanAceSlotsAndPrompt(force = true)
         thread {
             try {
                 val cache = try {
@@ -1567,6 +1579,11 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     message("Lecture du stock ACE impossible : ${e.message ?: "erreur Home Assistant"}")
+                }
+            } finally {
+                runOnUiThread {
+                    loading.dismiss()
+                    aceInventoryLoadInProgress = false
                 }
             }
         }
@@ -5276,6 +5293,7 @@ class MainActivity : Activity() {
     }
 
     private fun action(text: String, primary: Boolean, click: () -> Unit) = Button(this).apply {
+        var clickCooldown = false
         this.text = text; isAllCaps = false
         textSize = if (tabletMode) 14f else 13f; letterSpacing = 0.01f
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
@@ -5285,7 +5303,20 @@ class MainActivity : Activity() {
         setTextColor(if (primary) Color.WHITE else paletteText())
         background = roundedBackground(if (primary) paletteAccent() else paletteRaised(), 13f, if (primary) null else if (darkTheme) Color.rgb(48, 65, 87) else Color.rgb(220, 228, 238))
         stateListAnimator = null; elevation = 0f
-        setOnClickListener { animateButtonPress(this); click() }
+        setOnClickListener {
+            if (clickCooldown) return@setOnClickListener
+            clickCooldown = true
+            isEnabled = false
+            animateButtonPress(this)
+            try {
+                click()
+            } finally {
+                postDelayed({
+                    clickCooldown = false
+                    isEnabled = true
+                }, 1200L)
+            }
+        }
         val params = layoutParams ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         if (params is LinearLayout.LayoutParams) { params.setMargins(3, 5, 3, 5); layoutParams = params }
     }
