@@ -9,6 +9,7 @@
 - Model-specific product photos are loaded asynchronously from manufacturer and product-catalogue image sources; the dashboard remains usable if an image cannot be downloaded.
 - Selecting a printer tile switches the active Home Assistant host/token and slicer profile to that saved profile.
 - Legacy profiles are assigned a best-effort model identity from their saved profile name.
+- Existing saved profiles can be reassigned to another catalogue model, updating their tile photo and FDM/resin classification.
 - Added per-printer Home Assistant telemetry entity mapping for status, progress, temperatures, remaining time and file name.
 - Non-Kobra-X profiles hide Kobra X print, camera and slicer controls to prevent commands and measurements from being sent to the wrong printer. Their telemetry appears after their actual Home Assistant entities are mapped.
 - Kobra X background monitoring and ACE spool scans are stopped/disabled when another model is selected.
