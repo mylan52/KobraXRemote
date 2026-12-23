@@ -1183,7 +1183,8 @@ class MainActivity : Activity() {
             setPadding(20, 8, 20, 4)
             addView(label(nfcStatus, 12f, Color.LTGRAY))
             addView(label("Lecture multi-technologies : NFC-A, NFC-B, NFC-F et NFC-V / ISO15693. Les données accessibles sont archivées même sans décodeur. Les secteurs protégés ne sont pas forcés.", 11f, Color.LTGRAY))
-            addView(label("Lecteur externe : USB-C/OTG en mode clavier pour les données texte. Les lecteurs CCID/PC-SC et RFID UHF demandent une prise en charge matérielle dédiée.", 11f, Color.LTGRAY))
+            addView(label("Lecteur externe : clavier HID pour les dumps texte, ou CCID pour les étiquettes NFC Type 4 / ISO-DEP. UHF EPC et les lecteurs propriétaires nécessitent leur protocole matériel.", 11f, Color.LTGRAY))
+            addView(Button(this).apply { text = "Détecter un lecteur USB CCID"; setOnClickListener { startUsbCcidScan(onDecoded) } })
             addView(input)
         }
         val dialog = android.app.AlertDialog.Builder(this).setTitle("Lire une étiquette de bobine")
@@ -1235,6 +1236,68 @@ class MainActivity : Activity() {
                 message("Impossible d'activer le lecteur NFC : " + (e.message ?: "erreur Android"))
             }
         }
+    }
+
+    private fun startUsbCcidScan(onDecoded: (JSONObject) -> Unit) {
+        val manager = getSystemService(USB_SERVICE) as android.hardware.usb.UsbManager
+        val candidates = UsbCcidReader.candidates(manager)
+        if (candidates.isEmpty()) {
+            message("Aucun lecteur USB CCID détecté. Vérifie le câble OTG et que le lecteur expose une interface USB Smart Card (classe 0x0B).")
+            return
+        }
+        val labels = candidates.map { candidate ->
+            val device = candidate.device
+            (device.manufacturerName ?: "Lecteur USB") + " · " +
+                (device.productName ?: device.deviceName) + " (VID " +
+                "%04X".format(device.vendorId) + " / PID " + "%04X".format(device.productId) + ")"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Choisir le lecteur CCID")
+            .setItems(labels) { _, index ->
+                val candidate = candidates[index]
+                fun performRead() {
+                    thread {
+                        try {
+                            val transport = UsbCcidReader.readNdef(manager, candidate)
+                            val encoded = transport.optString("ndef_message_base64")
+                            val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                            val result = SpoolTagReader.decodeNdefMessageBytes(bytes, this)
+                            val raw = result.optJSONObject("raw") ?: JSONObject()
+                            raw.put("usb_ccid", transport)
+                            raw.put("transport", "USB CCID / ISO-DEP")
+                            archiveSpoolTag(raw)
+                            val decoded = result.optJSONObject("data") ?: JSONObject().put("format", "NDEF Type 4 non décodé")
+                            decoded.put("archive_saved", true).put("raw_archive_json", raw.toString())
+                            runOnUiThread { onDecoded(decoded) }
+                        } catch (e: Exception) {
+                            runOnUiThread { message("Lecture CCID impossible : " + (e.message ?: e.javaClass.simpleName)) }
+                        }
+                    }
+                }
+                if (manager.hasPermission(candidate.device)) {
+                    performRead()
+                } else {
+                    val action = packageName + ".USB_CCID_PERMISSION"
+                    val filter = android.content.IntentFilter(action)
+                    val receiver = object : android.content.BroadcastReceiver() {
+                        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                            try { unregisterReceiver(this) } catch (_: Exception) { }
+                            @Suppress("DEPRECATION")
+                            val grantedDevice = intent.getParcelableExtra<android.hardware.usb.UsbDevice>(android.hardware.usb.UsbManager.EXTRA_DEVICE)
+                            if (intent.getBooleanExtra(android.hardware.usb.UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
+                                (grantedDevice?.deviceId == candidate.device.deviceId)) performRead()
+                            else message("Autorisation USB refusée pour ce lecteur.")
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+                    else @Suppress("DEPRECATION") registerReceiver(receiver, filter)
+                    val pending = android.app.PendingIntent.getBroadcast(
+                        this, candidate.device.deviceId,
+                        android.content.Intent(action).setPackage(packageName),
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+                    )
+                    manager.requestPermission(candidate.device, pending)
+                }
+            }.setNegativeButton("Annuler", null).show()
     }
 
     private fun stopNfcReader() {
