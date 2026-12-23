@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.1 — 2026-12-23
+
+### Changed
+- Add dedicated local transparent 320×320 WebP illustrations (`drawable-nodpi`) showing both the printer and ACE module for all remaining Combo models: Kobra S1 Combo, Kobra S1 ACE 2 Pro Combo, Kobra 4 Combo, Kobra 3 Combo, Kobra 3 V2 Combo, and Kobra 3 Max Combo.
+- Update `AnycubicPrinterCatalog` so every one of the 43 models references its own dedicated transparent local drawable.
+- Remove the commercial Combo photo override in `MainActivity.renderPrinterTiles` so all dashboard printer tiles render their transparent local illustration directly against the tile background without external CDN dependencies.
+
 ## 1.5.0 — 2026-12-23
 
 ### Changed
