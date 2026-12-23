@@ -382,7 +382,7 @@ object SpoolTagReader {
         val blue = spool[2].toInt() and 0xFF
         val weight = u16le(spool, 4)
         val diameter = try {
-            java.nio.ByteBuffer.wrap(spool, 8, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).float
+            java.nio.ByteBuffer.wrap(spool).order(java.nio.ByteOrder.LITTLE_ENDIAN).getFloat(8)
         } catch (_: Exception) { 0f }
         val materialId = ascii(tray.copyOfRange(8, 16))
         data.put("format", "Bambu Lab RFID · MIFARE Classic")
