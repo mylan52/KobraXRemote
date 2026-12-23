@@ -281,7 +281,13 @@ object MaintenanceTracker {
         val alert = alertFor(task, currentHours, nowMillis)
         if (alert?.state == "due") return "À faire / échéance dépassée"
         val dateKnown = task.lastAtMillis > 0L
-        if (task.intervalDays > 0.0 && !dateKnown) return "À initialiser · historique inconnu"
+        if (task.intervalDays > 0.0 && !dateKnown) {
+            val hoursRemaining = if (task.intervalHours > 0.0)
+                task.intervalHours - (currentHours - task.lastAtHours) else Double.POSITIVE_INFINITY
+            return if (hoursRemaining.isFinite())
+                "Date à initialiser · dans ${formatHours(hoursRemaining)} d'impression"
+            else "À initialiser · historique inconnu"
+        }
         if (alert?.state == "upcoming") return alert.message
         val daysRemaining = if (dateKnown && task.intervalDays > 0.0)
             ((task.lastAtMillis + (task.intervalDays * DAY_MS).toLong() - nowMillis).toDouble() / DAY_MS).toInt()
