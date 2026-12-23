@@ -3409,7 +3409,14 @@ class MainActivity : Activity() {
         val tileRows = mutableListOf<LinearLayout>()
         var currentRow: LinearLayout? = null
 
-        fun addTile(title: String, subtitle: String, imageUrl: String?, active: Boolean, onClick: () -> Unit) {
+        fun addTile(
+            title: String,
+            subtitle: String,
+            localDrawableRes: Int?,
+            imageUrl: String?,
+            active: Boolean,
+            onClick: () -> Unit
+        ) {
             if (currentRow == null || currentRow!!.childCount >= 2) {
                 currentRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -3439,18 +3446,22 @@ class MainActivity : Activity() {
                     setMargins(4, 4, 4, 6)
                 }
             }
+            val pad = (4 * resources.displayMetrics.density).toInt()
             val photo = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = "Photo $title"
-                setBackgroundColor(if (darkTheme) Color.rgb(22, 30, 43) else Color.rgb(246, 248, 251))
+                contentDescription = "Illustration $title"
+                setBackgroundColor(Color.TRANSPARENT)
+                setPadding(pad, pad, pad, pad)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     (104 * resources.displayMetrics.density).toInt()
                 )
-                setImageResource(R.drawable.ic_launcher_foreground)
+                setImageResource(localDrawableRes ?: R.drawable.ic_printer_fallback_fdm)
             }
             card.addView(photo)
-            if (!imageUrl.isNullOrBlank()) loadPrinterTileImage(photo, imageUrl)
+            if (localDrawableRes == null && !imageUrl.isNullOrBlank()) {
+                loadPrinterTileImage(photo, imageUrl)
+            }
             card.addView(label(title, 14f, paletteText(), true).apply {
                 gravity = Gravity.CENTER
                 maxLines = 2
@@ -3471,22 +3482,23 @@ class MainActivity : Activity() {
             val model = AnycubicPrinterCatalog.find(profile.optString("model_id"))
                 ?: AnycubicPrinterCatalog.infer(name)
             val modelName = profile.optString("model_name").ifBlank { model?.name ?: "Anycubic" }
-            val typeLabel = when (profile.optString("printer_type", model?.technology ?: "fdm")) {
+            val printerType = profile.optString("printer_type", model?.technology ?: "fdm")
+            val typeLabel = when (printerType) {
                 "resin" -> "Résine · Photon"
                 else -> "Filament · FDM"
             }
             val isActive = name.equals(activeName, true)
+            val localRes = model?.drawableRes ?: AnycubicPrinterCatalog.fallbackDrawableRes(printerType)
             addTile(
                 name,
                 if (isActive) "✓ Active · $modelName" else "$modelName · $typeLabel",
-                // Le catalogue est la source de vérité : remplace aussi l'ancienne URL
-                // enregistrée dans les profils existants afin de corriger les anciennes vignettes.
-                model?.imageUrl ?: profile.optString("image_url"),
+                localRes,
+                if (model == null) profile.optString("image_url") else null,
                 isActive
             ) { activatePrinterProfile(profile) }
         }
 
-        addTile("＋ Ajouter une imprimante", "Catalogue Anycubic · FDM et résine", null, false) {
+        addTile("＋ Ajouter une imprimante", "Catalogue Anycubic · FDM et résine", R.drawable.ic_printer_add, null, false) {
             showAddPrinterDialog()
         }
         if (profiles.length() == 0) {
