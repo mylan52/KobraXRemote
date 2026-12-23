@@ -1212,7 +1212,7 @@ class MainActivity : Activity() {
                 val flags = NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
                     NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V
                 adapter.enableReaderMode(this, { tag ->
-                    val result = try { SpoolTagReader.read(tag) } catch (e: Exception) {
+                    val result = try { SpoolTagReader.read(tag, this) } catch (e: Exception) {
                         val uid = tag.id?.joinToString("") { "%02X".format(it) }.orEmpty()
                         JSONObject().put("data", JSONObject().put("format", "Étiquette NFC non décodée").put("uid", uid))
                             .put("raw", JSONObject().put("captured_at", System.currentTimeMillis())
