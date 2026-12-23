@@ -7,6 +7,7 @@
 - Read-only CCID transport: power-on, sequence-checked APDU exchange, time-extension handling, Type 4 NDEF application/Capability Container/file selection, and bounded NDEF file reads.
 - Reuse the manufacturer/open-format NDEF decoders for messages read through USB CCID.
 - Read-only ISO-DEP Type 4 NDEF fallback on Android NFC when the platform does not expose an Ndef technology object.
+- Read-only Type 2 and Type 5 NDEF TLV fallback decoding from raw NFC-A / NFC-V memory, including partial reads when a tag stops responding.
 - Expanded NFC discovery to include NFC-A, NFC-B, NFC-F, NFC-V / ISO15693 and NFC barcode polling; archive barcode payload bytes and NFC-V system information.
 - Optional Android USB Host feature declaration; built-in NFC and USB host remain optional device capabilities.
 
