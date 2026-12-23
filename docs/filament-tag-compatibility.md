@@ -1,6 +1,6 @@
 # Filament tag compatibility
 
-This document describes what Kobra X Remote 1.3.9 can currently read. A detected technology is not automatically a decoded manufacturer format.
+This document describes the reader transports and tag formats implemented in Kobra X Remote 1.4.0. Detecting a radio technology does not imply that every proprietary data format on it can be decoded.
 
 | Format / manufacturer | Current handling | Requirements and limits |
 |---|---|---|
@@ -15,6 +15,24 @@ This document describes what Kobra X Remote 1.3.9 can currently read. A detected
 | ELEGOO EPC-256 | Decodes a 256-bit EPC supplied as 64 hexadecimal characters by a USB-HID reader; its weight field is treated as nominal. | Requires a UHF RFID reader; ordinary phone NFC cannot read UHF tags. |
 | Other NDEF / unknown tags | Retains the complete NDEF record payloads, UID and detected technologies. USB-HID text is retained verbatim; raw NTAG memory hex dumps can also be decoded for Anycubic ACE and TigerTag. | No automatic manufacturer interpretation until a decoder is added. |
 
+## Radio and transport protocols
+
+| Protocol / transport | Current app path | Limits |
+|---|---|---|
+| NFC-A / ISO 14443-3A | Android ReaderMode; NDEF, MIFARE Ultralight and optional MIFARE Classic APIs; raw UID and ATQA/SAK metadata. | MIFARE Classic is optional in Android and may not be exposed by the phone controller. |
+| NFC-B / ISO 14443-3B | Android ReaderMode; protocol metadata, NDEF and ISO-DEP when the tag exposes them. | Proprietary non-NDEF commands are not guessed or sent. |
+| NFC-F / JIS X 6319-4 / FeliCa | Android ReaderMode; system code/manufacturer metadata and NDEF where available. | Proprietary FeliCa service/block commands need a format-specific implementation. |
+| NFC-V / ISO 15693 / NFC Forum Type 5 | Android ReaderMode; system-information probe and bounded read-only block capture. | Some tags use addressed/security modes or nonstandard block layouts; protected blocks remain unreadable. |
+| ISO-DEP / ISO 14443-4 | Android IsoDep; read-only Type 4 NDEF application selection and file reading fallback. | Does not implement arbitrary payment, access-control or vendor APDUs. |
+| NFC Forum NDEF Types 1–5 | Android Ndef API and MIME / Text / URI record capture. | Raw record payloads are archived if no decoder recognizes them. |
+| MIFARE Classic | Android MifareClassic API, documented candidate keys only for the current Bambu/QIDI/Creality decoders. | Controller support is optional; no key brute-force or sector writes. |
+| MIFARE Ultralight / NTAG Type 2 | Android MifareUltralight page reads and format-specific decoders. | Password-protected pages are not bypassed. |
+| NFC barcode / Kovio | Android NfcBarcode API; raw barcode bytes retained. | GS1/EPC payload interpretation is not yet a full barcode/GS1 decoder. |
+| USB HID keyboard wedge | Text/hex input from readers that emulate a keyboard; EPC-256 and supported memory dumps can be decoded. | Requires the reader to emit a supported text representation. |
+| USB CCID / PC-SC | USB Host discovers class 0x0B readers, requests permission, powers the card and exchanges APDUs; reads NFC Forum Type 4 NDEF files. | Only CCID readers that expose contactless ISO-DEP cards as APDU smart cards. CCID is not a universal UHF or raw NFC radio API. |
+| UHF RFID / EPC Gen2 (ISO/IEC 18000-63) | EPC values can be accepted through a USB HID reader output. | Direct UHF inventory/control needs a specific reader SDK or vendor command protocol; generic CCID does not provide it. |
+| USB CDC/serial and proprietary USB | Not yet a universal reader driver. | Baud rate, framing, command set and RF protocol are manufacturer-specific; model/SDK required. |
+
 ## Raw archive
 
 Remaining-weight fields are only populated when the tag format contains a current/consumed quantity (TigerTag and OpenPrintTag). Formats that store only the factory spool weight populate nominal_weight_g instead; that value must not be mistaken for current stock.
@@ -23,7 +41,7 @@ The app keeps the 100 most recent reads in encrypted local preferences. Each ent
 
 ## Reader limitations
 
-- The Redmi A2 does not provide built-in NFC, so direct phone scanning is unavailable on that handset. A compatible USB reader must expose keyboard-wedge text or a supported hexadecimal memory dump; generic CCID/PC-SC USB control is not implemented.
-- UHF EPC tags, NFC-A/Type 2 tags and NFC-V/ISO15693 tags are different radio technologies and require a compatible reader.
+- The Redmi A2 does not provide built-in NFC, so direct phone scanning is unavailable on that handset. It can use a USB-C/OTG HID reader, or a compatible CCID reader for Type 4 NDEF tags.
+- UHF EPC Gen2, NFC-A/Type 2, NFC-B, NFC-F and NFC-V/ISO15693 are distinct radio technologies. A USB CCID reader only transports APDUs and does not automatically support UHF or raw Type 2/Classic operations.
 - MIFARE Classic sectors are read only after one of the format-specific documented authentication methods succeeds. The app does not brute-force keys or write to tags.
 - Signature presence is not proof of authenticity. Bambu RSA and TigerTag ECDSA verification are not implemented in this release.
