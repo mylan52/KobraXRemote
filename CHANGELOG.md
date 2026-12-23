@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.5 — 2026-12-23
+
+### Changed
+- Replaced the maintenance counter's primary estimated wall-clock accumulation with the Anycubic integration's per-job elapsed-time sensor (`sensor.anycubic_kobra_x_print_time`), available in integration v1.5.0 and later.
+- The app now accumulates only elapsed-time deltas, detects the sensor reset between prints, captures the final delta on completion, and preserves the existing counter when initializing or changing sources.
+- Added a configurable per-job elapsed-time entity; a cumulative lifetime-hours entity remains the highest-priority source, and wall-clock observation remains an explicit fallback when the per-job sensor is disabled.
+- Paused jobs are treated as active for maintenance time tracking; the elapsed-time sensor itself determines whether the timer advances.
+
+### Important limitation
+- The Anycubic integration exposes elapsed time for the current print, not a confirmed factory lifetime-hours counter on the Kobra X. Kobra X Remote builds its cumulative total by summing those printer-reported per-print durations from the first observed sample; it does not invent or claim pre-existing lifetime hours.
+- The protocol's `info/statistic-query` response fields (`print_total_minutes`, `print_count`, `material_used_gram_value`) are not confirmed as populated by Kobra X firmware 2.0.2.8, so the app does not treat them as an available lifetime counter.
+
 ## 1.4.4 — 2026-12-23
 
 ### Added
