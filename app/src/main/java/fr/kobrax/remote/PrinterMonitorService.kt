@@ -159,6 +159,7 @@ class PrinterMonitorService : Service() {
         jobKey: String
     ) {
         val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        if (printerName.contains("Kobra X", ignoreCase = true)) return
         if (!isPrinting) {
             FilamentStockSync.applySample(prefs, 0.0, false, printerName, jobKey, false)
             return
