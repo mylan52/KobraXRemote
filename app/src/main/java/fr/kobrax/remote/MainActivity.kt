@@ -1288,7 +1288,7 @@ class MainActivity : Activity() {
                     .put("color", color)
                     .put("raw_epc_hex", compactHex.uppercase(java.util.Locale.ROOT))
                 if (diameter in 50..500) result.put("diameter_mm", diameter / 100.0)
-                if (weight in 1..20000) result.put("weight_g", weight)
+                if (weight in 1..20000) result.put("nominal_weight_g", weight)
                 return result
             }
         }
@@ -1327,7 +1327,8 @@ class MainActivity : Activity() {
             "Matière : " + data.optString("material").ifBlank { "non indiquée" },
             "Couleur : " + data.optString("color").ifBlank { "non indiquée" },
             "SKU : " + data.optString("sku").ifBlank { "non indiqué" },
-            "Poids indiqué : " + weightLabel,
+            "Poids restant indiqué : " + weightLabel,
+            "Poids nominal : " + if (data.has("nominal_weight_g")) data.optString("nominal_weight_g") + " g" else "non indiqué",
             "Diamètre : " + if (data.has("diameter_mm")) data.optString("diameter_mm") + " mm" else "non indiqué",
             "Température buse : " + if (data.has("nozzle_temp_c")) data.optString("nozzle_temp_c") + " °C" else if (data.has("nozzle_temp_min_c")) data.optString("nozzle_temp_min_c") + "–" + data.optString("nozzle_temp_max_c") + " °C" else "non indiquée",
             "Température plateau : " + if (data.has("bed_temp_c")) data.optString("bed_temp_c") + " °C" else if (data.has("bed_temp_min_c")) data.optString("bed_temp_min_c") + "–" + data.optString("bed_temp_max_c") + " °C" else "non indiquée",
