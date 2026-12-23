@@ -1119,7 +1119,7 @@ class MainActivity : Activity() {
             }
             val updated = JSONArray().put(entry)
             for (i in 0 until archive.length()) {
-                if (updated.length() >= 20) break
+                if (updated.length() >= 100) break
                 updated.put(archive.getJSONObject(i))
             }
             prefs.edit().putString("spool_tag_archive", updated.toString()).apply()
