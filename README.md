@@ -89,11 +89,21 @@ L'application refuse les URL HTTP publiques pour Home Assistant et limite l'URL 
 - L'analyse de risques et les diagnostics IA sont indicatifs. L'analyse IA caméra peut être ponctuelle ou planifiée toutes les 10 minutes si elle est activée ; elle peut manquer un défaut ou produire un faux positif et ne commande jamais l'imprimante. La comparaison d'image toutes les 5 minutes est un indicateur visuel simple.
 - Le statut LAN Anycubic direct reste désactivé tant que le bootstrap HTTP non chiffré n'est pas remplacé par un échange authentifié et chiffré.
 
-## Compilation Android
+## Compilation Android et signature de production
 
-Le workflow [Build Any Remote Release APK](.github/workflows/android-release.yml) compile un APK Release signé avec la clé stable déjà utilisée par les installations précédentes. Il est disponible uniquement sur lancement manuel (`workflow_dispatch`). Le workflow [Build Kobra X Remote APK](.github/workflows/android-apk.yml) conserve la compilation Debug.
+Le workflow Codemagic `android-release` et le workflow GitHub Actions [Build Any Remote Release APK](.github/workflows/android-release.yml) produisent un APK Release signé avec une clé de production privée. Ils sont disponibles sur lancement manuel. Le workflow Debug conserve sa clé historique séparée.
 
-Après une exécution Release réussie, télécharger l'artefact **AnyRemote-release-apk** depuis la page de l'exécution. Cette signature stable conserve la compatibilité de mise à jour avec les APK existants, mais reste une clé de débogage et ne constitue pas une signature de publication Google Play.
+Avant le premier build Release, créer une clé de signature dédiée (JKS) sur un poste de confiance, puis configurer les secrets dans Codemagic (variables sécurisées) et/ou GitHub Actions :
+- `ANYREMOTE_KEYSTORE_BASE64` : contenu Base64 du fichier JKS ;
+- `ANYREMOTE_STORE_PASSWORD` : mot de passe du keystore ;
+- `ANYREMOTE_KEY_ALIAS` : alias de la clé ;
+- `ANYREMOTE_KEY_PASSWORD` : mot de passe de la clé.
+
+Ne jamais committer le keystore, sa version Base64 ou ses mots de passe. Conserver une sauvegarde hors ligne chiffrée : perdre la clé empêchera les mises à jour signées avec cette identité. Après configuration, télécharger l'artefact `app-release.apk` (Codemagic) ou `AnyRemote-release-apk` (GitHub Actions).
+
+**Migration de signature :** cette clé de production est différente de la clé de débogage utilisée par les APK historiques. Android refusera une installation par-dessus l'ancienne application. Il faudra sauvegarder les données utiles puis désinstaller l'ancienne version avant d'installer le premier APK Release. Les versions Release suivantes pourront ensuite se mettre à jour normalement avec la même clé.
+
+Une signature de production établit une identité cryptographique stable, mais ne peut pas désactiver Play Protect ni garantir l'absence de ses avertissements lors d'une installation manuelle.
 
 ## Tests du module ARM64
 
