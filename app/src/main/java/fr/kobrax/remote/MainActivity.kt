@@ -2017,9 +2017,8 @@ class MainActivity : Activity() {
             .setView(scroll)
             .setPositiveButton("Ajouter") { _, _ -> showAddCustomMaintenanceTask() }
             .setNeutralButton("Historique") { _, _ -> showMaintenanceHistory() }
-            .setNegativeButton("Compteur", null)
+            .setNegativeButton("Compteur") { _, _ -> showMaintenanceTracker() }
             .show()
-            .setOnDismissListener { }
     }
 
     private fun showMaintenanceTaskDetail(taskId: String) {
