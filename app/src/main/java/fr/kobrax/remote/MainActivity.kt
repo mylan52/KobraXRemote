@@ -3841,7 +3841,10 @@ class MainActivity : Activity() {
             val selected = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
                 .firstOrNull { it.optString("name").equals(selectedName, true) }
             if (selected == null) message("Sélectionne une imprimante enregistrée.")
-            else showEditPrinterModel(selected)
+            else {
+                dialog.dismiss()
+                showEditPrinterModel(selected)
+            }
         })
 
         panel.addView(action("Activer l'imprimante sélectionnée", false) {
