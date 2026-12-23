@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.4 — 2026-12-23
+
+### Changed
+- Background monitoring now refreshes all four ACE slot identities and remaining weights from Home Assistant once per polling cycle.
+- Newly detected or replaced spools are automatically added to the cached ACE inventory; unavailable slot sensors preserve the last known filament identity and weight.
+- The stock view therefore reflects newly loaded spools without requiring a manual inventory entry; Home Assistant remains authoritative for remaining weights.
+
 ## 1.3.3 — 2026-12-23
 
 ### Changed
