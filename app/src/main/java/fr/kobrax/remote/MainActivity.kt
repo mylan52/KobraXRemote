@@ -1321,7 +1321,7 @@ class MainActivity : Activity() {
             "Diamètre : " + if (data.has("diameter_mm")) data.optString("diameter_mm") + " mm" else "non indiqué",
             "Température buse : " + if (data.has("nozzle_temp_c")) data.optString("nozzle_temp_c") + " °C" else if (data.has("nozzle_temp_min_c")) data.optString("nozzle_temp_min_c") + "–" + data.optString("nozzle_temp_max_c") + " °C" else "non indiquée",
             "Température plateau : " + if (data.has("bed_temp_c")) data.optString("bed_temp_c") + " °C" else if (data.has("bed_temp_min_c")) data.optString("bed_temp_min_c") + "–" + data.optString("bed_temp_max_c") + " °C" else "non indiquée",
-            "Séchage : " + if (data.has("drying_temp_c")) data.optString("drying_temp_c") + " °C / " + data.optString("drying_time_h") + " h" else "non indiqué",
+            "Séchage : " + if (data.has("drying_temp_c")) data.optString("drying_temp_c") + " °C / " + if (data.has("drying_time_min")) data.optString("drying_time_min") + " min" else data.optString("drying_time_h") + " h" else "non indiqué",
             "Date de fabrication : " + data.optString("manufacture_date").ifBlank { "non indiquée" },
             "Longueur de filament : " + if (data.has("filament_length_m")) data.optString("filament_length_m") + " m" else "non indiquée",
             "Numéro de lot : " + data.optString("serial").ifBlank { data.optString("spool_id").ifBlank { "non indiqué" } },
