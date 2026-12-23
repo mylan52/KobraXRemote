@@ -42,7 +42,7 @@ object SpoolTagReader {
             .put("technologies", technologies)
 
         captureNdef(tag, raw, data)
-        captureNfcA(tag, raw)
+        captureNfcA(tag, raw, data, context)
         captureUltralight(tag, raw, data, context)
         captureNfcV(tag, raw, data, context)
         captureIsoDep(tag, raw)
@@ -137,13 +137,43 @@ object SpoolTagReader {
         }
     }
 
-    private fun captureNfcA(tag: Tag, raw: JSONObject) {
+    private fun captureNfcA(tag: Tag, raw: JSONObject, data: JSONObject, context: Context) {
         val tech = NfcA.get(tag) ?: return
+        val sak = tech.sak.toInt() and 0xFF
         val meta = JSONObject()
             .put("atqa_hex", hex(tech.atqa))
-            .put("sak", tech.sak.toInt() and 0xFF)
+            .put("sak", sak)
             .put("max_transceive_length", tech.maxTransceiveLength)
         raw.put("nfc_a", meta)
+        // Fallback for Type 2-compatible NFC-A tags on controllers that do not
+        // enumerate Android's optional MifareUltralight wrapper.
+        if (sak != 0x00 || MifareUltralight.get(tag) != null || MifareClassic.get(tag) != null) return
+        val memory = java.io.ByteArrayOutputStream()
+        var pages = 0
+        try {
+            tech.connect()
+            var page = 0
+            while (memory.size() < MAX_CAPTURE_BYTES && page <= 252) {
+                val response = tech.transceive(byteArrayOf(0x30, page.toByte()))
+                if (response.size != 16) break
+                memory.write(response)
+                pages += 4
+                page += 4
+            }
+            val bytes = memory.toByteArray()
+            raw.put("nfc_a_type2_fallback", JSONObject()
+                .put("pages_read", pages)
+                .put("memory_base64", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+            decodeType2Ndef(bytes, raw, data, context)
+            if (!decodeTigerTag(bytes, data, context)) decodeAnycubicAce(bytes, data)
+        } catch (e: Exception) {
+            raw.put("nfc_a_type2_fallback", JSONObject()
+                .put("pages_read", pages)
+                .put("partial_memory_base64", Base64.encodeToString(memory.toByteArray(), Base64.NO_WRAP))
+                .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
+        } finally {
+            try { tech.close() } catch (_: Exception) { }
+        }
     }
 
     private fun captureUltralight(tag: Tag, raw: JSONObject, data: JSONObject, context: Context) {
