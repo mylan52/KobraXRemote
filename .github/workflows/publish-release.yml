@@ -3,6 +3,8 @@ name: Build and attach Any Remote update APK
 on:
   release:
     types: [published]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag_name:
@@ -12,7 +14,7 @@ on:
         type: string
 
 env:
-  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag_name }}
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag_name || 'v1.5.4' }}
 
 permissions:
   contents: write
@@ -28,7 +30,7 @@ jobs:
       - name: Checkout released source
         uses: actions/checkout@v5
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: ${{ github.event_name == 'push' && github.sha || env.RELEASE_TAG }}
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
