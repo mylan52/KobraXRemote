@@ -3733,7 +3733,7 @@ class MainActivity : Activity() {
                 localRes,
                 if (model == null) profile.optString("image_url") else null,
                 isActive
-            ) { activatePrinterProfile(profile) }
+            ) { showPrinterTileActions(profile) }
         }
 
         addTile("＋ Ajouter une imprimante", "Catalogue Anycubic · FDM et résine", R.drawable.ic_printer_add, null, false) {
@@ -3745,6 +3745,77 @@ class MainActivity : Activity() {
                 12f, Color.LTGRAY
             ))
         }
+    }
+
+    private fun showPrinterTileActions(profile: JSONObject) {
+        val name = profile.optString("name").trim()
+        val activeName = prefs.getString("active_printer_profile", "") ?: ""
+        val isActive = name.equals(activeName, true)
+        val options = if (isActive) {
+            arrayOf("Imprimante déjà sélectionnée", "Modifier le modèle / la photo", "Supprimer de la configuration")
+        } else {
+            arrayOf("Sélectionner cette imprimante", "Modifier le modèle / la photo", "Supprimer de la configuration")
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(options) { _, choice ->
+                when (choice) {
+                    0 -> if (!isActive) activatePrinterProfile(profile)
+                    1 -> showEditPrinterModel(profile)
+                    2 -> confirmRemovePrinterProfile(profile)
+                }
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    private fun confirmRemovePrinterProfile(profile: JSONObject) {
+        val name = profile.optString("name").trim()
+        if (name.isBlank()) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Supprimer cette imprimante ?")
+            .setMessage(
+                "« $name » sera retirée des tuiles et de la configuration enregistrée. " +
+                    "Cette action ne supprime pas les historiques ni les données de stock déjà conservés sur le téléphone."
+            )
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Supprimer") { _, _ ->
+                val all = readPrinterProfiles()
+                val remaining = org.json.JSONArray()
+                for (i in 0 until all.length()) {
+                    val item = all.optJSONObject(i) ?: continue
+                    if (!item.optString("name").equals(name, true)) remaining.put(item)
+                }
+                prefs.edit().putString("printer_profiles", remaining.toString()).apply()
+
+                val wasActive = (prefs.getString("active_printer_profile", "") ?: "")
+                    .equals(name, true)
+                if (wasActive) {
+                    monitorActive = false
+                    stopService(Intent(this, PrinterMonitorService::class.java))
+                    val next = remaining.optJSONObject(0)
+                    if (next != null) {
+                        activatePrinterProfile(next)
+                    } else {
+                        host = "http://100.119.86.121:80"
+                        prefs.edit()
+                            .remove("active_printer_profile")
+                            .putString("host", host)
+                            .putString("token", "")
+                            .putString("slicer_url", "")
+                            .putString("slicer_token", "")
+                            .putBoolean("monitor_enabled", false)
+                            .apply()
+                        buildUi()
+                        refresh()
+                        message("« $name » a été supprimée. Aucune imprimante n'est désormais sélectionnée.")
+                    }
+                } else {
+                    buildUi()
+                    message("« $name » a été supprimée de la configuration.")
+                }
+            }
+            .show()
     }
 
     private fun showEditPrinterModel(profile: JSONObject) {
