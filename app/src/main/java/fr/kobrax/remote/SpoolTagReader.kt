@@ -203,14 +203,26 @@ object SpoolTagReader {
                             if (text.startsWith("{")) parseTextPayload(text)?.let { mergeDecodedData(data, it) }
                             else decodeOpenTag3d(payload, data)
                         }
-                        "application/json" -> parseTextPayload(String(payload, Charsets.UTF_8))?.let { mergeDecodedData(data, it) }
+                        "application/json", "application/vnd.openspool+json", "application/openspool+json", "application/vnd.openspool" ->
+                            parseTextPayload(String(payload, Charsets.UTF_8))?.let { mergeDecodedData(data, it) }
                     }
                 } else if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x54))) {
                     val languageLength = if (payload.isNotEmpty()) payload[0].toInt() and 0x3F else 0
                     val offset = (1 + languageLength).coerceAtMost(payload.size)
                     texts.add(String(payload, offset, (payload.size - offset).coerceAtLeast(0), Charsets.UTF_8))
                 } else if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x55))) {
-                    try { record.toUri()?.toString()?.let { data.put("tag_url", it) } } catch (_: Exception) { }
+                    try {
+                        val uri = record.toUri()?.toString().orEmpty()
+                        if (uri.isNotBlank()) {
+                            data.put("tag_url", uri)
+                            val parsed = android.net.Uri.parse(uri)
+                            val query = JSONObject()
+                                .put("brand", parsed.getQueryParameter("brand") ?: "")
+                                .put("material", parsed.getQueryParameter("type") ?: parsed.getQueryParameter("material") ?: "")
+                                .put("color", parsed.getQueryParameter("color_hex")?.let { if (it.startsWith("#")) it else "#" + it } ?: "")
+                            if (query.optString("material").isNotBlank()) mergeDecodedData(data, query)
+                        }
+                    } catch (_: Exception) { }
                 }
             }
             raw.put("records", records)
