@@ -43,6 +43,12 @@ object AnycubicPrinterCatalog {
             CDN + "Kobra2Pro.png?v=1788415303&width=640"),
         AnycubicPrinterModel("kobra_2", "Anycubic Kobra 2", "fdm",
             "https://store.anycubic.com/cdn/shop/files/Kobra2_7b374dfc-1c70-4ec0-ba4d-dc207cdb1842.png?v=1725243648&width=640"),
+        AnycubicPrinterModel("kobra_2_plus", "Anycubic Kobra 2 Plus", "fdm",
+            "https://store.anycubic.com/cdn/shop/files/Kobra2Plus_2.jpg?v=1748419225&width=640"),
+        AnycubicPrinterModel("kobra_2_max", "Anycubic Kobra 2 Max", "fdm",
+            "https://uk.anycubic.com/cdn/shop/files/Kobra2Max_6.jpg?v=1741159621&width=640"),
+        AnycubicPrinterModel("kobra_go", "Anycubic Kobra Go", "fdm",
+            "https://fr.anycubic.com/cdn/shop/files/Kobra2Neo_1_a5043bbe-d0a7-4b89-a461-bfd4e156f9d9.jpg?v=1701236480&width=640"),
         AnycubicPrinterModel("kobra_original", "Anycubic Kobra", "fdm",
             "https://fr.anycubic.com/cdn/shop/files/Kobra2_5_2a56a447-c841-4e94-8a35-f053abcd6180.jpg?v=1701226239&width=640"),
         AnycubicPrinterModel("kobra_neo", "Anycubic Kobra Neo", "fdm",
@@ -71,6 +77,18 @@ object AnycubicPrinterCatalog {
             CDN + "PhotonMono4ultra_391af61f-0437-4907-9951-ec80cdc62e93.jpg?v=1796367729&width=640"),
         AnycubicPrinterModel("photon_mono_x", "Anycubic Photon Mono X", "resin",
             "https://www.anycubic.es/cdn/shop/products/PhotonMonoX_2.jpg?v=1675239275&width=640"),
+        AnycubicPrinterModel("photon_mono_x2", "Anycubic Photon Mono X2", "resin",
+            "https://fr.anycubic.com/cdn/shop/files/PhotonMonoX2.png?v=1723012593&width=640"),
+        AnycubicPrinterModel("photon_mono_2", "Anycubic Photon Mono 2", "resin",
+            "https://www.anycubic.es/cdn/shop/products/PhotonMono2_1.jpg?v=1716795964&width=640"),
+        AnycubicPrinterModel("photon_mono_m5s", "Anycubic Photon Mono M5s", "resin",
+            "https://uk.anycubic.com/cdn/shop/files/M5s_a717748d-3466-416c-830b-2db7e5a789ad.png?v=1725759030&width=640"),
+        AnycubicPrinterModel("photon_mono_m5s_pro", "Anycubic Photon Mono M5s Pro", "resin",
+            "https://uk.anycubic.com/cdn/shop/files/1_2d5a9820-2ff4-4a59-8aa3-5ae4f13df6b4.jpg?v=1725243532&width=640"),
+        AnycubicPrinterModel("photon_m3_plus", "Anycubic Photon M3 Plus", "resin",
+            "https://us.anycubic3d.com/cdn/shop/files/AnycubicPhotonM3Plus_3.jpg?v=1778487987&width=640"),
+        AnycubicPrinterModel("photon_m3_max", "Anycubic Photon M3 Max", "resin",
+            "https://d3mk240zzrnosz.cloudfront.net/assets/TL4640_anycubic-photon-m3-max-7k-resin-3d-printer_121661.jpg"),
         AnycubicPrinterModel("photon_mono_x_6ks", "Anycubic Photon Mono X 6Ks", "resin",
             "https://eu.anycubic.com/cdn/shop/files/AnycubicPhotonMonoX6Ks_6_0b84f76b-e20b-4d86-8ad9-fccf6cc45d76.jpg?v=1741254262&width=640"),
         AnycubicPrinterModel("photon_mono_4k", "Anycubic Photon Mono 4K", "resin",
@@ -94,9 +112,14 @@ object AnycubicPrinterCatalog {
             "kobra 3" in value -> find("kobra_3")
             "kobra 2 neo" in value -> find("kobra_2_neo")
             "kobra 2 pro" in value -> find("kobra_2_pro")
+            "kobra 2 neo" in value -> find("kobra_2_neo")
+            "kobra 2 pro" in value -> find("kobra_2_pro")
+            "kobra 2 plus" in value -> find("kobra_2_plus")
+            "kobra 2 max" in value -> find("kobra_2_max")
             "kobra 2" in value -> find("kobra_2")
             "kobra max" in value -> find("kobra_max")
             "kobra plus" in value -> find("kobra_plus")
+            "kobra go" in value -> find("kobra_go")
             "kobra neo" in value -> find("kobra_neo")
             "vyper" in value -> find("vyper")
             value.contains("kobra") -> find("kobra_original")
@@ -105,11 +128,17 @@ object AnycubicPrinterCatalog {
             "mono m7 pro" in value -> find("photon_mono_m7_pro")
             "mono m7 max" in value -> find("photon_mono_m7_max")
             "mono m7" in value -> find("photon_mono_m7")
+            "mono m5s pro" in value -> find("photon_mono_m5s_pro")
+            "mono m5s" in value -> find("photon_mono_m5s")
             "mono 4 ultra" in value -> find("photon_mono_4_ultra")
             "mono 4k" in value -> find("photon_mono_4k")
             "mono x 6ks" in value -> find("photon_mono_x_6ks")
+            "mono x2" in value -> find("photon_mono_x2")
             "mono x" in value -> find("photon_mono_x")
+            "mono 2" in value -> find("photon_mono_2")
             "m3 premium" in value -> find("photon_m3_premium")
+            "m3 plus" in value -> find("photon_m3_plus")
+            "m3 max" in value -> find("photon_m3_max")
             "mono 4" in value -> find("photon_mono_4")
             else -> null
         }
