@@ -143,6 +143,7 @@ object SpoolTagReader {
                 .put("pages_read", pagesRead)
                 .put("partial_memory_base64", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
                 .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
+            decodeAnycubicAce(bytes.toByteArray(), data)
         } finally {
             try { tech.close() } catch (_: Exception) { }
         }
