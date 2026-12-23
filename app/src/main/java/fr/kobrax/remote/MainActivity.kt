@@ -58,6 +58,14 @@ class MainActivity : Activity() {
         .followSslRedirects(false)
         .build()
 
+    private val printerImageHttp = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
     private val localAiHttp = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
@@ -3182,7 +3190,7 @@ class MainActivity : Activity() {
                     .header("User-Agent", "KobraXRemote/1.4")
                     .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
                     .get().build()
-                val bitmap = slicerHttp.newCall(imageRequest).execute().use { response ->
+                val bitmap = printerImageHttp.newCall(imageRequest).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("Image HTTP ${response.code}")
                     val bytes = response.body?.bytes() ?: throw IOException("Image vide")
                     if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) throw IOException("Image invalide")
