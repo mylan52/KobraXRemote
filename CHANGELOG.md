@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.3 — 2026-12-23
+
+### Changed
+- Kobra X filament inventory now reads the four ACE slot material/colour attributes and remaining-weight helpers directly from Home Assistant.
+- Slots with the same material and colour are grouped into one pooled stock total, while the four individual slot balances remain visible.
+- Last known ACE slot material/colour/weight values are cached locally when Home Assistant entities become unavailable.
+- The Android app no longer deducts filament locally for Kobra X; Home Assistant is the stock source of truth, preventing double deductions.
+- Other printer profiles retain the existing local filament inventory and consumption tracking.
+
 ## 1.3.2 — 2026-12-23
 
 ### Changed
