@@ -176,6 +176,13 @@ object SpoolTagReader {
     }
 
 
+    fun decodeRawMemory(memory: ByteArray, context: Context): JSONObject? {
+        val data = JSONObject()
+        if (decodeTigerTag(memory, data, context)) return data
+        if (decodeAnycubicAce(memory, data)) return data
+        return null
+    }
+
     private fun decodeTigerTag(memory: ByteArray, data: JSONObject, context: Context): Boolean {
         val start = 16
         if (memory.size < start + 144) return false
@@ -236,9 +243,9 @@ object SpoolTagReader {
         return true
     }
 
-    private fun decodeAnycubicAce(memory: ByteArray, data: JSONObject) {
+    private fun decodeAnycubicAce(memory: ByteArray, data: JSONObject): Boolean {
         if (memory.size < 128 || memory[16].toInt() != 0x7B || memory[17].toInt() != 0x00 ||
-            memory[18].toInt() != 0x65 || memory[19].toInt() != 0x00) return
+            memory[18].toInt() != 0x65 || memory[19].toInt() != 0x00) return false
         fun ascii(offset: Int, length: Int): String {
             if (offset >= memory.size) return ""
             val count = length.coerceAtMost(memory.size - offset)
@@ -252,7 +259,7 @@ object SpoolTagReader {
         val sku = ascii(20, 12)
         val brand = ascii(40, 16)
         val material = ascii(60, 16)
-        if (sku.isBlank() || material.isBlank()) return
+        if (sku.isBlank() || material.isBlank()) return false
         val red = if (memory.size > 83) memory[83].toInt() and 0xFF else 0
         val green = if (memory.size > 82) memory[82].toInt() and 0xFF else 0
         val blue = if (memory.size > 81) memory[81].toInt() and 0xFF else 0
@@ -277,6 +284,7 @@ object SpoolTagReader {
         if (bedMin in 0..200 && bedMax in bedMin..250) {
             data.put("bed_temp_min_c", bedMin).put("bed_temp_max_c", bedMax)
         }
+        return true
     }
 
     private fun decodeOpenTag3d(payload: ByteArray, data: JSONObject) {
