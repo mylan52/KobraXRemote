@@ -163,7 +163,7 @@ object SpoolTagReader {
                 .put("type", tech.type)
                 .put("pages_read", pagesRead)
                 .put("memory_base64", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)))
-            decodeAnycubicAce(bytes.toByteArray(), data)
+            if (!decodeTigerTag(bytes.toByteArray(), data, context)) decodeAnycubicAce(bytes.toByteArray(), data)
         } catch (e: Exception) {
             raw.put("mifare_ultralight", JSONObject()
                 .put("pages_read", pagesRead)
@@ -175,6 +175,65 @@ object SpoolTagReader {
         }
     }
 
+
+    private fun decodeTigerTag(memory: ByteArray, data: JSONObject, context: Context): Boolean {
+        val start = 16
+        if (memory.size < start + 144) return false
+        val tag = memory.copyOfRange(start, start + 144)
+        if (hex(tag.copyOfRange(0, 4)) != "BC0FCB97") return false
+        fun u16(offset: Int) = ((tag[offset].toInt() and 255) shl 8) or (tag[offset + 1].toInt() and 255)
+        fun u24(offset: Int) = ((tag[offset].toInt() and 255) shl 16) or ((tag[offset + 1].toInt() and 255) shl 8) or (tag[offset + 2].toInt() and 255)
+        fun u32(offset: Int): Long = ((tag[offset].toLong() and 255) shl 24) or ((tag[offset + 1].toLong() and 255) shl 16) or ((tag[offset + 2].toLong() and 255) shl 8) or (tag[offset + 3].toLong() and 255)
+        fun lookup(file: String, id: Int): JSONObject? = try {
+            val rows = JSONArray(context.assets.open("tigertag/" + file).bufferedReader().use { it.readText() })
+            (0 until rows.length()).firstNotNullOfOrNull { rows.optJSONObject(it)?.takeIf { row -> row.optInt("id", -1) == id } }
+        } catch (_: Exception) { null }
+
+        val productId = u32(4)
+        val materialId = u16(8)
+        val brandId = u16(14)
+        val materialRow = lookup("id_material.json", materialId)
+        val brandRow = lookup("id_brand.json", brandId)
+        val materialBase = materialRow?.optString("label").orEmpty().ifBlank { materialRow?.optString("material_type").orEmpty() }
+        val aspects = listOf(lookup("id_aspect.json", tag[10].toInt() and 255), lookup("id_aspect.json", tag[11].toInt() and 255))
+            .mapNotNull { it?.optString("label")?.takeIf { value -> value.isNotBlank() && value != "-" && value != "None" } }
+            .distinct()
+        val material = (materialBase.ifBlank { "Matière #" + materialId }) + aspects.filterNot { materialBase.contains(it, true) }.joinToString("") { " " + it }
+        val brand = brandRow?.optString("name").orEmpty().ifBlank { "Marque #" + brandId }
+        val color = "#%02X%02X%02X".format(tag[16].toInt() and 255, tag[17].toInt() and 255, tag[18].toInt() and 255)
+        val initial = u24(20)
+        val remaining = u24(76)
+        val unit = tag[23].toInt() and 255
+        val diameter = lookup("id_diameter.json", tag[13].toInt() and 255)?.optString("label")?.toDoubleOrNull()
+        data.put("format", "TigerTag · NTAG21x")
+            .put("brand", brand).put("material", material).put("color", color)
+            .put("sku", productId.toString()).put("product_id", productId)
+            .put("material_id", materialId).put("brand_id", brandId)
+            .put("tag_type_id", tag[12].toInt() and 255)
+            .put("signature_verified", false)
+        if (unit == 21 && remaining > 0) data.put("weight_g", remaining)
+        if (unit == 21 && initial > 0) data.put("nominal_weight_g", initial)
+        if (diameter != null) data.put("diameter_mm", diameter)
+        val nozzleMin = u16(24)
+        val nozzleMax = u16(26)
+        val dryTemp = tag[28].toInt() and 255
+        val dryHours = tag[29].toInt() and 255
+        val bedMin = tag[30].toInt() and 255
+        val bedMax = tag[31].toInt() and 255
+        if (nozzleMin in 50..450) data.put("nozzle_temp_min_c", nozzleMin)
+        if (nozzleMax in 50..450) data.put("nozzle_temp_max_c", nozzleMax)
+        if (dryTemp in 20..200) data.put("drying_temp_c", dryTemp)
+        if (dryHours in 1..100) data.put("drying_time_h", dryHours)
+        if (bedMin in 0..200) data.put("bed_temp_min_c", bedMin)
+        if (bedMax in 0..200) data.put("bed_temp_max_c", bedMax)
+        val secondColor = tag.copyOfRange(36, 39)
+        val thirdColor = tag.copyOfRange(40, 43)
+        if (secondColor.any { it.toInt() != 0 }) data.put("color_2", "#" + hex(secondColor))
+        if (thirdColor.any { it.toInt() != 0 }) data.put("color_3", "#" + hex(thirdColor))
+        val td = u16(44)
+        if (td > 0) data.put("hueforge_td", td / 10.0)
+        return true
+    }
 
     private fun decodeAnycubicAce(memory: ByteArray, data: JSONObject) {
         fun ascii(offset: Int, length: Int): String {
