@@ -949,7 +949,127 @@ class MainActivity : Activity() {
             .setNeutralButton("Vider la file") { _, _ -> prefs.edit().remove("print_queue").apply(); message("File d’attente vidée.") }
             .show()
     }
+    @Volatile private var aceScanInProgress = false
+
+    private fun scanAceSlotsAndPrompt(force: Boolean = false) {
+        if (isOfflineMode()) return
+        val selectedPrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        if (!selectedPrinter.contains("Kobra X", ignoreCase = true)) return
+        val now = System.currentTimeMillis()
+        if (!force && now - prefs.getLong("ace_last_startup_scan", 0L) < 120_000L) return
+        if (aceScanInProgress) return
+        aceScanInProgress = true
+        prefs.edit().putLong("ace_last_startup_scan", now).apply()
+        thread {
+            val unknown = mutableListOf<JSONObject>()
+            try {
+                for (slot in 1..4) {
+                    http.newCall(request("/api/states/sensor.multi_color_unit_slot_$slot")).execute().use { response ->
+                        val raw = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) return@use
+                        val payload = JSONObject(raw)
+                        val state = payload.optString("state", "").lowercase()
+                        if (state == "unavailable" || state == "unknown") return@use
+                        val attributes = payload.optJSONObject("attributes") ?: return@use
+                        val material = attributes.optString("material", "").trim()
+                        val color = attributes.optString("color", "").trim()
+                        if (material.isBlank() && color.isBlank()) return@use
+                        val identity = material.lowercase(java.util.Locale.ROOT) + "|" + color.lowercase(java.util.Locale.ROOT)
+                        val confirmed = prefs.getString("ace_slot_confirmed_identity_$slot", "") ?: ""
+                        if (identity != confirmed) {
+                            unknown.add(JSONObject().put("slot", slot).put("material", material)
+                                .put("color", color).put("identity", identity))
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // A failed scan must not erase known spools or change their weights.
+            } finally {
+                runOnUiThread {
+                    aceScanInProgress = false
+                    if (unknown.isNotEmpty() && !isFinishing && !isDestroyed) presentAceSpoolPrompts(unknown, 0)
+                }
+            }
+        }
+    }
+
+    private fun presentAceSpoolPrompts(spools: List<JSONObject>, index: Int) {
+        if (index >= spools.size || isFinishing || isDestroyed) return
+        val spool = spools[index]
+        val slot = spool.optInt("slot")
+        val material = spool.optString("material").ifBlank { "Matière inconnue" }
+        val color = spool.optString("color").ifBlank { "Couleur inconnue" }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Nouvelle bobine détectée · ACE $slot")
+            .setMessage("$material · $color\n\nCette bobine n'est pas encore enregistrée dans le stock. Comment veux-tu l'ajouter ?")
+            .setPositiveButton("Bobine neuve · 1 000 g") { _, _ -> saveAceSpoolWeight(spool, 1000.0, spools, index) }
+            .setNeutralButton("Saisir le poids restant") { _, _ -> showAceSpoolWeightEntry(spool, spools, index) }
+            .setNegativeButton("Plus tard") { _, _ -> presentAceSpoolPrompts(spools, index + 1) }
+            .setOnCancelListener { presentAceSpoolPrompts(spools, index + 1) }
+            .show()
+    }
+
+    private fun showAceSpoolWeightEntry(spool: JSONObject, spools: List<JSONObject>, index: Int) {
+        val input = EditText(this).apply {
+            hint = "Poids restant en grammes"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setSingleLine(true)
+        }
+        val slot = spool.optInt("slot")
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Poids restant · ACE $slot")
+            .setMessage("Indique le poids réellement présent sur cette bobine, en grammes.")
+            .setView(input)
+            .setNegativeButton("Annuler") { _, _ -> presentAceSpoolPrompts(spools, index + 1) }
+            .setPositiveButton("Enregistrer", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val grams = input.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                if (grams == null || !grams.isFinite() || grams < 0.0 || grams > 5000.0) {
+                    message("Entre un poids valide compris entre 0 et 5 000 g.")
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                saveAceSpoolWeight(spool, grams, spools, index)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun saveAceSpoolWeight(spool: JSONObject, grams: Double, spools: List<JSONObject>, index: Int) {
+        val slot = spool.optInt("slot")
+        thread {
+            try {
+                val body = JSONObject().put("entity_id", "input_number.bobine_ace_emplacement_${slot}_restant")
+                    .put("value", grams).toString().toRequestBody("application/json".toMediaType())
+                http.newCall(request("/api/services/input_number/set_value", "POST", body, "application/json"))
+                    .execute().use { response ->
+                        val raw = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) throw IOException("Home Assistant ${response.code}: ${raw.take(180)}")
+                    }
+                prefs.edit().putString("ace_slot_confirmed_identity_${slot}", spool.optString("identity")).apply()
+                val cache = try { JSONObject(prefs.getString("ace_slot_cache", "{}") ?: "{}") }
+                    catch (_: Exception) { JSONObject() }
+                cache.put(slot.toString(), JSONObject().put("slot", slot)
+                    .put("material", spool.optString("material")).put("color", spool.optString("color"))
+                    .put("remaining_g", grams))
+                prefs.edit().putString("ace_slot_cache", cache.toString()).apply()
+                runOnUiThread {
+                    message("Bobine ACE $slot ajoutée au stock : ${String.format(java.util.Locale.FRANCE, "%.1f", grams)} g.")
+                    presentAceSpoolPrompts(spools, index + 1)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    message("Impossible d'enregistrer la bobine ACE $slot dans Home Assistant : ${e.message ?: "erreur inconnue"}.")
+                    presentAceSpoolPrompts(spools, index + 1)
+                }
+            }
+        }
+    }
+
     private fun showAceFilamentInventory() {
+        scanAceSlotsAndPrompt(force = true)
         if (isOfflineMode()) {
             message("Le stock ACE nécessite une connexion à Home Assistant.")
             return
@@ -1736,6 +1856,7 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
             } else startMonitorService()
         }
+        scanAceSlotsAndPrompt()
     }
 
     override fun onPause() {
