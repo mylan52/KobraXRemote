@@ -17,12 +17,13 @@ This document describes what Kobra X Remote 1.3.9 can currently read. A detected
 
 ## Raw archive
 
-Remaining-weight fields are only populated when the tag format contains a current/consumed quantity (TigerTag and OpenPrintTag). Formats that store only the factory spool weight populate nominal_weight_g instead; that value must not be mistaken for current stock.\n\nThe app keeps the 20 most recent reads in encrypted local preferences. Each entry contains the timestamp, UID or USB transport, detected technologies, raw NDEF payloads and any memory pages/blocks that the reader could access. Raw data is retained even when decoding fails.
+Remaining-weight fields are only populated when the tag format contains a current/consumed quantity (TigerTag and OpenPrintTag). Formats that store only the factory spool weight populate nominal_weight_g instead; that value must not be mistaken for current stock.
+
+The app keeps the 20 most recent reads in encrypted local preferences. Each entry contains the timestamp, UID or USB transport, detected technologies, raw NDEF payloads and any memory pages/blocks that the reader could access. Raw data is retained even when decoding fails.
 
 ## Reader limitations
 
 - The Redmi A2 does not provide built-in NFC, so direct phone scanning is unavailable on that handset. A compatible USB reader must expose keyboard-wedge text or a supported hexadecimal memory dump; generic CCID/PC-SC USB control is not implemented.
-- USB keyboard-wedge input accepts text or hexadecimal dumps. It is not a generic CCID/PC-SC USB smart-card implementation.
 - UHF EPC tags, NFC-A/Type 2 tags and NFC-V/ISO15693 tags are different radio technologies and require a compatible reader.
 - MIFARE Classic sectors are read only after one of the format-specific documented authentication methods succeeds. The app does not brute-force keys or write to tags.
 - Signature presence is not proof of authenticity. Bambu RSA and TigerTag ECDSA verification are not implemented in this release.
