@@ -381,7 +381,7 @@ object SpoolTagReader {
             .put("note", "Lecture limitée aux formats reconnus et aux clés documentées."))
         try {
             tech.connect()
-            if (!decodeQidiClassic(tech, raw, data)) decodeBambuClassic(tech, raw, data, tag.id ?: ByteArray(0))
+            if (!decodeQidiClassic(tech, raw, data) && !decodeCrealityClassic(tech, raw, data)) decodeBambuClassic(tech, raw, data, tag.id ?: ByteArray(0))
         } catch (e: Exception) {
             raw.put("mifare_classic_read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible"))
         } finally {
@@ -442,6 +442,43 @@ object SpoolTagReader {
         return true
     }
 
+    private fun decodeCrealityClassic(tech: MifareClassic, raw: JSONObject, data: JSONObject): Boolean {
+        val keys = listOf(
+            byteArrayOf(0xD3.toByte(), 0xF7.toByte(), 0xD3.toByte(), 0xF7.toByte(), 0xD3.toByte(), 0xF7.toByte()),
+            byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
+        )
+        for (key in keys) {
+            try {
+                if (!tech.authenticateSectorWithKeyA(1, key)) continue
+                val blocks = (4..6).map { tech.readBlock(it) }
+                val bytes = ByteArray(blocks.sumOf { it.size })
+                var offset = 0
+                blocks.forEach {
+                    System.arraycopy(it, 0, bytes, offset, it.size)
+                    offset += it.size
+                }
+                val text = String(bytes, Charsets.US_ASCII).trim('\u0000', ' ', '\u007F')
+                val match = Regex("^([0-9A-Fa-f]{3})\\s*([0-9]{5})\\s*([0-9A-Fa-f]{4})\\s*([0-9A-Fa-f]{5})\\s*#?([0-9A-Fa-f]{6})\\s*([0-9A-Fa-f]{5})\\s*([0-9A-Fa-f]{18})$")
+                    .matchEntire(text) ?: continue
+                val parts = match.groupValues
+                data.put("format", "Creality CFS · MIFARE Classic")
+                    .put("brand", "Creality")
+                    .put("sku", parts[4])
+                    .put("color", "#" + parts[5].uppercase(Locale.ROOT))
+                    .put("serial", parts[6])
+                raw.put("creality", JSONObject()
+                    .put("blocks_hex", JSONArray().put(hex(blocks[0])).put(hex(blocks[1])).put(hex(blocks[2])))
+                    .put("batch", parts[1])
+                    .put("production_date_code", parts[2])
+                    .put("supplier_code", parts[3])
+                    .put("material_id", parts[4])
+                    .put("spool_id", parts[6]))
+                return true
+            } catch (_: Exception) { }
+        }
+        return false
+    }
+
     private fun decodeBambuClassic(tech: MifareClassic, raw: JSONObject, data: JSONObject, uid: ByteArray) {
         if (uid.size != 4) return
         val master = byteArrayOf(
@@ -498,6 +535,10 @@ object SpoolTagReader {
         if (diameter in 0.5f..5.0f) data.put("diameter_mm", diameter.toDouble())
         val thermal = block(6)
         if (thermal != null) {
+            val dryingTemp = u16le(thermal, 0)
+            val dryingHours = u16le(thermal, 2)
+            if (dryingTemp in 20..200) data.put("drying_temp_c", dryingTemp)
+            if (dryingHours in 1..100) data.put("drying_time_h", dryingHours)
             val bed = u16le(thermal, 6)
             val nozzleMax = u16le(thermal, 8)
             val nozzleMin = u16le(thermal, 10)
