@@ -390,7 +390,7 @@ object SpoolTagReader {
             fun bytes(map: CBORObject?, key: Int): ByteArray? =
                 try { value(map, key)?.GetByteString() } catch (_: Exception) { null }
 
-            val brand = string(main, 12)
+            val brand = string(main, 11)
             val namedMaterial = string(main, 10)
             val materialAbbreviation = string(main, 52)
             val materialType = number(main, 9)?.toInt()
