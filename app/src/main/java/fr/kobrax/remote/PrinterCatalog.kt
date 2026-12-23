@@ -85,6 +85,7 @@ object AnycubicPrinterCatalog {
     fun infer(profileName: String): AnycubicPrinterModel? {
         val value = profileName.lowercase()
         return when {
+            "kobra x combo" in value -> find("kobra_x_combo")
             "kobra x" in value -> find("kobra_x")
             "kobra s1 max" in value -> find("kobra_s1_max")
             "kobra s1" in value -> find("kobra_s1")
@@ -99,13 +100,11 @@ object AnycubicPrinterCatalog {
             "kobra neo" in value -> find("kobra_neo")
             "vyper" in value -> find("vyper")
             value.contains("kobra") -> find("kobra_original")
-            "kobra 2 pro" in value -> find("kobra_2_pro")
             "photon p1 max" in value -> find("photon_p1_max")
             "photon p1" in value -> find("photon_p1")
             "mono m7 pro" in value -> find("photon_mono_m7_pro")
             "mono m7 max" in value -> find("photon_mono_m7_max")
             "mono m7" in value -> find("photon_mono_m7")
-            "mono 4 ultra" in value -> find("photon_mono_4_ultra")
             "mono 4 ultra" in value -> find("photon_mono_4_ultra")
             "mono 4k" in value -> find("photon_mono_4k")
             "mono x 6ks" in value -> find("photon_mono_x_6ks")
