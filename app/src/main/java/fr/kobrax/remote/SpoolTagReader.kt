@@ -169,7 +169,7 @@ object SpoolTagReader {
                 .put("pages_read", pagesRead)
                 .put("partial_memory_base64", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
                 .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
-            decodeAnycubicAce(bytes.toByteArray(), data)
+            if (!decodeTigerTag(bytes.toByteArray(), data, context)) decodeAnycubicAce(bytes.toByteArray(), data)
         } finally {
             try { tech.close() } catch (_: Exception) { }
         }
@@ -210,6 +210,7 @@ object SpoolTagReader {
             .put("sku", productId.toString()).put("product_id", productId)
             .put("material_id", materialId).put("brand_id", brandId)
             .put("tag_type_id", tag[12].toInt() and 255)
+            .put("signature_present", tag.copyOfRange(80, 144).any { it.toInt() != 0 })
             .put("signature_verified", false)
         if (unit == 21 && remaining > 0) data.put("weight_g", remaining)
         if (unit == 21 && initial > 0) data.put("nominal_weight_g", initial)
