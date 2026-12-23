@@ -1332,7 +1332,9 @@ class MainActivity : Activity() {
                 .put("weight_g", json.opt("weight_g") ?: json.opt("weight") ?: JSONObject.NULL)
             return result
         } catch (_: Exception) { }
-        val compactHex = raw.trim().removePrefix("0x").removePrefix("0X")
+        val rawTrimmed = raw.trim()
+        val hasEpcPrefix = rawTrimmed.startsWith("EPC:", true) || rawTrimmed.startsWith("EPC=", true)
+        val compactHex = rawTrimmed.removePrefix("0x").removePrefix("0X")
             .replace(Regex("(?i)^(EPC|NFC|RAW)[:=]"), "").replace(Regex("[\\s:-]"), "")
         if (compactHex.length in 288..8192 && compactHex.length % 2 == 0 &&
             compactHex.matches(Regex("(?i)[0-9a-f]+"))) {
@@ -1367,6 +1369,12 @@ class MainActivity : Activity() {
                 if (weight in 1..20000) result.put("nominal_weight_g", weight)
                 return result
             }
+        }
+        if (hasEpcPrefix && compactHex.length in 24..128 && compactHex.length % 4 == 0 &&
+            compactHex.matches(Regex("(?i)[0-9a-f]+"))) {
+            return result.put("format", "UHF RFID · EPC Gen2 brut")
+                .put("epc_hex", compactHex.uppercase(java.util.Locale.ROOT))
+                .put("epc_bit_length", compactHex.length * 4)
         }
         val creality = Regex("^([0-9A-Fa-f]{3})\\s*(\\d{5})\\s*([0-9A-Fa-f]{4})\\s*([0-9A-Fa-f]{5})\\s*#?([0-9A-Fa-f]{6})\\s*([0-9A-Fa-f]{5})\\s*([0-9A-Fa-f]{18})$")
             .matchEntire(raw.trim())
