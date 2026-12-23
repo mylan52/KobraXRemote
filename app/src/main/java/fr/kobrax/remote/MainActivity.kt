@@ -1959,7 +1959,7 @@ class MainActivity : Activity() {
             hint = "sensor.anycubic_kobra_x_elapsed_time"
         }
         panel.addView(jobTimeInput)
-        panel.addView(label("L'intégration Anycubic v1.5.0+ expose ce capteur en minutes. L'application cumule les écarts entre relevés et détecte la remise à zéro entre deux impressions. Laisser vide pour revenir au comptage estimé par état.", 11f, paletteMuted()))
+        panel.addView(label("Ton intégration Anycubic v1.5.1 expose `sensor.anycubic_kobra_x_elapsed_time` en heures (h). L'application cumule les écarts entre relevés et détecte la remise à zéro entre deux impressions. Laisser vide pour revenir au comptage estimé par état.", 11f, paletteMuted()))
         panel.addView(label("Important : ce n'est pas un compteur usine de durée de vie. Le cumul démarre au premier relevé suivi ; l'historique antérieur doit être ajouté par correction manuelle si tu le connais.", 11f, paletteMuted()))
         val maintenanceNotifications = Switch(this).apply {
             text = "Notifications de maintenance"
