@@ -69,6 +69,8 @@ class MainActivity : Activity() {
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
+    private lateinit var instanceConnectionText: TextView
+    private lateinit var printerConnectionText: TextView
     private lateinit var filamentSensorEntityInput: EditText
     private lateinit var progress: ProgressBar
     private lateinit var hostInput: EditText
@@ -259,8 +261,16 @@ class MainActivity : Activity() {
         root.addView(label("TABLEAU DE BORD", 15f, Color.CYAN, true))
 
         val overviewCard = dashboardCard()
-        statusText = label("Connexion en attente…", 15f, Color.WHITE)
-        statusText.setPadding(16, 14, 16, 14)
+        instanceConnectionText = label("Home Assistant : vérification…", 14f, Color.WHITE, true).apply {
+            setPadding(12, 8, 12, 4)
+        }
+        printerConnectionText = label("Imprimante : vérification…", 14f, Color.WHITE, true).apply {
+            setPadding(12, 4, 12, 8)
+        }
+        overviewCard.addView(instanceConnectionText)
+        overviewCard.addView(printerConnectionText)
+        statusText = label("Récupération des données…", 15f, Color.WHITE)
+        statusText.setPadding(12, 8, 12, 8)
         overviewCard.addView(statusText)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -2570,15 +2580,24 @@ class MainActivity : Activity() {
     private fun refresh() {
         if (isOfflineMode()) {
             if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
+            if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : non vérifié (mode hors ligne)"
+            if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : non vérifiée"
             return
         }
         if (!::statusText.isInitialized || refreshInFlight) return
         refreshInFlight = true
 
         statusText.text = "Récupération des données…"
+        if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : vérification…"
+        if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : vérification…"
 
         thread {
+            var haReachable = false
             try {
+                val apiResponse = http.newCall(request("/api/")).execute()
+                val apiBody = apiResponse.body?.string().orEmpty()
+                if (!apiResponse.isSuccessful) throw IOException("API Home Assistant " + apiResponse.code + " : " + apiBody)
+                haReachable = true
                 val result = linkedMapOf<String, String>()
 
                 for ((name, entity) in ids) {
@@ -2617,6 +2636,17 @@ class MainActivity : Activity() {
                         PrinterHistory.recordSample(prefs, percentage, result["Buse"]?.toFloatOrNull(), result["Plateau"]?.toFloatOrNull())
                     }
 
+                    val printerState = (result["État"] ?: "").trim().lowercase(java.util.Locale.ROOT)
+                    val printerAvailable = printerState.isNotBlank() &&
+                        printerState !in setOf("—", "unknown", "unavailable", "none", "offline", "disconnected")
+                    instanceConnectionText.text = "Home Assistant : connecté"
+                    instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
+                    printerConnectionText.text = if (printerAvailable) {
+                        "Imprimante : connectée · " + (result["État"] ?: "")
+                    } else {
+                        "Imprimante : non connectée / indisponible"
+                    }
+                    printerConnectionText.setTextColor(if (printerAvailable) Color.rgb(46, 190, 110) else Color.rgb(235, 166, 55))
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
                     }
@@ -2632,12 +2662,25 @@ class MainActivity : Activity() {
 
             } catch (e: Exception) {
                 runOnUiThread {
-                    val wasConnected = prefs.getBoolean("monitor_last_connected", false)
-                    // Background monitoring owns connection notifications to avoid duplicate alerts.
-                    if (wasConnected && !monitorActive) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
-                    prefs.edit().putBoolean("monitor_last_connected", false).apply()
-                    KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
-                    message("Connexion impossible : ${e.message}")
+                    if (haReachable) {
+                        instanceConnectionText.text = "Home Assistant : connecté"
+                        instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
+                        printerConnectionText.text = "Imprimante : état non vérifiable (entités HA indisponibles)"
+                        printerConnectionText.setTextColor(Color.rgb(235, 166, 55))
+                        prefs.edit().putBoolean("monitor_last_connected", true).apply()
+                        message("Home Assistant est connecté, mais la télémétrie de l'imprimante est indisponible : " + e.message)
+                    } else {
+                        instanceConnectionText.text = "Home Assistant : déconnecté / inaccessible"
+                        instanceConnectionText.setTextColor(Color.rgb(235, 80, 80))
+                        printerConnectionText.text = "Imprimante : non vérifiable (instance inaccessible)"
+                        printerConnectionText.setTextColor(paletteMuted())
+                        val wasConnected = prefs.getBoolean("monitor_last_connected", false)
+                        // Background monitoring owns connection notifications to avoid duplicate alerts.
+                        if (wasConnected && !monitorActive) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
+                        prefs.edit().putBoolean("monitor_last_connected", false).apply()
+                        KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
+                        message("Connexion impossible à Home Assistant : " + e.message)
+                    }
                 }
             } finally {
                 refreshInFlight = false
