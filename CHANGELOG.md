@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.3 — 2026-12-23
+
+### Added
+- Bundled local transparent WebP artwork (`res/drawable-nodpi/printer_*.webp`, 320×320 px, ~419 KB total) for all 37 Anycubic models in the catalogue so dashboard printer tiles render instantaneously offline without external CDN calls, broken 404 URLs, or white backgrounds.
+- Added 6 bespoke 3D studio renders on transparent backgrounds (empty build plate, no promo badges or figurines) for: `kobra_x`, `kobra_x_combo`, `kobra_s1`, `kobra_s1_max`, `kobra_3_max_v2`, and `photon_mono_x2`.
+- Replaced dead 404 catalogue URLs for 5 models (`kobra_plus`, `photon_mono_x`, `photon_mono_2`, `photon_mono_4k`, `photon_m3_premium`) and bundled local transparent cutouts (with detached promotional badges removed) for the remaining 31 models pending future 3D studio renders once the image-generation quota resets.
+- Added dedicated vector fallback drawables (`ic_printer_fallback_fdm.xml`, `ic_printer_fallback_resin.xml`) and a clean Add Printer icon (`ic_printer_add.xml`).
+
+### Changed
+- `AnycubicPrinterModel` now includes `drawableRes` mapped to bundled local resources; `AnycubicPrinterCatalog.fallbackDrawableRes(technology)` returns a technology-specific vector placeholder.
+- `MainActivity.renderPrinterTiles` displays bundled transparent illustrations on a transparent `ImageView` background with subtle padding, and only falls back to async network image loading when a profile has no bundled drawable.
+
+### Notes
+- Due to the image-generation weekly quota being reached after 6 renders, only the 6 models listed above use newly generated 3D studio illustrations; the other 31 models currently use local transparent-cutout official product visuals (with detached French promo badges removed from `kobra_3_max_v2_combo`, `photon_mono_4`, `photon_mono_4_ultra`, `photon_mono_m7_max`, and `photon_p1`, and clean replacement for `kobra_s1_max_combo`). Several official reference photos still include printed sample figurines (e.g. `kobra_3`, `kobra_4`, `photon_p1`, `photon_mono_m7`) until 3D renders can replace them.
+- No build or compile was run. Build the Debug APK with Codemagic and verify tile rendering in both dark and light themes.
+
 ## 1.4.2 — 2026-12-23
 
 ### Fixed
