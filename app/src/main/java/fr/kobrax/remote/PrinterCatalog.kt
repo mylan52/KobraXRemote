@@ -72,7 +72,7 @@ object AnycubicPrinterCatalog {
         AnycubicPrinterModel("photon_mono_x", "Anycubic Photon Mono X", "resin",
             "https://www.anycubic.es/cdn/shop/products/PhotonMonoX_2.jpg?v=1675239275&width=640"),
         AnycubicPrinterModel("photon_mono_x_6ks", "Anycubic Photon Mono X 6Ks", "resin",
-            "https://i.ebayimg.com/images/g/BE8AAOSwkpFkZaDv/s-l960.png"),
+            "https://eu.anycubic.com/cdn/shop/files/AnycubicPhotonMonoX6Ks_6_0b84f76b-e20b-4d86-8ad9-fccf6cc45d76.jpg?v=1741254262&width=640"),
         AnycubicPrinterModel("photon_mono_4k", "Anycubic Photon Mono 4K", "resin",
             "https://de.anycubic.com/cdn/shop/products/PhotonMono4K_6.jpg?v=1682946129&width=640"),
         AnycubicPrinterModel("photon_m3_premium", "Anycubic Photon M3 Premium", "resin",
