@@ -3495,6 +3495,61 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showEditPrinterModel(profile: JSONObject) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 4)
+        }
+        val modelNames = AnycubicPrinterCatalog.models.map { it.name }
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, modelNames)
+            val current = AnycubicPrinterCatalog.find(profile.optString("model_id"))
+                ?: AnycubicPrinterCatalog.infer(profile.optString("name"))
+            val index = AnycubicPrinterCatalog.models.indexOfFirst { it.id == current?.id }
+            if (index >= 0) setSelection(index)
+        }
+        panel.addView(label("Imprimante : ${profile.optString("name")}", 12f, Color.DKGRAY, true))
+        panel.addView(label("Nouveau modèle", 12f, Color.DKGRAY, true))
+        panel.addView(spinner)
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Modifier le modèle et la photo")
+            .setView(panel)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val model = AnycubicPrinterCatalog.models.getOrNull(spinner.selectedItemPosition)
+                    ?: return@setOnClickListener
+                val all = readPrinterProfiles()
+                val saved = org.json.JSONArray()
+                var updatedProfile: JSONObject? = null
+                for (i in 0 until all.length()) {
+                    val item = all.optJSONObject(i) ?: continue
+                    if (item.optString("name").equals(profile.optString("name"), true)) {
+                        item.put("model_id", model.id)
+                            .put("model_name", model.name)
+                            .put("printer_type", model.technology)
+                            .put("image_url", model.imageUrl)
+                        updatedProfile = item
+                    }
+                    saved.put(item)
+                }
+                prefs.edit().putString("printer_profiles", saved.toString()).apply()
+                dialog.dismiss()
+                val active = (prefs.getString("active_printer_profile", "") ?: "")
+                    .equals(profile.optString("name"), true)
+                if (active && updatedProfile != null) {
+                    activatePrinterProfile(updatedProfile!!)
+                } else {
+                    buildUi()
+                    message("Modèle et photo mis à jour pour « ${profile.optString("name")} ».")
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun showAddPrinterDialog() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3779,6 +3834,14 @@ class MainActivity : Activity() {
                 dialog.dismiss()
                 showPrinterProfiles()
             }
+        })
+
+        panel.addView(action("Modifier le modèle et la photo", false) {
+            val selectedName = spinner.selectedItem?.toString().orEmpty()
+            val selected = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
+                .firstOrNull { it.optString("name").equals(selectedName, true) }
+            if (selected == null) message("Sélectionne une imprimante enregistrée.")
+            else showEditPrinterModel(selected)
         })
 
         panel.addView(action("Activer l'imprimante sélectionnée", false) {
