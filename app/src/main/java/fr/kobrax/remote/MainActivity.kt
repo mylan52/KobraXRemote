@@ -1984,7 +1984,7 @@ class MainActivity : Activity() {
         })
         panel.addView(action("Enregistrer le capteur Home Assistant", false) {
             val entity = entityInput.text.toString().trim()
-            if (entity.isNotBlank() && !entity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+            if (entity.isNotBlank() && !entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                 message("Entité invalide. Exemple : sensor.heures_impression")
             } else {
                 MaintenanceTracker.setHoursEntity(prefs, entity)
@@ -2916,7 +2916,7 @@ class MainActivity : Activity() {
                     maintenanceState.contains("terminé") || maintenanceState.contains("ready")
                 val maintenanceEntity = MaintenanceTracker.hoursEntity(prefs)
                 val jobTimeEntity = MaintenanceTracker.jobTimeEntity(prefs)
-                if (maintenanceEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                if (maintenanceEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
                         val sensorResponse = http.newCall(request("/api/states/$maintenanceEntity")).execute()
                         val sensorRaw = sensorResponse.body?.string().orEmpty()
@@ -2928,7 +2928,7 @@ class MainActivity : Activity() {
                     } catch (_: Exception) {
                         // Le compteur cumulatif configuré reste prioritaire ; aucune source parallèle n'est ajoutée.
                     }
-                } else if (jobTimeEntity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                } else if (jobTimeEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
                         val sensorResponse = http.newCall(request("/api/states/$jobTimeEntity")).execute()
                         val sensorRaw = sensorResponse.body?.string().orEmpty()
