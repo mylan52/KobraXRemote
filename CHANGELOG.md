@@ -5,6 +5,8 @@
 ### Added
 - Multi-technology tag discovery for Android NFC-A, NFC-B, NFC-F and NFC-V / ISO15693 readers.
 - Generic NDEF record capture, OpenTag3D v2.004 MIME decoding, Anycubic ACE MIFARE Ultralight decoding, and conservative raw memory capture for readable NFC-V / MIFARE Ultralight tags.
+- QIDI Box MIFARE Classic decoding using documented sector-1 keys and material/color tables.
+- Bambu Lab MIFARE Classic decoding using UID-derived sector keys and the community-documented block map; the RSA authenticity signature is not verified.
 - Basic USB-HID payload decoding for ELEGOO EPC-256 UHF EPC values and Creality CFS text dumps.
 - Automatic encrypted local archive of the 20 most recent tag scans, including UID, detected technologies, raw payloads and read errors when available.
 - Raw USB HID scanner payload retention, even when the payload is unknown or has no recognised filament fields.
@@ -13,7 +15,7 @@
 ### Changed
 - Unknown tags are retained instead of being discarded when no filament decoder recognises them.
 - MIFARE Classic protected sectors are not accessed without authentication; UHF RFID requires a dedicated reader and is not read by a standard phone NFC interface.
-- Bambu Lab and QIDI MIFARE Classic formats are retained as detected technology/UID metadata for now; reading their protected data requires a compatible external reader and format-specific authentication/decoding. This is not yet complete decoding for every brand.
+- Bambu Lab and QIDI decoding requires an Android NFC controller that exposes MIFARE Classic; devices without that capability need a compatible external reader. Creality parsing currently requires the reader to emit its documented text payload, and ELEGOO requires a UHF reader that emits the 256-bit EPC as hexadecimal. This is not yet complete decoding for every brand.
 
 # Changelog
 
