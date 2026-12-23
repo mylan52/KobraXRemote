@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.9 — 2026-12-23
+
+### Added
+- Complete the Anycubic FDM catalogue against the manufacturer's current model list.
+- Add the missing Kobra S1 Combo, Kobra S1 ACE 2 Pro Combo, Kobra 3 Combo, Kobra 3 V2 Combo, Kobra 3 Max Combo and Kobra 4 Combo entries.
+- Give every Combo variant its own model ID and correct selection-name inference, so it is not silently identified as the non-Combo printer.
+- Reuse the matching printer artwork for Combo bundles when the printer chassis is shared; no fabricated product image is introduced.
+
 ## 1.4.8 — 2026-12-23
 
 ### Added
