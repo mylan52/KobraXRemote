@@ -4,7 +4,8 @@
 
 ### Added
 - Multi-technology tag discovery for Android NFC-A, NFC-B, NFC-F and NFC-V / ISO15693 readers.
-- Generic NDEF record capture, OpenTag3D v2.004, OpenPrintTag CBOR, and OpenSpool JSON decoding; Anycubic ACE MIFARE Ultralight decoding; conservative raw memory capture for readable NFC-V / MIFARE Ultralight tags.
+- Generic NDEF record capture, OpenTag3D v2.004, OpenPrintTag CBOR, OpenSpool JSON and TigerTag NTAG21x decoding; Anycubic ACE MIFARE Ultralight decoding; conservative raw memory capture for readable NFC-V / MIFARE Ultralight tags.
+- Bundled TigerTag material, brand, aspect and diameter catalogues for offline decoding.
 - NDEF URI parsing for spool links with query-based material, color and temperature data.
 - QIDI Box MIFARE Classic decoding using documented sector-1 keys and material/color tables.
 - Bambu Lab MIFARE Classic decoding using UID-derived sector keys and the community-documented block map; the RSA authenticity signature is not verified.
