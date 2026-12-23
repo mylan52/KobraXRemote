@@ -11,7 +11,7 @@
 - Bambu Lab MIFARE Classic decoding using UID-derived sector keys and the community-documented block map; the RSA authenticity signature is not verified.
 - USB-HID decoding for ELEGOO EPC-256 UHF EPC values, Creality CFS text dumps, and raw NTAG memory dumps for Anycubic ACE / TigerTag.
 - Creality CFS MIFARE Classic block decoding when a supported sector-A key candidate authenticates; otherwise the text-dump decoder remains available.
-- Automatic encrypted local archive of the 20 most recent tag scans, including UID, detected technologies, raw payloads and read errors when available.
+- Automatic encrypted local archive of the 100 most recent tag scans, including UID, detected technologies, raw payloads and read errors when available.
 - Raw USB HID scanner payload retention, even when the payload is unknown or has no recognised filament fields.
 - Archive browser with raw JSON inspection and copy support.
 
