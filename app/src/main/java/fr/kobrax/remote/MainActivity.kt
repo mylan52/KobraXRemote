@@ -1156,7 +1156,7 @@ class MainActivity : Activity() {
                         if (decoded != null) onDecoded(decoded)
                         else message("Étiquette détectée, mais format non reconnu. Les tags Anycubic ACE compatibles sont pris en charge.")
                     }
-                }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null)
+                }, NfcAdapter.FLAG_READER_NFC_A, null)
                 nfcReaderActive = true
             } catch (e: Exception) {
                 message("Impossible d'activer le lecteur NFC : " + (e.message ?: "erreur Android"))
@@ -1394,6 +1394,9 @@ class MainActivity : Activity() {
                         .setTitle("Stock filament ACE · $knownSlots/4 poids disponibles")
                         .setMessage(report.toString())
                         .setPositiveButton("Actualiser") { _, _ -> showAceFilamentInventory() }
+                        .setNeutralButton("Lire étiquette NFC / USB") { _, _ ->
+                            showNfcSpoolReader { data -> showDecodedSpoolTag(data) }
+                        }
                         .setNegativeButton("Fermer", null)
                         .show()
                 }
