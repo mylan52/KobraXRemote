@@ -31,6 +31,13 @@ object AnycubicPrinterCatalog {
         AnycubicPrinterModel("kobra_s1", "Anycubic Kobra S1", "fdm",
             CDN + "kobra-s1_c5de4400-2730-45b6-8070-1f3ef4365839.jpg?v=1788427476&width=640",
             R.drawable.printer_kobra_s1),
+
+        AnycubicPrinterModel("kobra_s1_combo", "Anycubic Kobra S1 Combo", "fdm",
+            "https://store.anycubic.com/products/kobra-s1-ace-2-pro-combo-3d-printer",
+            R.drawable.printer_kobra_s1),
+        AnycubicPrinterModel("kobra_s1_ace_2_pro_combo", "Anycubic Kobra S1 ACE 2 Pro Combo", "fdm",
+            "https://store.anycubic.com/products/kobra-s1-ace-2-pro-combo-3d-printer",
+            R.drawable.printer_kobra_s1),
         AnycubicPrinterModel("kobra_s1_max", "Anycubic Kobra S1 Max", "fdm",
             CDN + "S1Max.jpg?v=1796350249&width=640",
             R.drawable.printer_kobra_s1_max),
@@ -46,9 +53,23 @@ object AnycubicPrinterCatalog {
         AnycubicPrinterModel("kobra_4", "Anycubic Kobra 4", "fdm",
             CDN + "K4_2b020b46-6536-4966-a4a1-4301b97be0d4.jpg?v=1788427780&width=640",
             R.drawable.printer_kobra_4),
+
+        AnycubicPrinterModel("kobra_4_combo", "Anycubic Kobra 4 Combo", "fdm",
+            "https://store.anycubic.com/products/kobra-4-combo-3d-printer",
+            R.drawable.printer_kobra_4),
         AnycubicPrinterModel("kobra_3", "Anycubic Kobra 3", "fdm",
             CDN + "1_a69195eb-55c5-4b4d-8f0c-a7d569b5b730.png?v=1788416039&width=640",
             R.drawable.printer_kobra_3),
+
+        AnycubicPrinterModel("kobra_3_combo", "Anycubic Kobra 3 Combo", "fdm",
+            "https://store.anycubic.com/collections/3d-printers",
+            R.drawable.printer_kobra_3),
+        AnycubicPrinterModel("kobra_3_v2_combo", "Anycubic Kobra 3 V2 Combo", "fdm",
+            "https://store.anycubic.com/collections/3d-printers",
+            R.drawable.printer_kobra_3),
+        AnycubicPrinterModel("kobra_3_max_combo", "Anycubic Kobra 3 Max Combo", "fdm",
+            "https://store.anycubic.com/collections/3d-printers",
+            R.drawable.printer_kobra_3_max_v2),
         AnycubicPrinterModel("kobra_2_neo", "Anycubic Kobra 2 Neo", "fdm",
             CDN + "Kobra2Neo.png?v=1788415305&width=640",
             R.drawable.printer_kobra_2_neo),
@@ -152,9 +173,18 @@ object AnycubicPrinterCatalog {
         return when {
             "kobra x combo" in value -> find("kobra_x_combo")
             "kobra x" in value -> find("kobra_x")
+            "kobra s1 ace 2 pro combo" in value -> find("kobra_s1_ace_2_pro_combo")
+            "kobra s1 max combo" in value -> find("kobra_s1_max_combo")
+            "kobra s1 combo" in value -> find("kobra_s1_combo")
             "kobra s1 max" in value -> find("kobra_s1_max")
             "kobra s1" in value -> find("kobra_s1")
+            "kobra 4 combo" in value -> find("kobra_4_combo")
             "kobra 4" in value -> find("kobra_4")
+            "kobra 3 max v2 combo" in value -> find("kobra_3_max_v2_combo")
+            "kobra 3 max v2" in value -> find("kobra_3_max_v2")
+            "kobra 3 max combo" in value -> find("kobra_3_max_combo")
+            "kobra 3 v2 combo" in value -> find("kobra_3_v2_combo")
+            "kobra 3 combo" in value -> find("kobra_3_combo")
             "kobra 3 max" in value -> find("kobra_3_max_v2")
             "kobra 3" in value -> find("kobra_3")
             "kobra 2 neo" in value -> find("kobra_2_neo")
