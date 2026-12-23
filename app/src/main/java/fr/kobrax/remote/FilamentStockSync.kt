@@ -6,9 +6,10 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * Applies per-print filament-consumption deltas to the explicitly loaded spool.
+ * Applies per-print filament-consumption deltas to the pooled stock of matching spools.
+ * The selected spool identifies the filament family, not the physical spool in use.
  * The source sensor is cumulative for the current print; only positive deltas
- * are deducted, and the last sample is namespaced by printer, spool and job.
+ * are deducted, and the last sample is namespaced by printer and job.
  */
 object FilamentStockSync {
     data class Result(val deductedGrams: Double = 0.0, val remainingGrams: Double? = null, val message: String = "")
@@ -101,47 +102,36 @@ object FilamentStockSync {
                 .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
             return Result(message = "La bobine chargée n'existe plus dans le stock.")
         }
-        val originalSpool = current.second
+        // Treat every spool with the same filament identity as one pooled stock.
+        // The selected spool identifies the filament family; physical spool changes
+        // do not affect consumption accounting or reset the cumulative print sensor.
+        val poolReference = current.second
+        val pool = (0 until inventory.length()).mapNotNull { i ->
+            val candidate = inventory.optJSONObject(i) ?: return@mapNotNull null
+            if (candidate.optDouble("remaining_g", 0.0) <= 0.0001 || !sameFilament(poolReference, candidate)) null
+            else i to candidate
+        }.sortedBy { (index, spool) -> if (spool.optString("id") == activeId) 0 else index + 1 }
+
         var remainingDelta = delta
         var totalDeducted = 0.0
-        var lastRemaining = 0.0
-        var switchedNames = mutableListOf<String>()
-        var safety = 0
-        while (remainingDelta > 0.0001 && safety++ < inventory.length() + 1) {
-            val (index, spool) = current
+        for ((index, spool) in pool) {
+            if (remainingDelta <= 0.0001) break
             val available = spool.optDouble("remaining_g", 0.0).coerceAtLeast(0.0)
             val deduction = minOf(remainingDelta, available)
-            val after = (available - deduction).coerceAtLeast(0.0)
-            spool.put("remaining_g", after)
+            spool.put("remaining_g", (available - deduction).coerceAtLeast(0.0))
             inventory.put(index, spool)
             totalDeducted += deduction
             remainingDelta -= deduction
-            lastRemaining = after
-            if (after > 0.0001) break
-
-            val next = (0 until inventory.length()).mapNotNull { i ->
-                val candidate = inventory.optJSONObject(i) ?: return@mapNotNull null
-                if (candidate.optString("id") == spool.optString("id")) null else
-                    if (candidate.optDouble("remaining_g", 0.0) > 0.0001 && sameFilament(originalSpool, candidate))
-                        i to candidate else null
-            }.firstOrNull()
-            if (next == null) break
-            current = next
-            activeId = next.second.optString("id")
-            prefs.edit().putString(activeSpoolPreferenceKey(printerName), activeId).apply()
-            switchedNames.add(
-                next.second.optString("spool_code").takeIf { it.isNotBlank() }
-                    ?: next.second.optString("name") + " · …" + activeId.takeLast(4)
-            )
         }
+
         prefs.edit().putString("filament_inventory", inventory.toString()).apply()
-        val currentSpool = findSpool(activeId)?.second
-        val currentRemaining = currentSpool?.optDouble("remaining_g", 0.0) ?: lastRemaining
-        val switchMessage = if (switchedNames.isEmpty()) "" else
-            " Bobine suivante sélectionnée automatiquement : " + switchedNames.joinToString(", ") + "."
-        val shortageMessage = if (remainingDelta > 0.0001) " Stock des bobines identiques épuisé : ajoute une bobine pour continuer le suivi." else ""
-        return Result(totalDeducted, currentRemaining,
-            String.format(Locale.FRANCE, "%.2f g débités.", totalDeducted) + switchMessage + shortageMessage)
+        val pooledRemaining = pool.sumOf { (index, _) ->
+            inventory.optJSONObject(index)?.optDouble("remaining_g", 0.0)?.coerceAtLeast(0.0) ?: 0.0
+        }
+        val shortageMessage = if (remainingDelta > 0.0001)
+            " Stock total de ce filament épuisé : ajoute une bobine pour continuer le suivi." else ""
+        return Result(totalDeducted, pooledRemaining,
+            String.format(Locale.FRANCE, "%.2f g débités · %.2f g restants au total.", totalDeducted, pooledRemaining) + shortageMessage)
 
     }
 }
