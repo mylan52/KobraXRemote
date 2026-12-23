@@ -1867,8 +1867,8 @@ class MainActivity : Activity() {
                 PrinterHistory.recordEvent(
                     prefs, "filament_consumption",
                     String.format(java.util.Locale.FRANCE,
-                        "%.2f g consommés sur la bobine chargée ; %.1f g restants.",
-                        sync.deductedGrams, sync.remainingGrams ?: 0.0)
+                        "%.2f g consommés ; %.1f g restants sur la bobine active. %s",
+                        sync.deductedGrams, sync.remainingGrams ?: 0.0, sync.message)
                 )
             }
         } catch (_: Exception) {
