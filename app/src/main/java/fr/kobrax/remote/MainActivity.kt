@@ -1916,11 +1916,21 @@ class MainActivity : Activity() {
 
     private fun showMaintenanceTracker() {
         val current = MaintenanceTracker.currentHours(prefs)
+        val sourceEntity = MaintenanceTracker.hoursEntity(prefs)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 8, 20, 4)
+            setPadding(20, 8, 20, 8)
         }
-        panel.addView(label("Heures cumulées d'impression (à renseigner ou corriger)", 12f, Color.DKGRAY, true))
+        panel.addView(label("Compteur cumulé : ${MaintenanceTracker.formatHours(current)}", 16f, paletteText(), true))
+        panel.addView(label(
+            if (sourceEntity.isBlank())
+                "Suivi automatique estimé : les heures sont additionnées lorsque Home Assistant confirme une impression entre deux relevés réussis. La surveillance en arrière-plan doit rester active pour un suivi continu."
+            else
+                "Source Home Assistant configurée : $sourceEntity. Cette source cumulative est prioritaire sur le comptage estimé.",
+            12f, paletteMuted()
+        ))
+        panel.addView(gap(8))
+        panel.addView(label("Corriger le compteur (heures)", 12f, paletteText(), true))
         val hoursInput = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             setSingleLine(true)
@@ -1928,67 +1938,206 @@ class MainActivity : Activity() {
             hint = "Heures cumulées"
         }
         panel.addView(hoursInput)
-        panel.addView(label("Les échéances sont calculées à partir de ce compteur. Les opérations sont enregistrées localement ; aucune action mécanique n'est déclenchée.", 11f, Color.DKGRAY))
-        val dialog = android.app.AlertDialog.Builder(this).setTitle("Maintenance préventive")
-            .setView(panel).setNegativeButton("Fermer", null)
-            .setPositiveButton("Enregistrer les heures", null).create()
-        dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val value = hoursInput.text.toString().trim().replace(',', '.').toDoubleOrNull()
-                if (value == null || !value.isFinite() || value !in 0.0..100000.0) {
-                    message("Saisis un total d'heures compris entre 0 et 100 000.")
-                    return@setOnClickListener
-                }
-                MaintenanceTracker.setCurrentHours(prefs, value)
-                dialog.dismiss()
-                showMaintenanceTasks()
-            }
+        panel.addView(label("Capteur Home Assistant cumulatif (facultatif)", 12f, paletteText(), true))
+        val entityInput = EditText(this).apply {
+            setSingleLine(true)
+            setText(sourceEntity)
+            hint = "sensor.imprimante_heures_impression"
         }
+        panel.addView(entityInput)
+        panel.addView(label("Le capteur doit mesurer un total cumulatif et exposer une unité reconnue : h, min ou s. Un capteur de durée restante ou de durée du travail en cours ne convient pas.", 11f, paletteMuted()))
+        lateinit var dialog: android.app.AlertDialog
+        panel.addView(action("Enregistrer le compteur", false) {
+            val value = hoursInput.text.toString().trim().replace(',', '.').toDoubleOrNull()
+            if (value == null || !value.isFinite() || value !in 0.0..100000.0) {
+                message("Saisis un total d'heures compris entre 0 et 100 000.")
+            } else {
+                MaintenanceTracker.setCurrentHours(prefs, value)
+                message("Compteur corrigé.")
+                dialog.dismiss()
+                showMaintenanceTracker()
+            }
+        })
+        panel.addView(action("Enregistrer le capteur Home Assistant", false) {
+            val entity = entityInput.text.toString().trim()
+            if (entity.isNotBlank() && !entity.matches(Regex("^[a-z_]+\\\\.[a-z0-9_]+$"))) {
+                message("Entité invalide. Exemple : sensor.heures_impression")
+            } else {
+                MaintenanceTracker.setHoursEntity(prefs, entity)
+                message(if (entity.isBlank()) "Capteur désactivé : suivi estimé par observation." else "Capteur enregistré. Il sera vérifié au prochain relevé Home Assistant.")
+                dialog.dismiss()
+                showMaintenanceTracker()
+            }
+        })
+        if (sourceEntity.isNotBlank()) {
+            panel.addView(action("Revenir au suivi automatique estimé", false) {
+                MaintenanceTracker.setHoursEntity(prefs, "")
+                message("Le suivi automatique estimé est réactivé.")
+                dialog.dismiss()
+                showMaintenanceTracker()
+            })
+        }
+        panel.addView(gap(8))
+        panel.addView(action("Ouvrir le calendrier d'entretien", false) { showMaintenanceTasks() })
+        panel.addView(action("Ajouter une opération personnalisée", false) { showAddCustomMaintenanceTask() })
+        panel.addView(action("Historique des interventions", false) { showMaintenanceHistory() })
+        dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Maintenance préventive · Kobra X")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setNegativeButton("Fermer", null)
+            .create()
         dialog.show()
+    }
+
+    private fun maintenanceIntervalLabel(task: MaintenanceTracker.Task): String {
+        val parts = mutableListOf<String>()
+        if (task.intervalDays > 0.0) parts.add("tous les ${task.intervalDays.toInt()} jour(s)")
+        if (task.intervalHours > 0.0) parts.add("toutes les ${MaintenanceTracker.formatHours(task.intervalHours)} d'impression")
+        if (task.afterEachPrint) parts.add("après chaque impression")
+        return parts.joinToString(" · ").ifBlank { "intervalle non défini" }
     }
 
     private fun showMaintenanceTasks() {
         val current = MaintenanceTracker.currentHours(prefs)
         val tasks = MaintenanceTracker.tasks(prefs)
-        val labels = tasks.map { task ->
-            val remaining = task.remaining(current)
-            val state = if (remaining <= 0.0) "À faire" else "dans " + MaintenanceTracker.formatHours(remaining)
-            task.title + "\n" + state + " · intervalle " + MaintenanceTracker.formatHours(task.intervalHours)
-        }.toTypedArray()
-        android.app.AlertDialog.Builder(this).setTitle("Entretien · " + MaintenanceTracker.formatHours(current))
-            .setItems(labels) { _, selected ->
-                val task = tasks[selected]
-                android.app.AlertDialog.Builder(this).setTitle(task.title)
-                    .setItems(arrayOf("Marquer comme effectué", "Modifier l'intervalle", "Annuler")) { _, choice ->
-                        when (choice) {
-                            0 -> {
-                                MaintenanceTracker.markServiced(prefs, task.id)
-                                PrinterHistory.recordEvent(prefs, "maintenance", task.title + " : entretien enregistré.")
-                                message("Entretien enregistré à " + MaintenanceTracker.formatHours(current) + ".")
-                                showMaintenanceTasks()
-                            }
-                            1 -> {
-                                val input = EditText(this).apply {
-                                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-                                    setText(String.format(java.util.Locale.US, "%.1f", task.intervalHours))
-                                    hint = "Intervalle en heures"
-                                }
-                                android.app.AlertDialog.Builder(this).setTitle("Intervalle · " + task.title)
-                                    .setView(input).setNegativeButton("Annuler", null)
-                                    .setPositiveButton("Enregistrer") { _, _ ->
-                                        val value = input.text.toString().trim().replace(',', '.').toDoubleOrNull()
-                                        if (value == null || !value.isFinite() || value !in 1.0..10000.0) {
-                                            message("Intervalle invalide (1 à 10 000 heures).")
-                                        } else {
-                                            MaintenanceTracker.updateInterval(prefs, task.id, value)
-                                            showMaintenanceTasks()
-                                        }
-                                    }.show()
-                            }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 8, 16, 8)
+        }
+        panel.addView(label("Compteur : ${MaintenanceTracker.formatHours(current)}", 14f, paletteText(), true))
+        panel.addView(label("Les échéances calendaires sont basées sur les recommandations Kobra X. Les intervalles en heures sont des seuils complémentaires configurables.", 11f, paletteMuted()))
+        tasks.forEach { task ->
+            val state = MaintenanceTracker.status(task, current)
+            val title = "${task.title}\n$state\n${maintenanceIntervalLabel(task)}"
+            panel.addView(action(title, false) { showMaintenanceTaskDetail(task.id) })
+        }
+        val scroll = ScrollView(this).apply { addView(panel) }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Calendrier d'entretien")
+            .setView(scroll)
+            .setPositiveButton("Ajouter") { _, _ -> showAddCustomMaintenanceTask() }
+            .setNeutralButton("Historique") { _, _ -> showMaintenanceHistory() }
+            .setNegativeButton("Compteur", null)
+            .show()
+            .setOnDismissListener { }
+    }
+
+    private fun showMaintenanceTaskDetail(taskId: String) {
+        val task = MaintenanceTracker.tasks(prefs).firstOrNull { it.id == taskId } ?: return
+        val current = MaintenanceTracker.currentHours(prefs)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 8, 20, 8)
+        }
+        panel.addView(label(MaintenanceTracker.status(task, current), 14f, paletteAccent(), true))
+        panel.addView(label(task.description, 13f, paletteText()))
+        panel.addView(gap(8))
+        panel.addView(label("Intervalle : ${maintenanceIntervalLabel(task)}", 12f, paletteMuted()))
+        panel.addView(label("Dernière intervention : ${MaintenanceTracker.formatDate(task.lastAtMillis)} · compteur ${MaintenanceTracker.formatHours(task.lastAtHours)}", 11f, paletteMuted()))
+        panel.addView(action("Marquer comme effectué", false) {
+            val note = EditText(this).apply {
+                hint = "Note facultative : pièce remplacée, anomalie constatée…"
+                minLines = 2
+            }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Enregistrer l'intervention")
+                .setMessage("Confirme uniquement si l'opération a réellement été effectuée.")
+                .setView(note)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Confirmer") { _, _ ->
+                    MaintenanceTracker.markServiced(prefs, task.id, note.text.toString())
+                    PrinterHistory.recordEvent(prefs, "maintenance", task.title + " : entretien enregistré.")
+                    message("Intervention enregistrée.")
+                    showMaintenanceTasks()
+                }.show()
+        })
+        panel.addView(action("Modifier les intervalles", false) {
+            val intervalPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 4, 12, 4) }
+            val days = EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                setText(if (task.intervalDays > 0.0) task.intervalDays.toString() else "0")
+                hint = "Intervalle en jours (0 = désactivé)"
+            }
+            val hours = EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                setText(if (task.intervalHours > 0.0) task.intervalHours.toString() else "0")
+                hint = "Heures d'impression (0 = désactivé)"
+            }
+            intervalPanel.addView(label("Intervalle calendaire en jours", 12f, paletteText(), true))
+            intervalPanel.addView(days)
+            intervalPanel.addView(label("Intervalle en heures d'impression", 12f, paletteText(), true))
+            intervalPanel.addView(hours)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Personnaliser · ${task.title}")
+                .setView(intervalPanel)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Enregistrer") { _, _ ->
+                    val dayValue = days.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                    val hourValue = hours.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                    if (dayValue == null || hourValue == null || !dayValue.isFinite() || !hourValue.isFinite() ||
+                        dayValue !in 0.0..3650.0 || hourValue !in 0.0..10000.0 ||
+                        (dayValue == 0.0 && hourValue == 0.0 && !task.afterEachPrint)) {
+                        message("Indique au moins un intervalle valide. Pour une opération après chaque impression, laisse les deux à zéro.")
+                    } else {
+                        MaintenanceTracker.updateInterval(prefs, task.id, dayValue, hourValue)
+                        showMaintenanceTaskDetail(task.id)
+                    }
+                }.show()
+        })
+        android.app.AlertDialog.Builder(this)
+            .setTitle(task.title)
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setNegativeButton("Fermer", null)
+            .show()
+    }
+
+    private fun showAddCustomMaintenanceTask() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 8, 18, 4) }
+        fun field(title: String, hintText: String, value: String = ""): EditText {
+            panel.addView(label(title, 12f, paletteText(), true))
+            return EditText(this).apply { setSingleLine(title != "Description"); hint = hintText; setText(value) }.also { panel.addView(it) }
+        }
+        val title = field("Nom de l'opération", "Ex. Contrôler le ventilateur")
+        val description = field("Description", "Étapes ou précautions")
+        val days = field("Intervalle en jours (0 = désactivé)", "30", "30").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val hours = field("Intervalle en heures d'impression (0 = désactivé)", "100", "0").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Nouvelle opération")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Ajouter", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val dayValue = days.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                        val hourValue = hours.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                        if (title.text.toString().isBlank() || dayValue == null || hourValue == null ||
+                            !dayValue.isFinite() || !hourValue.isFinite() ||
+                            dayValue !in 0.0..3650.0 || hourValue !in 0.0..10000.0 ||
+                            (dayValue == 0.0 && hourValue == 0.0)) {
+                            message("Renseigne un nom et au moins un intervalle valide.")
+                            return@setOnClickListener
                         }
-                    }.show()
-            }.setNegativeButton("Fermer", null)
-            .setPositiveButton("Modifier le compteur") { _, _ -> showMaintenanceTracker() }
+                        MaintenanceTracker.addCustomTask(prefs, title.text.toString(), description.text.toString(), dayValue, hourValue)
+                        dialog.dismiss()
+                        message("Opération personnalisée ajoutée.")
+                        showMaintenanceTasks()
+                    }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun showMaintenanceHistory() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Historique des interventions")
+            .setMessage(MaintenanceTracker.formatHistory(prefs))
+            .setPositiveButton("Fermer", null)
+            .setNeutralButton("Calendrier") { _, _ -> showMaintenanceTasks() }
             .show()
     }
 
