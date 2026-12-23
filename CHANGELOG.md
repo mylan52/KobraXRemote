@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.4.4 — 2026-12-23
+
+### Added
+- Reworked preventive maintenance into a Kobra X-specific calendar based on the manufacturer's current guidance: monthly X/Y rail inspection, Y-rail short-term lubrication every 2–3 months, Z lead-screw cleaning/lubrication every 3 months, and long-term Y-rail maintenance every 6–12 months (default reminder at 9 months).
+- Added reminders for build-plate cleaning after each completed print, nozzle/extrusion inspection, belts/idlers, fasteners, purge/cutter/silicone/PTFE consumables, fans, camera and filament sensors.
+- Added per-printer maintenance counters and records, with migration of the previous Kobra X hour counter and task settings.
+- Added automatic print-hour accumulation from successful consecutive Home Assistant printing-state observations. Missed monitoring gaps longer than 3 minutes are not counted, preventing large overestimates after network or service interruptions.
+- Added optional cumulative Home Assistant print-hours sensor configuration. Recognized units: h, min and s. A configured sensor is authoritative; the estimated counter is not accumulated in parallel.
+- Added custom maintenance operations with calendar and/or print-hour intervals.
+- Added dated intervention history with the hour-meter value and optional notes.
+- Added background notifications 7 days before calendar due dates and again when tasks become due. Notifications are processed by the Home Assistant foreground-monitoring service and respect quiet hours and the maintenance-alert preference.
+- Maintenance operations remain advisory; the app does not execute mechanical movements or printer-control commands.
+
+### Safety and notes
+- Calendar tasks with no recorded previous service show an unknown-history/initialization state instead of falsely claiming that maintenance was recently completed.
+- The 6–12 month Y-rail deep-maintenance task warns that removing the bottom cover and disconnecting cables may be required; users unfamiliar with this procedure should seek qualified assistance.
+- Automatic observed print hours require the app's background monitoring to remain enabled for continuous tracking. When monitoring is disabled, hours can only be accumulated across successful foreground refresh observations.
+- A configured Home Assistant hours sensor must be cumulative and expose a supported unit. A remaining-time or single-job-duration sensor must not be used.
+- No build or compile was run. Build the Debug APK with Codemagic and test hour accumulation, per-printer isolation, reminders, custom tasks and history.
+
 ## 1.4.3 — 2026-12-23
 
 ### Added
