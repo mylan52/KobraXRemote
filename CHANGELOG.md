@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0 — 2026-12-23
+
+### Added
+- Loaded-spool selection in the filament inventory. The active spool is visibly marked and stored independently for each printer profile.
+- Automatic remaining-stock deduction from the configured Home Assistant filament-consumption sensor (default: `sensor.anycubic_kobra_x_filament_used`). The app reads the sensor state and unit, calculates positive gram deltas, and deducts them from the explicitly loaded spool.
+- Background synchronization once per monitoring poll while a print is active. When background monitoring is disabled, the manual Home Assistant refresh also updates the stock.
+- Configurable filament-consumption sensor entity, stable spool IDs for existing inventory entries, and print-history events for stock deductions.
+- Counter baselining per print, spool and printer to avoid deducting an old cumulative sensor value when a new job starts. Invalid values, unavailable sensors and implausible jumps do not change the stock.
+
+### Notes
+- The loaded spool is selected by the user in the inventory; the Anycubic external-spool entity was not available to reliably identify the physical spool automatically.
+- Automatic background deduction requires the app's Home Assistant background monitoring to be enabled. Otherwise, tap **Actualiser les données** during the print.
+- The sensor must report cumulative filament consumption in grams (or expose a supported `g`, `mg` or `kg` unit).
+
 ## 1.2.9 — 2026-12-21
 
 ### Added
