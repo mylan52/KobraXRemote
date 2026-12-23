@@ -12,8 +12,8 @@ android {
         applicationId = "fr.kobrax.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "1.5.1"
+        versionCode = 37
+        versionName = "1.5.2"
     }
 
     // Clé de signature de débogage stable pour permettre les mises à jour APK
@@ -25,6 +25,22 @@ android {
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+        create("release") {
+            // Réutilise la clé stable existante afin de conserver la compatibilité
+            // de mise à jour avec les APK précédemment installés.
+            storeFile = file("kxremote-debug.keystore")
+            storeType = "JKS"
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
         }
     }
 
