@@ -6,6 +6,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.app.Dialog
 import android.os.Bundle
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.nfc.Ndef
+import android.nfc.tech.NfcA
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Build
 import android.content.Intent
 import android.graphics.Color
@@ -74,6 +80,8 @@ class MainActivity : Activity() {
     @Volatile private var timelapseRunning = false
     private var darkTheme = true
     private var monitorActive = false
+    private var nfcAdapter: NfcAdapter? = null
+    @Volatile private var nfcReaderActive = false
     @Volatile private var refreshInFlight = false
     @Volatile private var sensitiveUnlockUntil = 0L
     private var pendingDiagnosticsReport: String? = null
@@ -112,6 +120,7 @@ class MainActivity : Activity() {
             prefs.edit().putString("host", host).apply()
         }
         darkTheme = prefs.getBoolean("dark_theme", true)
+        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         monitorActive = prefs.getBoolean("monitor_enabled", false) && !prefs.getBoolean("offline_mode", false)
         if (!monitorActive && prefs.getBoolean("offline_mode", false)) {
             prefs.edit().putBoolean("monitor_enabled", false).apply()
