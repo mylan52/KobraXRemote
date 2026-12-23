@@ -1213,7 +1213,8 @@ class MainActivity : Activity() {
         if (adapter != null && adapter.isEnabled) {
             try {
                 val flags = NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
-                    NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V
+                    NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
+                    NfcAdapter.FLAG_READER_NFC_BARCODE
                 adapter.enableReaderMode(this, { tag ->
                     val result = try { SpoolTagReader.read(tag, this) } catch (e: Exception) {
                         val uid = tag.id?.joinToString("") { "%02X".format(it) }.orEmpty()
@@ -1289,7 +1290,7 @@ class MainActivity : Activity() {
                         }
                     }
                     if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
-                    else @Suppress("DEPRECATION") registerReceiver(receiver, filter)
+                    else registerReceiver(receiver, filter)
                     val pending = android.app.PendingIntent.getBroadcast(
                         this, candidate.device.deviceId,
                         android.content.Intent(action).setPackage(packageName),
