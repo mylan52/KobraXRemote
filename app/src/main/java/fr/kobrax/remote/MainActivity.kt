@@ -1298,7 +1298,7 @@ class MainActivity : Activity() {
                             else message("Autorisation USB refusée pour ce lecteur.")
                         }
                     }
-                    if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+                    if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
                     else registerReceiver(receiver, filter)
                     val pending = android.app.PendingIntent.getBroadcast(
                         this, candidate.device.deviceId,
