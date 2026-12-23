@@ -386,6 +386,7 @@ class PrinterMonitorService : Service() {
                 val hasBaseline = prefs.getBoolean("monitor_service_has_baseline", false)
                 val normalized = current.lowercase()
                 val wasPrinting = previous.contains("printing") || previous.contains("impression") || previous.contains("busy")
+                val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
                 if (isPrintingNow) {
                     val jobEntity = (prefs.getString("filament_job_entity", "sensor.anycubic_kobra_x_file_name")
                         ?: "sensor.anycubic_kobra_x_file_name").trim()
