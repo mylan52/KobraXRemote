@@ -1030,7 +1030,7 @@ class MainActivity : Activity() {
             "Bobine chargée : ${activeSpool.optString("name")} · ${String.format(java.util.Locale.FRANCE, "%.1f g", activeSpool.optDouble("remaining_g"))} restants"
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 8, 16, 4) }
         panel.addView(label(status, 13f, if (activeSpool == null) Color.LTGRAY else Color.GREEN, true))
-        panel.addView(label("Déduction automatique pendant l'impression via le capteur de consommation Home Assistant.", 11f, Color.LTGRAY))
+        panel.addView(label("Le stock est déduit à partir des grammes réellement consommés. Active la surveillance en arrière-plan pour une synchronisation automatique ; sinon, utilise « Actualiser les données » pendant l'impression.", 11f, Color.LTGRAY))
         panel.addView(action("Configurer le capteur de consommation", false) {
             val input = EditText(this).apply { setSingleLine(true); setText(usageEntity); hint = "sensor.anycubic_kobra_x_filament_used" }
             android.app.AlertDialog.Builder(this).setTitle("Capteur de filament consommé")
@@ -1058,7 +1058,7 @@ class MainActivity : Activity() {
                         String.format(java.util.Locale.FRANCE, "%.0f g", item.optDouble("remaining_g")) +
                         if (item.optString("id") == activeSpoolId) " · CHARGÉE" else ""
                 }.toTypedArray()
-                android.app.AlertDialog.Builder(this).setTitle("Quelle bobine est montée sur la Kobra X ?")
+                android.app.AlertDialog.Builder(this).setTitle("Quelle bobine est chargée sur $activePrinterName ?")
                     .setItems(names) { _, selected ->
                         val chosen = choices[selected]
                         prefs.edit().putString(activeSpoolPrefKey, chosen.optString("id"))
