@@ -1952,11 +1952,11 @@ class MainActivity : Activity() {
         panel.addView(entityInput)
         panel.addView(label("Le capteur doit mesurer un total cumulatif et exposer une unité reconnue : h, min ou s. Un capteur de durée restante ou de durée du travail en cours ne convient pas.", 11f, paletteMuted()))
         panel.addView(gap(8))
-        panel.addView(label("Capteur Anycubic · durée écoulée du travail en cours", 12f, paletteText(), true))
+        panel.addView(label("Capteur Anycubic · durée écoulée du travail en cours (v1.5.1)", 12f, paletteText(), true))
         val jobTimeInput = EditText(this).apply {
             setSingleLine(true)
             setText(jobTimeEntity)
-            hint = "sensor.anycubic_kobra_x_print_time"
+            hint = "sensor.anycubic_kobra_x_elapsed_time"
         }
         panel.addView(jobTimeInput)
         panel.addView(label("L'intégration Anycubic v1.5.0+ expose ce capteur en minutes. L'application cumule les écarts entre relevés et détecte la remise à zéro entre deux impressions. Laisser vide pour revenir au comptage estimé par état.", 11f, paletteMuted()))
@@ -1997,7 +1997,7 @@ class MainActivity : Activity() {
         panel.addView(action("Enregistrer le capteur de durée d'impression", false) {
             val entity = jobTimeInput.text.toString().trim()
             if (entity.isNotBlank() && !entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
-                message("Entité invalide. Exemple : sensor.anycubic_kobra_x_print_time")
+                message("Entité invalide. Exemple : sensor.anycubic_kobra_x_elapsed_time")
             } else {
                 MaintenanceTracker.setJobTimeEntity(prefs, entity)
                 message(if (entity.isBlank()) "Capteur désactivé : retour au comptage estimé par état." else "Capteur de durée d'impression enregistré.")
