@@ -587,6 +587,7 @@ object SpoolTagReader {
     }
 
     private fun captureNfcF(tag: Tag, raw: JSONObject, data: JSONObject, context: Context) {
+        if (Ndef.get(tag) != null) return
         val tech = NfcF.get(tag) ?: return
         val idm = tag.id ?: return
         if (idm.size != 8 || !tech.systemCode.contentEquals(byteArrayOf(0x12, 0xFC.toByte()))) return
