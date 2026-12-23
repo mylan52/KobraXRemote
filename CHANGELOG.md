@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.5 — 2026-12-23
+
+### Added
+- Scan the four live ACE slots when the app opens and when the ACE stock view is opened.
+- Compare each detected material/colour identity with the identity previously confirmed for that slot; unavailable/unknown sensors are deferred without changing stock.
+- Prompt for every new or replaced spool: register it as a new 1,000 g spool or enter its actual remaining weight manually; allow postponing the decision.
+- Save the chosen remaining weight to the matching Home Assistant `input_number.bobine_ace_emplacement_N_restant` entity through the authenticated Home Assistant service API.
+- Confirm a spool identity only after Home Assistant accepts the weight update, preventing duplicate prompts for successfully registered spools.
+
 ## 1.3.4 — 2026-12-23
 
 ### Changed
