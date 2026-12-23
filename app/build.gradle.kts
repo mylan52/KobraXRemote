@@ -1,4 +1,3 @@
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,12 +11,11 @@ android {
         applicationId = "fr.kobrax.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "1.5.2"
+        versionCode = 38
+        versionName = "1.5.3"
     }
 
-    // Clé de signature de débogage stable pour permettre les mises à jour APK
-    // successives depuis Codemagic sans désinstaller l'application.
+    // Debug keeps the historical key for local/debug continuity only.
     signingConfigs {
         getByName("debug") {
             storeFile = file("kxremote-debug.keystore")
@@ -27,13 +25,13 @@ android {
             keyPassword = "android"
         }
         create("release") {
-            // Réutilise la clé stable existante afin de conserver la compatibilité
-            // de mise à jour avec les APK précédemment installés.
-            storeFile = file("kxremote-debug.keystore")
+            // Dedicated production key supplied only through Codemagic secrets.
+            // Never commit the keystore or its passwords to the repository.
+            storeFile = file("anyremote-release.keystore")
             storeType = "JKS"
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            storePassword = System.getenv("ANYREMOTE_STORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("ANYREMOTE_KEY_ALIAS") ?: ""
+            keyPassword = System.getenv("ANYREMOTE_KEY_PASSWORD") ?: ""
         }
     }
 
