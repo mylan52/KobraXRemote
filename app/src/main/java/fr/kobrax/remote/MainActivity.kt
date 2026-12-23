@@ -3479,7 +3479,9 @@ class MainActivity : Activity() {
             addTile(
                 name,
                 if (isActive) "✓ Active · $modelName" else "$modelName · $typeLabel",
-                profile.optString("image_url").ifBlank { model?.imageUrl.orEmpty() },
+                // Le catalogue est la source de vérité : remplace aussi l'ancienne URL
+                // enregistrée dans les profils existants afin de corriger les anciennes vignettes.
+                model?.imageUrl ?: profile.optString("image_url"),
                 isActive
             ) { activatePrinterProfile(profile) }
         }
@@ -3586,12 +3588,15 @@ class MainActivity : Activity() {
             "Le slicer reste facultatif. Les entités et commandes propres au modèle seront configurées séparément avant d'activer le pilotage.",
             11f, Color.DKGRAY
         ))
+        // Le nom suit le modèle tant que l'utilisateur ne l'a pas personnalisé.
+        var lastSuggestedPrinterName = ""
         modelSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 val selected = AnycubicPrinterCatalog.models.getOrNull(position) ?: return
-                if (printerName.text.isNullOrBlank() ||
-                    printerName.text.toString().equals(AnycubicPrinterCatalog.models.getOrNull(position - 1)?.name, true)) {
+                val currentName = printerName.text.toString().trim()
+                if (currentName.isBlank() || currentName.equals(lastSuggestedPrinterName, true)) {
+                    lastSuggestedPrinterName = selected.name
                     printerName.setText(selected.name)
                     printerName.setSelection(printerName.text.length)
                 }
