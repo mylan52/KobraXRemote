@@ -42,25 +42,37 @@ object UsbCcidReader {
                 header[0] = message.toByte()
                 putLe32(header, 1, payload.size)
                 header[5] = 0
-                header[6] = (sequence++ and 0xFF).toByte()
+                val commandSequence = sequence++ and 0xFF
+                header[6] = commandSequence.toByte()
                 header[7] = p0.toByte()
                 header[8] = p1.toByte()
                 header[9] = p2.toByte()
                 val packet = header + payload
                 val sent = connection.bulkTransfer(candidate.bulkOut, packet, packet.size, 5000)
                 if (sent != packet.size) throw IllegalStateException("Écriture CCID incomplète : " + sent + "/" + packet.size)
-                val response = ByteArray(65536)
-                val count = connection.bulkTransfer(candidate.bulkIn, response, response.size, 8000)
-                if (count < 10) throw IllegalStateException("Réponse CCID absente ou trop courte.")
-                val frame = response.copyOf(count)
-                val declared = le32(frame, 1)
-                if (declared < 0 || declared > frame.size - 10) throw IllegalStateException("Longueur CCID incohérente.")
-                transcript.put(JSONObject().put("command", "0x%02X".format(message))
-                    .put("response", "0x%02X".format(frame[0].toInt() and 0xFF))
-                    .put("status", frame[7].toInt() and 0xFF).put("error", frame[8].toInt() and 0xFF)
-                    .put("payload_length", declared))
-                if ((frame[7].toInt() and 0x03) != 0) throw IllegalStateException("Erreur d'état CCID : 0x%02X".format(frame[7].toInt() and 0xFF))
-                return frame.copyOfRange(10, 10 + declared)
+                var frame: ByteArray? = null
+                var attempts = 0
+                while (attempts++ < 4) {
+                    val response = ByteArray(16384)
+                    val count = connection.bulkTransfer(candidate.bulkIn, response, response.size, 12000)
+                    if (count < 10) throw IllegalStateException("Réponse CCID absente ou trop courte.")
+                    val candidateFrame = response.copyOf(count)
+                    if ((candidateFrame[6].toInt() and 0xFF) != commandSequence) continue
+                    val status = candidateFrame[7].toInt() and 0xFF
+                    transcript.put(JSONObject().put("command", "0x%02X".format(message))
+                        .put("response", "0x%02X".format(candidateFrame[0].toInt() and 0xFF))
+                        .put("status", status).put("error", candidateFrame[8].toInt() and 0xFF)
+                        .put("payload_length", le32(candidateFrame, 1)))
+                    if ((status and 0x03) == 0x02) continue
+                    if ((status and 0x03) != 0) throw IllegalStateException("Erreur d'état CCID : 0x%02X".format(status))
+                    if ((candidateFrame[0].toInt() and 0xFF) != 0x80) throw IllegalStateException("Réponse CCID inattendue : 0x%02X".format(candidateFrame[0].toInt() and 0xFF))
+                    frame = candidateFrame
+                    break
+                }
+                val completed = frame ?: throw IllegalStateException("Le lecteur CCID n'a pas terminé la commande.")
+                val declared = le32(completed, 1)
+                if (declared < 0 || declared > completed.size - 10) throw IllegalStateException("Longueur CCID incohérente.")
+                return completed.copyOfRange(10, 10 + declared)
             }
             fun apdu(bytes: ByteArray): ByteArray {
                 val response = command(0x6F, bytes)
