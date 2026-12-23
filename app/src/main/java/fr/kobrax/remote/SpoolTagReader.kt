@@ -593,7 +593,7 @@ object SpoolTagReader {
         try {
             tech.connect()
             fun readBlocks(blocks: List<Int>): List<ByteArray> {
-                if (blocks.isEmpty() || blocks.size > 12 || blocks.any { it !in 0..255 }) {
+                if (blocks.isEmpty() || blocks.size > 12 || blocks.any { it !in 0..65535 }) {
                     throw IllegalArgumentException("Liste de blocs FeliCa hors plage.")
                 }
                 val body = java.io.ByteArrayOutputStream()
@@ -604,8 +604,14 @@ object SpoolTagReader {
                 body.write(0x00)
                 body.write(blocks.size)
                 blocks.forEach { block ->
-                    body.write(0x80)
-                    body.write(block)
+                    if (block <= 255) {
+                        body.write(0x80)
+                        body.write(block)
+                    } else {
+                        body.write(0x00)
+                        body.write((block shr 8) and 0xFF)
+                        body.write(block and 0xFF)
+                    }
                 }
                 val commandBody = body.toByteArray()
                 val command = byteArrayOf((commandBody.size + 1).toByte()) + commandBody
