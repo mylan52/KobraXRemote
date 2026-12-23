@@ -1946,6 +1946,16 @@ class MainActivity : Activity() {
         }
         panel.addView(entityInput)
         panel.addView(label("Le capteur doit mesurer un total cumulatif et exposer une unité reconnue : h, min ou s. Un capteur de durée restante ou de durée du travail en cours ne convient pas.", 11f, paletteMuted()))
+        val maintenanceNotifications = Switch(this).apply {
+            text = "Notifications de maintenance"
+            isChecked = prefs.getBoolean("alert_maintenance", true)
+            setTextColor(paletteText())
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("alert_maintenance", checked).apply()
+            }
+        }
+        panel.addView(maintenanceNotifications)
+        panel.addView(label("Les rappels système sont envoyés lorsque la surveillance Home Assistant en arrière-plan est active. Le calendrier reste consultable même si la surveillance est arrêtée.", 11f, paletteMuted()))
         lateinit var dialog: android.app.AlertDialog
         panel.addView(action("Enregistrer le compteur", false) {
             val value = hoursInput.text.toString().trim().replace(',', '.').toDoubleOrNull()
