@@ -1257,7 +1257,17 @@ class MainActivity : Activity() {
             return result
         } catch (_: Exception) { }
         val compactHex = raw.trim().removePrefix("0x").removePrefix("0X")
-            .replace(Regex("(?i)^EPC[:=]"), "").replace(Regex("[\\s:-]"), "")
+            .replace(Regex("(?i)^(EPC|NFC|RAW)[:=]"), "").replace(Regex("[\\s:-]"), "")
+        if (compactHex.length in 288..8192 && compactHex.length % 2 == 0 &&
+            compactHex.matches(Regex("(?i)[0-9a-f]+"))) {
+            val bytes = ByteArray(compactHex.length / 2) { compactHex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+            val memory = if (bytes.size == 144) ByteArray(160).also { System.arraycopy(bytes, 0, it, 16, bytes.size) } else bytes
+            val decoded = SpoolTagReader.decodeRawMemory(memory, this)
+            if (decoded != null) {
+                decoded.put("raw", raw)
+                return decoded
+            }
+        }
         if (compactHex.matches(Regex("(?i)[0-9a-f]{64}"))) {
             val bytes = ByteArray(32) { compactHex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
             val manufacturer = bytes.sliceArray(1..4).joinToString("") { "%02X".format(it) }
