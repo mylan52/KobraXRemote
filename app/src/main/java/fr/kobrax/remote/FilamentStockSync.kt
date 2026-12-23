@@ -54,13 +54,15 @@ object FilamentStockSync {
         val previousKey = prefs.getString("filament_sync_last_key", "") ?: ""
         val previousValue = prefs.getFloat("filament_sync_last_g", -1f).toDouble()
         val hasPrevious = previousKey == key && previousValue >= 0.0 && !newPrintDetected
-        if (!hasPrevious && !newPrintDetected) {
+        if (!hasPrevious || newPrintDetected) {
+            // Establish a fresh baseline at the first sample of each job. This avoids
+            // treating a lifetime-total sensor as if it were reset for every print.
             prefs.edit().putString("filament_sync_last_key", key)
                 .putFloat("filament_sync_last_g", consumedGrams.toFloat())
                 .putBoolean("filament_sync_was_printing", true).apply()
             return Result(message = "Référence de consommation initialisée.")
         }
-        val delta = if (newPrintDetected) consumedGrams else consumedGrams - previousValue.coerceAtLeast(0.0)
+        val delta = consumedGrams - previousValue.coerceAtLeast(0.0)
         prefs.edit().putString("filament_sync_last_key", key)
             .putFloat("filament_sync_last_g", consumedGrams.toFloat())
             .putBoolean("filament_sync_was_printing", true).apply()
