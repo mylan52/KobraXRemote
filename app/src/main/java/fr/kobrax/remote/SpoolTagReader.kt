@@ -45,6 +45,7 @@ object SpoolTagReader {
         captureNfcA(tag, raw, data, context)
         captureUltralight(tag, raw, data, context)
         captureNfcV(tag, raw, data, context)
+        captureNfcF(tag, raw, data, context)
         captureIsoDep(tag, raw)
         captureIsoDepNdef(tag, raw, data, context)
         captureClassicMetadata(tag, raw, data)
@@ -580,6 +581,82 @@ object SpoolTagReader {
                 .put("partial_memory_base64", Base64.encodeToString(memory.toByteArray(), Base64.NO_WRAP))
                 .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
             decodeType5Ndef(memory.toByteArray(), raw, data, context)
+        } finally {
+            try { tech.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun captureNfcF(tag: Tag, raw: JSONObject, data: JSONObject, context: Context) {
+        val tech = NfcF.get(tag) ?: return
+        val idm = tag.id ?: return
+        if (idm.size != 8 || !tech.systemCode.contentEquals(byteArrayOf(0x12, 0xFC.toByte()))) return
+        try {
+            tech.connect()
+            fun readBlocks(blocks: List<Int>): List<ByteArray> {
+                if (blocks.isEmpty() || blocks.size > 12 || blocks.any { it !in 0..255 }) {
+                    throw IllegalArgumentException("Liste de blocs FeliCa hors plage.")
+                }
+                val body = java.io.ByteArrayOutputStream()
+                body.write(0x06)
+                body.write(idm)
+                body.write(0x01)
+                body.write(0x0B)
+                body.write(0x00)
+                body.write(blocks.size)
+                blocks.forEach { block ->
+                    body.write(0x80)
+                    body.write(block)
+                }
+                val commandBody = body.toByteArray()
+                val command = byteArrayOf((commandBody.size + 1).toByte()) + commandBody
+                if (command.size > tech.maxTransceiveLength) throw IllegalStateException("Commande FeliCa trop longue.")
+                val response = tech.transceive(command)
+                if (response.size < 13 || (response[0].toInt() and 0xFF) != response.size ||
+                    (response[1].toInt() and 0xFF) != 0x07 ||
+                    !response.copyOfRange(2, 10).contentEquals(idm) ||
+                    response[10].toInt() != 0 || response[11].toInt() != 0 ||
+                    (response[12].toInt() and 0xFF) != blocks.size ||
+                    response.size < 13 + blocks.size * 16) {
+                    throw IllegalStateException("Réponse FeliCa CHECK invalide ou service NDEF inaccessible.")
+                }
+                return blocks.indices.map { index -> response.copyOfRange(13 + index * 16, 29 + index * 16) }
+            }
+            val attribute = readBlocks(listOf(0)).first()
+            val checksum = ((attribute[14].toInt() and 0xFF) shl 8) or (attribute[15].toInt() and 0xFF)
+            val calculated = (0 until 14).sumOf { attribute[it].toInt() and 0xFF } and 0xFFFF
+            val version = attribute[0].toInt() and 0xFF
+            val maxReadBlocks = (attribute[1].toInt() and 0xFF).coerceAtLeast(1)
+            val maxBlocks = ((attribute[3].toInt() and 0xFF) shl 8) or (attribute[4].toInt() and 0xFF)
+            val writeFlag = attribute[9].toInt() and 0xFF
+            val rwFlag = attribute[10].toInt() and 0xFF
+            val ndefLength = ((attribute[11].toInt() and 0xFF) shl 16) or
+                ((attribute[12].toInt() and 0xFF) shl 8) or (attribute[13].toInt() and 0xFF)
+            raw.put("nfc_f_type3_attribute", JSONObject()
+                .put("version", version).put("max_read_blocks", maxReadBlocks)
+                .put("max_ndef_blocks", maxBlocks).put("write_flag", writeFlag)
+                .put("rw_flag", rwFlag).put("ndef_length", ndefLength)
+                .put("checksum", checksum).put("checksum_valid", checksum == calculated))
+            if ((version ushr 4) != 1 || checksum != calculated || writeFlag != 0 ||
+                ndefLength <= 0 || ndefLength > 16384 || maxBlocks <= 0 ||
+                ndefLength > maxBlocks * 16) {
+                throw IllegalStateException("Attributs NDEF Type 3 invalides, incomplets ou en cours d'écriture.")
+            }
+            val maxPerCommand = minOf(maxReadBlocks, ((tech.maxTransceiveLength - 13) / 16).coerceAtLeast(1), 12)
+            val blockCount = (ndefLength + 15) / 16
+            val output = java.io.ByteArrayOutputStream(ndefLength)
+            var block = 1
+            while (block <= blockCount) {
+                val count = minOf(maxPerCommand, blockCount - block + 1)
+                readBlocks((block until block + count).toList()).forEach { output.write(it) }
+                block += count
+            }
+            val message = output.toByteArray().copyOf(ndefLength)
+            raw.put("nfc_f_type3_ndef_base64", Base64.encodeToString(message, Base64.NO_WRAP))
+            val decoded = decodeNdefMessageBytes(message, context)
+            decoded.optJSONObject("data")?.let { mergeDecodedData(data, it) }
+            raw.put("nfc_f_type3_ndef", decoded.optJSONObject("raw") ?: JSONObject())
+        } catch (e: Exception) {
+            raw.put("nfc_f_type3_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture Type 3 impossible"))
         } finally {
             try { tech.close() } catch (_: Exception) { }
         }
