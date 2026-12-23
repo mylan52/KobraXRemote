@@ -9,6 +9,8 @@
 - Read-only ISO-DEP Type 4 NDEF fallback on Android NFC when the platform does not expose an Ndef technology object.
 - Read-only Type 2 and Type 5 NDEF TLV fallback decoding from raw NFC-A / NFC-V memory, including partial reads when a tag stops responding.
 - Expanded NFC discovery to include NFC-A, NFC-B, NFC-F, NFC-V / ISO15693 and NFC barcode polling; archive barcode payload bytes and NFC-V system information.
+- Capture MIFARE Classic data blocks that are readable with the standard default key, without attempting key recovery.
+- Preserve generic EPC Gen2 identifiers from HID readers, including EPC lengths other than the ELEGOO 256-bit layout.
 - Optional Android USB Host feature declaration; built-in NFC and USB host remain optional device capabilities.
 
 ### Limits
