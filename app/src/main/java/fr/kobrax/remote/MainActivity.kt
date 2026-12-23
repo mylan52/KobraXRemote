@@ -27,6 +27,10 @@ import android.webkit.WebResourceError
 import android.widget.*
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import androidx.core.content.FileProvider
+import android.provider.Settings
+import android.net.Uri
+import java.security.MessageDigest
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -56,6 +60,14 @@ class MainActivity : Activity() {
         .callTimeout(40, TimeUnit.MINUTES)
         .followRedirects(false)
         .followSslRedirects(false)
+        .build()
+
+    private val updateHttp = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(3, TimeUnit.MINUTES)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val printerImageHttp = OkHttpClient.Builder()
@@ -143,6 +155,7 @@ class MainActivity : Activity() {
         buildUi()
         if (monitorActive) startMonitorService()
         refresh()
+        maybeCheckForUpdates()
     }
 
     private fun buildUi() {
@@ -268,6 +281,10 @@ class MainActivity : Activity() {
         root.addView(action("Versions et état des composants", false) { showComponentStatus() })
         root.addView(action(if (prefs.getBoolean("offline_mode", false)) "Désactiver le mode hors ligne" else "Activer le mode hors ligne", false) { toggleOfflineMode() })
         root.addView(action("Verrouillage des commandes sensibles", false) { showSensitiveCommandLockSettings() })
+        root.addView(gap(10))
+        root.addView(label("MISES À JOUR", 15f, Color.CYAN, true))
+        root.addView(label("Recherche les versions stables publiées sur GitHub. Le téléchargement est vérifié par SHA-256 avant de proposer l’installation Android.", 12f, Color.LTGRAY))
+        root.addView(action("Vérifier les mises à jour", true) { checkForUpdates(showUpToDate = true) })
         root.addView(gap(12))
 
         root = pages.getValue("Accueil")
@@ -6100,6 +6117,150 @@ class MainActivity : Activity() {
                     message("Erreur caméra : ${e.message}")
                 }
             }
+        }
+    }
+
+
+    private fun maybeCheckForUpdates() {
+        val lastCheck = prefs.getLong("updates_last_check", 0L)
+        if (System.currentTimeMillis() - lastCheck >= 24L * 60L * 60L * 1000L) {
+            checkForUpdates(showUpToDate = false)
+        }
+    }
+
+    private fun checkForUpdates(showUpToDate: Boolean) {
+        if (prefs.getBoolean("offline_mode", false)) {
+            if (showUpToDate) message("Vérification impossible en mode hors ligne.")
+            return
+        }
+        if (showUpToDate) message("Recherche de la dernière version sur GitHub…")
+        thread(name = "anyremote-update-check") {
+            try {
+                val request = Request.Builder()
+                    .url("https://api.github.com/repos/mylan52/KobraXRemote/releases/latest")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("X-GitHub-Api-Version", "2022-11-28")
+                    .header("User-Agent", "AnyRemote-Android")
+                    .build()
+                updateHttp.newCall(request).execute().use { response ->
+                    if (response.code == 404) {
+                        prefs.edit().putLong("updates_last_check", System.currentTimeMillis()).apply()
+                        runOnUiThread {
+                            if (showUpToDate) message("Aucune version stable n’a encore été publiée sur GitHub.")
+                        }
+                        return@thread
+                    }
+                    if (!response.isSuccessful) throw IOException("GitHub HTTP ${response.code}")
+                    val release = JSONObject(response.body?.string() ?: throw IOException("Réponse GitHub vide"))
+                    val tag = release.optString("tag_name")
+                    val remoteVersion = tag.removePrefix("v").removePrefix("V")
+                    if (!remoteVersion.matches(Regex("^\\d+(\\.\\d+){1,3}([.-][A-Za-z0-9.-]+)?$"))) {
+                        throw IOException("Tag de version invalide : $tag")
+                    }
+                    prefs.edit().putLong("updates_last_check", System.currentTimeMillis()).apply()
+                    if (compareVersions(remoteVersion, BuildConfig.VERSION_NAME) > 0) {
+                        runOnUiThread { showUpdateAvailable(release, remoteVersion) }
+                    } else if (showUpToDate) {
+                        runOnUiThread { message("Any Remote est à jour (version ${BuildConfig.VERSION_NAME}).") }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (showUpToDate) message("Échec de la vérification : ${e.message ?: "erreur réseau"}")
+                }
+            }
+        }
+    }
+
+    private fun compareVersions(remote: String, local: String): Int {
+        fun parts(value: String) = value.substringBefore('-').substringBefore('+')
+            .split('.').map { it.toIntOrNull() ?: 0 }
+        val a = parts(remote)
+        val b = parts(local)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val diff = (a.getOrNull(i) ?: 0).compareTo(b.getOrNull(i) ?: 0)
+            if (diff != 0) return diff
+        }
+        return 0
+    }
+
+    private fun showUpdateAvailable(release: JSONObject, version: String) {
+        val title = release.optString("name").takeIf { it.isNotBlank() } ?: "Any Remote $version"
+        val notes = release.optString("body").takeIf { it.isNotBlank() } ?: "Aucune note de version fournie."
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Mise à jour disponible")
+            .setMessage("$title\\nVersion installée : ${BuildConfig.VERSION_NAME}\\nNouvelle version : $version\\n\\n$notes")
+            .setNegativeButton("Plus tard", null)
+            .setPositiveButton("Télécharger et installer") { _, _ -> downloadAndInstallUpdate(release) }
+            .show()
+    }
+
+    private fun downloadAndInstallUpdate(release: JSONObject) {
+        thread(name = "anyremote-update-download") {
+            try {
+                val assets = release.optJSONArray("assets") ?: throw IOException("Aucun fichier de publication.")
+                var apkUrl: String? = null
+                var checksumUrl: String? = null
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name")
+                    if (name.endsWith(".apk", ignoreCase = true) &&
+                        (name.contains("AnyRemote", true) || name.contains("app-release", true))) {
+                        apkUrl = asset.optString("browser_download_url")
+                    }
+                    if (name.endsWith(".sha256", ignoreCase = true)) {
+                        checksumUrl = asset.optString("browser_download_url")
+                    }
+                }
+                val selectedApkUrl = apkUrl ?: throw IOException("APK Any Remote introuvable dans les fichiers de cette version.")
+                val selectedChecksumUrl = checksumUrl ?: throw IOException("Fichier SHA-256 absent : téléchargement refusé par sécurité.")
+                val apkRequest = Request.Builder().url(selectedApkUrl).header("User-Agent", "AnyRemote-Android").build()
+                val apkBytes = updateHttp.newCall(apkRequest).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("Téléchargement APK : HTTP ${response.code}")
+                    val body = response.body ?: throw IOException("APK vide")
+                    if (body.contentLength() > 200L * 1024L * 1024L) throw IOException("APK trop volumineux.")
+                    body.bytes()
+                }
+                val checksumRequest = Request.Builder().url(selectedChecksumUrl).header("User-Agent", "AnyRemote-Android").build()
+                val expectedHash = updateHttp.newCall(checksumRequest).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("Téléchargement SHA-256 : HTTP ${response.code}")
+                    (response.body?.string() ?: "").trim().substringBefore(Regex("\\s")).lowercase()
+                }
+                val actualHash = MessageDigest.getInstance("SHA-256")
+                    .digest(apkBytes).joinToString("") { "%02x".format(it) }
+                if (!expectedHash.matches(Regex("^[a-f0-9]{64}$")) || actualHash != expectedHash) {
+                    throw IOException("Échec de vérification SHA-256. L’APK n’est pas installé.")
+                }
+                val updateDir = File(cacheDir, "updates").apply { mkdirs() }
+                val apkFile = File(updateDir, "anyremote-update.apk")
+                apkFile.writeBytes(apkBytes)
+                runOnUiThread {
+                    message("APK téléchargé et vérifié. Préparation de l’installation…")
+                    installDownloadedUpdate(apkFile)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Mise à jour impossible : ${e.message ?: "erreur inconnue"}") }
+            }
+        }
+    }
+
+    private fun installDownloadedUpdate(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                .setData(Uri.parse("package:$packageName"))
+            startActivity(intent)
+            message("Autorise Any Remote à installer cette mise à jour, puis reviens dans l’application et relance le téléchargement.")
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(installIntent)
+        } catch (e: Exception) {
+            message("Impossible d’ouvrir l’installateur Android : ${e.message}")
         }
     }
 
