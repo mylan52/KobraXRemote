@@ -1956,7 +1956,7 @@ class MainActivity : Activity() {
         }
         panel.addView(maintenanceNotifications)
         panel.addView(label("Les rappels système sont envoyés lorsque la surveillance Home Assistant en arrière-plan est active. Le calendrier reste consultable même si la surveillance est arrêtée.", 11f, paletteMuted()))
-        lateinit var dialog: android.app.AlertDialog
+        var dialog: android.app.AlertDialog? = null
         panel.addView(action("Enregistrer le compteur", false) {
             val value = hoursInput.text.toString().trim().replace(',', '.').toDoubleOrNull()
             if (value == null || !value.isFinite() || value !in 0.0..100000.0) {
@@ -1964,7 +1964,7 @@ class MainActivity : Activity() {
             } else {
                 MaintenanceTracker.setCurrentHours(prefs, value)
                 message("Compteur corrigé.")
-                dialog.dismiss()
+                dialog?.dismiss()
                 showMaintenanceTracker()
             }
         })
@@ -1975,7 +1975,7 @@ class MainActivity : Activity() {
             } else {
                 MaintenanceTracker.setHoursEntity(prefs, entity)
                 message(if (entity.isBlank()) "Capteur désactivé : suivi estimé par observation." else "Capteur enregistré. Il sera vérifié au prochain relevé Home Assistant.")
-                dialog.dismiss()
+                dialog?.dismiss()
                 showMaintenanceTracker()
             }
         })
@@ -1983,7 +1983,7 @@ class MainActivity : Activity() {
             panel.addView(action("Revenir au suivi automatique estimé", false) {
                 MaintenanceTracker.setHoursEntity(prefs, "")
                 message("Le suivi automatique estimé est réactivé.")
-                dialog.dismiss()
+                dialog?.dismiss()
                 showMaintenanceTracker()
             })
         }
@@ -1996,7 +1996,7 @@ class MainActivity : Activity() {
             .setView(ScrollView(this).apply { addView(panel) })
             .setNegativeButton("Fermer", null)
             .create()
-        dialog.show()
+        dialog?.show()
     }
 
     private fun maintenanceIntervalLabel(task: MaintenanceTracker.Task): String {
@@ -2016,12 +2016,12 @@ class MainActivity : Activity() {
         }
         panel.addView(label("Compteur : ${MaintenanceTracker.formatHours(current)}", 14f, paletteText(), true))
         panel.addView(label("Les échéances calendaires sont basées sur les recommandations Kobra X. Les intervalles en heures sont des seuils complémentaires configurables.", 11f, paletteMuted()))
-        lateinit var calendarDialog: android.app.AlertDialog
+        var calendarDialog: android.app.AlertDialog? = null
         tasks.forEach { task ->
             val state = MaintenanceTracker.status(task, current)
             val title = "${task.title}\n$state\n${maintenanceIntervalLabel(task)}"
             panel.addView(action(title, false) {
-                calendarDialog.dismiss()
+                calendarDialog?.dismiss()
                 showMaintenanceTaskDetail(task.id)
             })
         }
@@ -2033,7 +2033,7 @@ class MainActivity : Activity() {
             .setNeutralButton("Historique") { _, _ -> showMaintenanceHistory() }
             .setNegativeButton("Compteur") { _, _ -> showMaintenanceTracker() }
             .create()
-        calendarDialog.show()
+        calendarDialog?.show()
     }
 
     private fun showMaintenanceTaskDetail(taskId: String) {
@@ -2048,7 +2048,7 @@ class MainActivity : Activity() {
         panel.addView(gap(8))
         panel.addView(label("Intervalle : ${maintenanceIntervalLabel(task)}", 12f, paletteMuted()))
         panel.addView(label("Dernière intervention : ${MaintenanceTracker.formatDate(task.lastAtMillis)} · compteur ${MaintenanceTracker.formatHours(task.lastAtHours)}", 11f, paletteMuted()))
-        lateinit var detailDialog: android.app.AlertDialog
+        var detailDialog: android.app.AlertDialog? = null
         panel.addView(action("Marquer comme effectué", false) {
             val note = EditText(this).apply {
                 hint = "Note facultative : pièce remplacée, anomalie constatée…"
@@ -2063,7 +2063,7 @@ class MainActivity : Activity() {
                     MaintenanceTracker.markServiced(prefs, task.id, note.text.toString())
                     PrinterHistory.recordEvent(prefs, "maintenance", task.title + " : entretien enregistré.")
                     message("Intervention enregistrée.")
-                    detailDialog.dismiss()
+                    detailDialog?.dismiss()
                     showMaintenanceTasks()
                 }.show()
         })
@@ -2096,7 +2096,7 @@ class MainActivity : Activity() {
                         message("Indique au moins un intervalle valide. Pour une opération après chaque impression, laisse les deux à zéro.")
                     } else {
                         MaintenanceTracker.updateInterval(prefs, task.id, dayValue, hourValue)
-                        detailDialog.dismiss()
+                        detailDialog?.dismiss()
                         showMaintenanceTaskDetail(task.id)
                     }
                 }.show()
@@ -2106,7 +2106,7 @@ class MainActivity : Activity() {
             .setView(ScrollView(this).apply { addView(panel) })
             .setNegativeButton("Fermer", null)
             .create()
-        detailDialog.show()
+        detailDialog?.show()
     }
 
     private fun showAddCustomMaintenanceTask() {
@@ -2141,12 +2141,12 @@ class MainActivity : Activity() {
                             return@setOnClickListener
                         }
                         MaintenanceTracker.addCustomTask(prefs, title.text.toString(), description.text.toString(), dayValue, hourValue)
-                        dialog.dismiss()
+                        dialog?.dismiss()
                         message("Opération personnalisée ajoutée.")
                         showMaintenanceTasks()
                     }
                 }
-                dialog.show()
+                dialog?.show()
             }
     }
 
