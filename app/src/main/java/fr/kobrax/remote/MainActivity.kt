@@ -1329,6 +1329,7 @@ class MainActivity : Activity() {
             "SKU : " + data.optString("sku").ifBlank { "non indiqué" },
             "Poids restant indiqué : " + weightLabel,
             "Poids nominal : " + if (data.has("nominal_weight_g")) data.optString("nominal_weight_g") + " g" else "non indiqué",
+            "Matière consommée : " + if (data.has("consumed_weight_g")) data.optString("consumed_weight_g") + " g" else "non indiquée",
             "Diamètre : " + if (data.has("diameter_mm")) data.optString("diameter_mm") + " mm" else "non indiqué",
             "Température buse : " + if (data.has("nozzle_temp_c")) data.optString("nozzle_temp_c") + " °C" else if (data.has("nozzle_temp_min_c")) data.optString("nozzle_temp_min_c") + "–" + data.optString("nozzle_temp_max_c") + " °C" else "non indiquée",
             "Température plateau : " + if (data.has("bed_temp_c")) data.optString("bed_temp_c") + " °C" else if (data.has("bed_temp_min_c")) data.optString("bed_temp_min_c") + "–" + data.optString("bed_temp_max_c") + " °C" else "non indiquée",
@@ -1336,7 +1337,7 @@ class MainActivity : Activity() {
             "Date de fabrication : " + data.optString("manufacture_date").ifBlank { "non indiquée" },
             "Longueur de filament : " + if (data.has("filament_length_m")) data.optString("filament_length_m") + " m" else "non indiquée",
             "Numéro de lot : " + data.optString("serial").ifBlank { data.optString("spool_id").ifBlank { "non indiqué" } },
-            "Authenticité : " + if (data.has("signature_verified")) if (data.optBoolean("signature_verified")) "signature vérifiée" else "signature non vérifiée" else "non applicable",
+            "Authenticité : " + if (data.has("signature_verified")) if (data.optBoolean("signature_verified")) "signature vérifiée" else if (data.optBoolean("signature_present")) "signature présente, non vérifiée" else "signature non vérifiée / absente" else "non applicable",
             "UID : " + data.optString("uid").ifBlank { "non fourni" },
             "Données brutes : " + if (data.optBoolean("archive_saved")) "conservées dans les archives" else "non archivées"
         ).joinToString("\n")
