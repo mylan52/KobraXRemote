@@ -6130,10 +6130,12 @@ class MainActivity : Activity() {
 
     private fun checkForUpdates(showUpToDate: Boolean) {
         if (prefs.getBoolean("offline_mode", false)) {
-            if (showUpToDate) message("Vérification impossible en mode hors ligne.")
+            if (showUpToDate) showUpdateStatus("Vérification des mises à jour", "Vérification impossible en mode hors ligne.")
             return
         }
-        if (showUpToDate) message("Recherche de la dernière version sur GitHub…")
+        if (showUpToDate) runOnUiThread {
+            Toast.makeText(this, "Recherche de la dernière version sur GitHub…", Toast.LENGTH_SHORT).show()
+        }
         thread(name = "anyremote-update-check") {
             try {
                 val request = Request.Builder()
@@ -6146,7 +6148,7 @@ class MainActivity : Activity() {
                     if (response.code == 404) {
                         prefs.edit().putLong("updates_last_check", System.currentTimeMillis()).apply()
                         runOnUiThread {
-                            if (showUpToDate) message("Aucune version stable n’a encore été publiée sur GitHub.")
+                            if (showUpToDate) showUpdateStatus("Vérification des mises à jour", "Aucune version stable n’a encore été publiée sur GitHub.")
                         }
                         return@thread
                     }
@@ -6161,14 +6163,25 @@ class MainActivity : Activity() {
                     if (compareVersions(remoteVersion, BuildConfig.VERSION_NAME) > 0) {
                         runOnUiThread { showUpdateAvailable(release, remoteVersion) }
                     } else if (showUpToDate) {
-                        runOnUiThread { message("Any Remote est à jour (version ${BuildConfig.VERSION_NAME}).") }
+                        showUpdateStatus("Application à jour", "Any Remote est à jour (version ${BuildConfig.VERSION_NAME}).")
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    if (showUpToDate) message("Échec de la vérification : ${e.message ?: "erreur réseau"}")
+                    if (showUpToDate) showUpdateStatus("Échec de la vérification", e.message ?: "Erreur réseau.")
                 }
             }
+        }
+    }
+
+    private fun showUpdateStatus(title: String, text: String) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(text)
+                .setPositiveButton("OK", null)
+                .show()
         }
     }
 
