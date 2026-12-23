@@ -175,7 +175,7 @@ class MainActivity : Activity() {
             }
         }
         header.addView(printerIcon)
-        header.addView(label("KX REMOTE", if (tabletMode) 26f else 22f, paletteText(), true))
+        header.addView(label("Any Remote", if (tabletMode) 26f else 22f, paletteText(), true))
         header.setPadding(if (tabletMode) 32 else 20, 12, if (tabletMode) 32 else 20, 4)
         shell.addView(header)
         val subtitle = label("Contrôle local · Home Assistant + Tailscale", 12f, Color.LTGRAY)
@@ -712,7 +712,7 @@ class MainActivity : Activity() {
             "\n4. Bobines filament : " + inventory + " enregistrée(s)" +
             "\n5. Surveillance : " + (if (monitorActive) "activée" else "désactivée") +
             "\n\nLes étapes sont indépendantes. Les identifiants restent dans le stockage chiffré Android."
-        android.app.AlertDialog.Builder(this).setTitle("Assistant KX REMOTE").setMessage(summary)
+        android.app.AlertDialog.Builder(this).setTitle("Assistant Any Remote").setMessage(summary)
             .setItems(arrayOf("Configurer Home Assistant", "Configurer le slicer", "Gérer les imprimantes", "Gérer le stock filament", "Activer / désactiver la surveillance")) { _, choice ->
                 when (choice) {
                     0 -> showHomeAssistantConfigDialog()
@@ -1928,7 +1928,7 @@ class MainActivity : Activity() {
                 sourceEntity.isNotBlank() ->
                     "Source cumulative Home Assistant : $sourceEntity. Ce compteur total est prioritaire sur les autres sources."
                 jobTimeEntity.isNotBlank() ->
-                    "Source automatique : $jobTimeEntity. L'intégration Anycubic fournit le temps écoulé de chaque impression ; Kobra X Remote additionne les différences entre relevés pour construire un compteur cumulatif. La surveillance en arrière-plan doit rester active."
+                    "Source automatique : $jobTimeEntity. L'intégration Anycubic fournit le temps écoulé de chaque impression ; Any Remote additionne les différences entre relevés pour construire un compteur cumulatif. La surveillance en arrière-plan doit rester active."
                 else ->
                     "Suivi estimé : les heures sont additionnées entre les relevés où Home Assistant confirme une impression. La surveillance en arrière-plan doit rester active."
             },
@@ -2266,7 +2266,7 @@ class MainActivity : Activity() {
 
     private fun showPrinterHistory() {
         val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Exporter historique JSON", "Effacer historique")
-        android.app.AlertDialog.Builder(this).setTitle("Historique local KX REMOTE")
+        android.app.AlertDialog.Builder(this).setTitle("Historique local Any Remote")
             .setItems(choices) { _, selected ->
                 when (selected) {
                     0 -> android.app.AlertDialog.Builder(this).setTitle("Statistiques observées")
@@ -2374,12 +2374,12 @@ class MainActivity : Activity() {
             runOnUiThread {
                 val safeReport = report.toString()
                 pendingDiagnosticsReport = safeReport
-                android.app.AlertDialog.Builder(this).setTitle("Diagnostic KX REMOTE").setMessage(safeReport)
+                android.app.AlertDialog.Builder(this).setTitle("Diagnostic Any Remote").setMessage(safeReport)
                     .setNegativeButton("Fermer", null)
                     .setPositiveButton("Exporter") { _, _ -> exportDiagnosticsReport(safeReport) }
                     .setNeutralButton("Copier") { _, _ ->
                         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic KX REMOTE", safeReport))
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic Any Remote", safeReport))
                         message("Rapport copié sans les jetons d’authentification.")
                     }.show()
                 PrinterHistory.recordEvent(prefs, "diagnostic", "Diagnostic réseau exécuté.")
@@ -3620,7 +3620,7 @@ class MainActivity : Activity() {
         thread {
             try {
                 val imageRequest = Request.Builder().url(imageUrl)
-                    .header("User-Agent", "KobraXRemote/1.4")
+                    .header("User-Agent", "AnyRemote/1.5.2")
                     .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
                     .get().build()
                 val bitmap = printerImageHttp.newCall(imageRequest).execute().use { response ->
@@ -5153,7 +5153,7 @@ class MainActivity : Activity() {
         val output = File(directory, "assemblage_${System.currentTimeMillis()}.stl")
         java.io.DataOutputStream(java.io.BufferedOutputStream(output.outputStream())).use { out ->
             val header = ByteArray(80)
-            "KobraXRemote multi-model assembly".toByteArray(Charsets.US_ASCII).copyInto(header)
+            "AnyRemote multi-model assembly".toByteArray(Charsets.US_ASCII).copyInto(header)
             out.write(header)
             fun writeLEInt(value: Int) {
                 out.writeByte(value and 255); out.writeByte((value ushr 8) and 255)
