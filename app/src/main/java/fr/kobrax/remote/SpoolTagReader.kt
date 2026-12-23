@@ -89,7 +89,7 @@ object SpoolTagReader {
                     .put("type_hex", hex(record.type))
                     .put("id_hex", hex(record.id))
                     .put("payload_base64", Base64.encodeToString(payload, Base64.NO_WRAP)))
-                if (record.tnf == 2.toShort()) {
+                if (record.tnf == 2.toShort().toShort()) {
                     val mime = String(record.type, Charsets.UTF_8).lowercase(Locale.ROOT)
                     when (mime) {
                         "application/vnd.openprinttag", "application/openprinttag" -> decodeOpenPrintTag(payload, data)
@@ -104,11 +104,11 @@ object SpoolTagReader {
                     }
                 }
                 val type = record.type ?: ByteArray(0)
-                if (record.tnf == 1.toShort() && type.contentEquals(byteArrayOf(0x54))) {
+                if (record.tnf == 1.toShort().toShort() && type.contentEquals(byteArrayOf(0x54))) {
                     val languageLength = if (payload.isNotEmpty()) payload[0].toInt() and 0x3F else 0
                     val offset = (1 + languageLength).coerceAtMost(payload.size)
                     texts.add(String(payload, offset, (payload.size - offset).coerceAtLeast(0), Charsets.UTF_8))
-                } else if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x55))) {
+                } else if (record.tnf == 1.toShort() && type.contentEquals(byteArrayOf(0x55))) {
                     val uri = try { record.toUri()?.toString().orEmpty() } catch (_: Exception) { "" }
                     if (uri.isNotBlank()) {
                         data.put("tag_url", uri)
@@ -232,7 +232,7 @@ object SpoolTagReader {
                 val type = record.type ?: ByteArray(0)
                 records.put(JSONObject().put("tnf", record.tnf).put("type_hex", hex(type))
                     .put("id_hex", hex(record.id)).put("payload_base64", Base64.encodeToString(payload, Base64.NO_WRAP)))
-                if (record.tnf == 2) {
+                if (record.tnf == 2.toShort()) {
                     val mime = String(type, Charsets.UTF_8).lowercase(Locale.ROOT)
                     when (mime) {
                         "application/vnd.openprinttag", "application/openprinttag" -> decodeOpenPrintTag(payload, data)
@@ -244,11 +244,11 @@ object SpoolTagReader {
                         "application/json", "application/vnd.openspool+json", "application/openspool+json", "application/vnd.openspool" ->
                             parseTextPayload(String(payload, Charsets.UTF_8))?.let { mergeDecodedData(data, it) }
                     }
-                } else if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x54))) {
+                } else if (record.tnf == 1.toShort() && type.contentEquals(byteArrayOf(0x54))) {
                     val languageLength = if (payload.isNotEmpty()) payload[0].toInt() and 0x3F else 0
                     val offset = (1 + languageLength).coerceAtMost(payload.size)
                     texts.add(String(payload, offset, (payload.size - offset).coerceAtLeast(0), Charsets.UTF_8))
-                } else if (record.tnf == 1 && type.contentEquals(byteArrayOf(0x55))) {
+                } else if (record.tnf == 1.toShort() && type.contentEquals(byteArrayOf(0x55))) {
                     try {
                         val uri = record.toUri()?.toString().orEmpty()
                         if (uri.isNotBlank()) {
@@ -576,7 +576,7 @@ object SpoolTagReader {
             decodeType5Ndef(memory.toByteArray(), raw, data, context)
         } catch (e: Exception) {
             raw.put("nfc_v", JSONObject()
-                .put("dsf_id_hex", hex(tech.dsfId))
+                .put("dsf_id_hex", hex(byteArrayOf(tech.dsfId)))
                 .put("partial_blocks", blocks)
                 .put("partial_memory_base64", Base64.encodeToString(memory.toByteArray(), Base64.NO_WRAP))
                 .put("read_error", e.javaClass.simpleName + ": " + (e.message ?: "lecture impossible")))
