@@ -7148,6 +7148,44 @@ class MainActivity : Activity() {
     private fun paletteSurface(): Int = if (darkTheme) Color.rgb(23, 32, 47) else Color.rgb(255, 255, 255)
     private fun paletteRaised(): Int = if (darkTheme) Color.rgb(31, 43, 61) else Color.rgb(232, 238, 246)
 
+    private fun showDashboardCustomization(container: LinearLayout) {
+        val sectionNames = linkedMapOf(
+            "printers" to "Mes imprimantes et bibliothèque",
+            "status" to "État et progression",
+            "tools" to "Outils de l’imprimante",
+            "alerts" to "Surveillance et alertes",
+            "lan" to "Surveillance LAN directe",
+            "profile" to "Profil de l’imprimante"
+        )
+        val keys = (0 until container.childCount)
+            .mapNotNull { container.getChildAt(it).tag as? String }
+        val labels = keys.map { sectionNames[it] ?: it }.toTypedArray()
+        val hidden = prefs.getStringSet("dashboard_hidden_sections", emptySet())?.toMutableSet() ?: mutableSetOf()
+        val checked = BooleanArray(keys.size) { keys[it] !in hidden }
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Personnaliser le tableau de bord")
+            .setMessage("Coche les sections à afficher. Pour changer leur ordre, maintiens leur en-tête puis fais-les glisser.")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setNeutralButton("Tout afficher") { _, _ ->
+                prefs.edit().putStringSet("dashboard_hidden_sections", emptySet()).apply()
+                for (i in 0 until container.childCount) container.getChildAt(i).visibility = View.VISIBLE
+            }
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val updatedHidden = keys.filterIndexed { index, _ -> !checked[index] }.toSet()
+                prefs.edit().putStringSet("dashboard_hidden_sections", updatedHidden).apply()
+                for (i in 0 until container.childCount) {
+                    val section = container.getChildAt(i)
+                    section.visibility = if ((section.tag as? String) in updatedHidden) View.GONE else View.VISIBLE
+                }
+                message("Personnalisation du tableau de bord enregistrée.")
+            }
+            .show()
+    }
+
     private fun dashboardCard(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = roundedBackground(paletteSurface(), 20f, if (darkTheme) Color.rgb(39, 54, 75) else Color.rgb(222, 230, 240))
