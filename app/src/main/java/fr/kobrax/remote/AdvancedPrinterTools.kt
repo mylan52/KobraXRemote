@@ -53,35 +53,49 @@ object AdvancedPrinterTools {
     }
 
     private fun showTechnicalSheet(activity: Activity, prefs: SharedPreferences, model: AnycubicPrinterModel?, profile: JSONObject?) {
-        val key = SPECS_PREFIX + profileKey(profile, model)
+        val resolvedModel = model ?: AnycubicPrinterCatalog.infer(profile?.optString("name").orEmpty().ifBlank { profile?.optString("model_name").orEmpty() })
+        val key = SPECS_PREFIX + profileKey(profile, resolvedModel)
         val saved = try { JSONObject(prefs.getString(key, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val defaults = AnycubicTechnicalSpecs.forModel(resolvedModel?.id)
+        val isResin = resolvedModel?.technology == "resin"
         val panel = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 8, 22, 8) }
-        fun field(label: String, name: String, hint: String = ""): EditText {
-            val edit = EditText(activity).apply { this.hint = hint.ifBlank { label }; setSingleLine(true); setText(saved.optString(name)); textSize = 14f }
+        fun field(label: String, name: String, hint: String = "", defaultValue: String = ""): EditText {
+            val value = saved.optString(name).ifBlank { defaultValue }
+            val edit = EditText(activity).apply { this.hint = hint.ifBlank { label }; setSingleLine(true); setText(value); textSize = 14f }
             panel.addView(TextView(activity).apply { text = label; textSize = 12f; setTextColor(Color.GRAY) })
             panel.addView(edit)
             return edit
         }
-        val x = field("Volume X (mm)", "volume_x", "Non renseigné")
-        val y = field("Volume Y (mm)", "volume_y", "Non renseigné")
-        val z = field("Volume Z (mm)", "volume_z", "Non renseigné")
-        val nozzle = field("Diamètre de buse (mm)", "nozzle", "Ex. 0,4")
-        val materials = field("Matériaux compatibles confirmés", "materials", "À renseigner depuis la documentation")
+        val x = field("Volume X (mm)", "volume_x", "Non renseigné", defaults?.x.orEmpty())
+        val y = field("Volume Y (mm)", "volume_y", "Non renseigné", defaults?.y.orEmpty())
+        val z = field("Volume Z (mm)", "volume_z", "Non renseigné", defaults?.z.orEmpty())
+        val nozzle = field(if (isResin) "Technologie / écran LCD" else "Diamètre de buse (mm)", if (isResin) "nozzle" else "nozzle",
+            if (isResin) "Non renseigné" else "Ex. 0,4", if (isResin) "MSLA / LCD monochrome" else defaults?.nozzle.orEmpty())
+        val materials = field(if (isResin) "Résines compatibles" else "Matériaux compatibles confirmés", "materials",
+            "À confirmer dans la documentation", defaults?.materials.orEmpty())
+        val nozzleTemp = field(if (isResin) "Résolution XY" else "Température maximale buse (°C)", "nozzle_temp", "Non renseigné", defaults?.nozzleTemp ?: defaults?.resolution.orEmpty())
+        val bedTemp = field(if (isResin) "Hauteur de couche (mm)" else "Température maximale plateau (°C)", "bed_temp", "Non renseigné", defaults?.bedTemp ?: defaults?.layerHeight.orEmpty())
+        val speed = field(if (isResin) "Vitesse maximale (mm/h)" else "Vitesse maximale (mm/s)", "speed", "Non renseigné", defaults?.speed.orEmpty())
         val firmware = field("Version firmware", "firmware", "Facultatif")
         val accessories = field("Accessoires / options", "accessories", "ACE, caméra, etc.")
-        val notes = field("Source et notes", "notes", "URL constructeur ou remarques")
+        val notes = field("Source constructeur et notes", "notes", "URL constructeur ou remarques", defaults?.source.orEmpty())
         val scroll = ScrollView(activity).apply { addView(panel) }
-        val title = model?.name ?: profile?.optString("model_name", "Modèle personnalisé") ?: "Modèle personnalisé"
+        val title = resolvedModel?.name ?: profile?.optString("model_name", "Modèle personnalisé") ?: "Modèle personnalisé"
         val dialog = AlertDialog.Builder(activity).setTitle("Fiche technique · " + title)
-            .setMessage("Les caractéristiques sont personnalisées. Les valeurs manquantes ne sont pas complétées par des spécifications supposées.")
+            .setMessage(if (defaults != null) "Préremplie avec les données publiées par Anycubic. Vérifie la variante exacte ; les champs restent modifiables. Les données non publiées restent vides."
+                else "Aucune fiche constructeur fiable trouvée pour ce modèle. Les champs restent à compléter sans supposer de caractéristiques.")
             .setView(scroll).setNegativeButton("Annuler", null).setPositiveButton("Enregistrer", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val updated = JSONObject().put("model", title)
-                    .put("technology", model?.technology ?: profile?.optString("printer_type", "fdm"))
+                    .put("technology", resolvedModel?.technology ?: profile?.optString("printer_type", "fdm"))
                     .put("volume_x", x.text.toString().trim().take(20)).put("volume_y", y.text.toString().trim().take(20))
-                    .put("volume_z", z.text.toString().trim().take(20)).put("nozzle", nozzle.text.toString().trim().take(20))
-                    .put("materials", materials.text.toString().trim().take(240)).put("firmware", firmware.text.toString().trim().take(80))
+                    .put("volume_z", z.text.toString().trim().take(20)).put("nozzle", nozzle.text.toString().trim().take(80))
+                    .put("materials", materials.text.toString().trim().take(240))
+                    .put("nozzle_temp", nozzleTemp.text.toString().trim().take(80))
+                    .put("bed_temp", bedTemp.text.toString().trim().take(80))
+                    .put("speed", speed.text.toString().trim().take(80))
+                    .put("firmware", firmware.text.toString().trim().take(80))
                     .put("accessories", accessories.text.toString().trim().take(240)).put("notes", notes.text.toString().trim().take(500))
                     .put("updated_at", System.currentTimeMillis())
                 prefs.edit().putString(key, updated.toString()).apply()
