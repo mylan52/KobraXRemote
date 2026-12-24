@@ -5,7 +5,7 @@ ADDON_VERSION="$(sed -n 's/^version:[[:space:]]*"\([^"]*\)".*/\1/p' /app/addon-c
 export KOBRA_ADDON_VERSION="${ADDON_VERSION:-unknown}"
 # Les mises à jour du conteneur sont exclusivement gérées par Home Assistant Supervisor.
 # En réseau hôte, Core est accessible localement ; conserve la validation du jeton HA utilisateur.
-export KOBRA_HA_API_URL="http://127.0.0.1:8123/api/"
+export KOBRA_HA_API_URL="http://192.168.1.29:8123/api/"
 export MAX_UPLOAD_MB="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("max_upload_mb", 200))')"
 export KOBRA_PRINTER_HOST="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("printer_host", ""))')"
 export KOBRA_PRINTER_TLS_FINGERPRINT="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("printer_tls_fingerprint", ""))')"
