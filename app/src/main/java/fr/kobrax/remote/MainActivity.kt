@@ -5568,6 +5568,14 @@ class MainActivity : Activity() {
                 gcodeResponse.body?.byteStream()?.use { input -> gcodeFile.outputStream().use { output -> input.copyTo(output) } }
                     ?: throw IOException("Réponse G-code vide.")
                 if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
+                var currentMetrics = readSlicedGcodeMetrics(gcodeFile)
+                val filamentPricePerKg = prefs.getFloat("filament_price_per_kg", 25f).toDouble().coerceAtLeast(0.0)
+                fun metricsSummary(metrics: SlicedGcodeMetrics): String {
+                    val cost = metrics.filamentGrams?.let {
+                        String.format(java.util.Locale.FRANCE, "%.2f €", it / 1000.0 * filamentPricePerKg)
+                    } ?: "indisponible (poids G-code absent)"
+                    return "Durée estimée : ${metrics.durationText}\nFilament estimé : ${metrics.filamentText}\nCoût filament estimé : $cost\n"
+                }
                 saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate)
                 runOnUiThread {
                     if (progressDialog.isShowing) progressDialog.dismiss()
@@ -5578,8 +5586,8 @@ class MainActivity : Activity() {
                     } else "Supports : désactivés\n"
                     val plateSummary = if (plateEntries.size > 1) "Plateau sélectionné : $selectedPlate / ${plateEntries.size}\n" else ""
                     val info = "Tranchage terminé.\n${plateSummary}Profil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
-                        supportSummary +
-                        "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe fichier complet reste disponible pour l’enregistrement ou l’envoi à l’imprimante."
+                        metricsSummary(currentMetrics) + supportSummary +
+                        "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé avec le prix au kilo enregistré dans les réglages slicer. L'électricité et l'usure ne sont pas incluses."
                     val resultPanel = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(20, 8, 20, 12)
@@ -5627,12 +5635,14 @@ class MainActivity : Activity() {
                                                 nextFile.outputStream().use { output -> input.copyTo(output) }
                                             } ?: throw IOException("Réponse G-code vide.")
                                             if (nextFile.length() == 0L) throw IOException("G-code vide.")
+                                            val nextMetrics = readSlicedGcodeMetrics(nextFile)
                                             runOnUiThread {
                                                 gcodeFile = nextFile
+                                                currentMetrics = nextMetrics
                                                 selectedPlate = nextPlate
                                                 saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate)
                                                 infoView.text = "Tranchage terminé.\nPlateau sélectionné : $selectedPlate / ${plateEntries.size}\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
-                                                    supportSummary + "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe fichier complet reste disponible pour l’enregistrement ou l’envoi à l’imprimante."
+                                                    metricsSummary(currentMetrics) + supportSummary + "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé avec le prix au kilo enregistré dans les réglages slicer. L'électricité et l'usure ne sont pas incluses."
                                                 message("G-code du plateau $selectedPlate prêt.")
                                             }
                                         } catch (e: Exception) {
