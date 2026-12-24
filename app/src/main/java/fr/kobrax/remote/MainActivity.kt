@@ -44,6 +44,56 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
 
+    private val appLanguage: String
+        get() = resources.configuration.locales[0].language.lowercase()
+
+    private fun tr(text: String): String {
+        if (appLanguage != "en") return text
+        val translations = mapOf(
+            "Accueil" to "Home", "Impression" to "Printing", "Caméra" to "Camera", "Réglages" to "Settings",
+            "Imprimer" to "Print", "Réglages" to "Settings", "Contrôle local · Home Assistant + Tailscale" to "Local control · Home Assistant + Tailscale",
+            "TABLEAU DE BORD" to "DASHBOARD", "MES IMPRIMANTES" to "MY PRINTERS",
+            "Vérifier les mises à jour" to "Check for updates", "ⓘ Informations sur l’application" to "ⓘ App information",
+            "MISES À JOUR" to "UPDATES", "Prêt" to "Ready", "Connecté" to "Connected",
+            "Home Assistant" to "Home Assistant", "Modifier la connexion" to "Edit connection",
+            "✎ Modifier la connexion" to "✎ Edit connection", "Tester / actualiser" to "Test / refresh",
+            "Enregistrer la connexion" to "Save connection", "Adresse Home Assistant" to "Home Assistant address",
+            "Jeton HA (saisi ici, jamais partagé)" to "HA token (entered here, never shared)",
+            "Gérer plusieurs imprimantes / profils" to "Manage multiple printers / profiles",
+            "Diagnostic réseau et services" to "Network and service diagnostics",
+            "Assistant de dépannage guidé" to "Guided troubleshooting",
+            "Assistant de configuration guidée" to "Guided setup assistant",
+            "Versions et état des composants" to "Component versions and status",
+            "Activer le mode hors ligne" to "Enable offline mode", "Désactiver le mode hors ligne" to "Disable offline mode",
+            "Verrouillage des commandes sensibles" to "Sensitive controls lock",
+            "Recherche les versions stables publiées sur GitHub. Le téléchargement est vérifié par SHA-256 avant de proposer l’installation Android." to "Checks for stable versions published on GitHub. Downloads are verified with SHA-256 before Android installation is offered.",
+            "Version actuellement installée :" to "Currently installed version:",
+            "Code de version :" to "Version code:",
+            "Cette version correspond à celle installée sur ce téléphone." to "This is the version currently installed on this phone.",
+            "Fermer" to "Close", "Oui, c'est activé" to "Yes, it's enabled", "Pas encore" to "Not yet",
+            "Vérification Tailscale" to "Tailscale check",
+            "As-tu bien activé Tailscale sur ton téléphone ?\n\nIl doit être connecté pour accéder à Home Assistant et au slicer à distance." to "Have you enabled Tailscale on your phone?\n\nIt must be connected to access Home Assistant and the slicer remotely.",
+            "Pense à activer Tailscale avant de te connecter à Home Assistant ou au slicer à distance." to "Remember to enable Tailscale before connecting to Home Assistant or the remote slicer.",
+            "IMPRIMANTE INDISPONIBLE" to "PRINTER UNAVAILABLE",
+            "Vérifie son alimentation et sa connexion réseau." to "Check its power and network connection.",
+            "SURVEILLANCE & ALERTES" to "MONITORING & ALERTS",
+            "SURVEILLANCE LAN DIRECTE — LECTURE SEULE" to "DIRECT LAN MONITORING — READ ONLY",
+            "Plage silencieuse des notifications" to "Notification quiet hours",
+            "Personnaliser les notifications" to "Customize notifications",
+            "Accessoires et pièces par imprimante" to "Accessories and parts by printer",
+            "Bibliothèque de projets 3D" to "3D project library",
+            "Outils avancés : compatibilité, coûts et rapports" to "Advanced tools: compatibility, costs and reports",
+            "Santé imprimante & diagnostic" to "Printer health & diagnostics",
+            "Maintenance préventive" to "Preventive maintenance",
+            "Scénarios Home Assistant" to "Home Assistant scenarios",
+            "Historique & statistiques impression" to "Print history & statistics",
+            "Vue globale multi-imprimantes" to "Multi-printer overview",
+            "Enregistrer le capteur filament" to "Save filament sensor",
+            "Entité HA du capteur de fin de filament (facultatif)" to "HA filament runout sensor entity (optional)"
+        )
+        return translations[text] ?: text
+    }
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -245,7 +295,7 @@ class MainActivity : Activity() {
         }
         visiblePageNames.forEach { name ->
             val button = Button(this).apply {
-                text = when (name) { "Accueil" -> "⌂\nAccueil"; "Impression" -> "▣\nImprimer"; "Caméra" -> "◉\nCaméra"; "Slicer" -> "⌘\nSlicer"; else -> "⚙\nRéglages" }
+                text = when (name) { "Accueil" -> "⌂\n"+tr("Accueil"); "Impression" -> "▣\n"+tr("Imprimer"); "Caméra" -> "◉\n"+tr("Caméra"); "Slicer" -> "⌘\nSlicer"; else -> "⚙\n"+tr("Réglages") }
                 isAllCaps = false
                 textSize = if (tabletMode) 12f else 10f
                 minWidth = 0
@@ -6993,7 +7043,7 @@ class MainActivity : Activity() {
 
     private fun message(text: String) {
         if (::feedback.isInitialized) {
-            feedback.text = text
+            feedback.text = tr(text)
         }
     }
 
@@ -7021,7 +7071,7 @@ class MainActivity : Activity() {
     }
 
     private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
-        this.text = text
+        this.text = tr(text)
         textSize = size
         val section = text == text.uppercase() && text.length in 4..48 && text.any { it.isLetter() } && text.none { it.isLowerCase() }
         setTextColor(if (section) paletteAccent() else when (color) { Color.WHITE -> paletteText(); Color.LTGRAY -> paletteMuted(); Color.CYAN -> paletteAccent(); else -> color })
@@ -7031,7 +7081,7 @@ class MainActivity : Activity() {
     }
 
     private fun edit(value: String, hintText: String) = EditText(this).apply {
-        setText(value); hint = hintText; textSize = 14f
+        setText(value); hint = tr(hintText); textSize = 14f
         setTextColor(paletteText()); setHintTextColor(paletteMuted()); setSingleLine(true)
         setPadding(16, 10, 16, 10)
         minHeight = if (tabletMode) (56 * resources.displayMetrics.density).toInt() else (48 * resources.displayMetrics.density).toInt()
@@ -7117,7 +7167,7 @@ class MainActivity : Activity() {
 
     private fun action(text: String, primary: Boolean, click: () -> Unit) = Button(this).apply {
         var clickCooldown = false
-        this.text = text; isAllCaps = false
+        this.text = tr(text); isAllCaps = false
         textSize = if (tabletMode) 14f else 13f; letterSpacing = 0.01f
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         minHeight = if (tabletMode) (54 * resources.displayMetrics.density).toInt() else (48 * resources.displayMetrics.density).toInt()
