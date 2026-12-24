@@ -74,6 +74,7 @@ object AnycubicTechnicalSpecs {
         put("photon_mono_2",resin(89,143,165,"35 µm","—","50 mm/h","products/photon-mono-2-3d-printer"))
         put("photon_mono_x2",resin(196,122,200,"48 µm","—","60 mm/h","products/photon-mono-x2-sla-3d-printer"))
         put("photon_mono_m5s",resin(218,123,200,"19 µm","0,01–0,15 mm","105 mm/h (résine rapide)","products/photon-mono-m5s"))
+        put("photon_mono_m5s_pro",resin(223.78.toInt(),126,200,"16,8 × 24,8 µm","—","105 mm/h","products/photon-mono-m5s-pro"))
         put("photon_p1",resin(223,126,230,"16,8 × 24,8 µm","—","25–35 mm/h à 0,05 mm","collections/3d-printers"))
         put("photon_p1_max",resin(285,214,300,"24,8 × 24,8 µm","—","15–25 mm/h à 0,05 mm","collections/3d-printers"))
         put("photon_mono_x",resin(192,120,245,"50 µm","—","60 mm/h","products/photon-mono-x"))
