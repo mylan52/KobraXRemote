@@ -421,7 +421,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         raise HTTPException(400, "Profil de qualité indisponible.")
     if filament_name not in FILAMENT_PRESETS or not (FILAMENT_DIR / FILAMENT_PRESETS[filament_name]).is_file():
         raise HTTPException(400, "Profil filament indisponible.")
-    if not 0 <= infill <= 100 or plate != 0:
+    if not 0 <= infill <= 100 or not 0 <= plate <= 99:
         raise HTTPException(400, "Paramètres de tranchage invalides.")
     if layer_height is not None and (isinstance(layer_height, bool) or not isinstance(layer_height, (int, float)) or not 0.05 <= float(layer_height) <= 0.4):
         raise HTTPException(400, "Hauteur de couche invalide.")
@@ -544,10 +544,27 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
             (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "log": log}))
             raise HTTPException(500, "OrcaSlicer a échoué : " + log[-2500:])
 
-        gcode = next(iter(output_dir.glob("*.gcode")), None)
-        if gcode is None:
+        gcode_files = sorted(
+            output_dir.glob("*.gcode"),
+            key=lambda path: (
+                int(re.search(r"plate[_-]?(\\d+)", path.stem, re.IGNORECASE).group(1))
+                if re.search(r"plate[_-]?(\\d+)", path.stem, re.IGNORECASE) else 0,
+                path.name.lower(),
+            ),
+        )
+        if not gcode_files:
             (folder / "job.json").write_text(json.dumps({"id": job_id, "status": "error", "error": "no_gcode"}))
             raise HTTPException(500, "OrcaSlicer n'a généré aucun G-code. Consultez le journal.")
+        gcodes = []
+        for index, gcode_file in enumerate(gcode_files, start=1):
+            match = re.search(r"plate[_-]?(\\d+)", gcode_file.stem, re.IGNORECASE)
+            plate_number = int(match.group(1)) if match else index
+            gcodes.append({
+                "plate": plate_number,
+                "filename": gcode_file.name,
+                "size": gcode_file.stat().st_size,
+            })
+        gcode = gcode_files[0]
         stats = {}
         stats_file = next(iter(output_dir.glob("*statistics*.json")), None)
         if stats_file:
@@ -558,6 +575,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         meta = {
             "id": job_id, "status": "sliced", "filename": gcode.name,
             "gcode": gcode.name, "size": gcode.stat().st_size,
+            "gcodes": gcodes, "plate_count": len(gcodes),
             "process": process_name, "filament": filament_name,
             "infill": infill, "layer_height": layer_height, "infill_pattern": infill_pattern,
             "wall_loops": wall_loops, "top_shell_layers": top_layers, "bottom_shell_layers": bottom_layers,
@@ -609,13 +627,21 @@ def get_job(job_id: str, authorization: Optional[str] = Header(None)):
 
 
 @app.get("/api/jobs/{job_id}/gcode")
-def download_gcode(job_id: str, authorization: Optional[str] = Header(None)):
+def download_gcode(job_id: str, authorization: Optional[str] = Header(None), plate: Optional[int] = None):
     authorize(authorization)
     folder = job_folder(job_id)
     meta = read_job_metadata(folder)
     if meta.get("status") != "sliced":
         raise HTTPException(409, "Cette tâche n'est pas tranchée.")
     filename = meta.get("gcode")
+    if plate is not None:
+        if plate < 1 or plate > 99:
+            raise HTTPException(400, "Numéro de plateau invalide.")
+        entries = meta.get("gcodes", [])
+        selected = next((entry for entry in entries if isinstance(entry, dict) and entry.get("plate") == plate), None)
+        if selected is None:
+            raise HTTPException(404, "Aucun G-code n'est disponible pour ce plateau.")
+        filename = selected.get("filename")
     if not isinstance(filename, str) or Path(filename).name != filename or not filename.lower().endswith(".gcode"):
         raise HTTPException(409, "Le nom du G-code enregistré est invalide.")
     output_dir = folder / "output"
