@@ -486,7 +486,7 @@ class MainActivity : Activity() {
         if (kobraXControlsEnabled) {
             root.addView(action("Santé imprimante & diagnostic", false) { showPrinterHealth() })
             root.addView(action("Maintenance préventive", false) { showMaintenanceTracker() })
-            root.addView(action("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
+            root.addView(printerAction("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
             root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
             root.addView(action("Vue globale multi-imprimantes", false) { showMultiPrinterOverview() })
             root.addView(gap(8))
