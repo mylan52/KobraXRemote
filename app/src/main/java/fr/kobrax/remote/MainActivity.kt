@@ -2422,7 +2422,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPrinterHistory() {
-        val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Exporter historique JSON", "Effacer historique", "Statistiques mensuelles")
+        val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Exporter historique JSON", "Effacer historique", "Statistiques mensuelles", "Rapport de la dernière impression")
         android.app.AlertDialog.Builder(this).setTitle("Historique local Any Remote")
             .setItems(choices) { _, selected ->
                 when (selected) {
@@ -2440,6 +2440,8 @@ class MainActivity : Activity() {
                     2 -> android.app.AlertDialog.Builder(this).setTitle("Journal des événements")
                         .setMessage(PrinterHistory.formatEvents(prefs)).setPositiveButton("Fermer", null).show()
                     3 -> exportPrinterHistory()
+                    6 -> android.app.AlertDialog.Builder(this).setTitle("Rapport de la dernière impression")
+                        .setMessage(PrinterHistory.formatLastPrintReport(prefs)).setPositiveButton("Fermer", null).show()
                     5 -> android.app.AlertDialog.Builder(this).setTitle("Statistiques mensuelles")
                         .setMessage(PrinterHistory.formatMonthlyStatistics(prefs)).setPositiveButton("Fermer", null).show()
                     4 -> android.app.AlertDialog.Builder(this).setTitle("Effacer les données locales ?")
