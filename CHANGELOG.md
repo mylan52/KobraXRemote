@@ -1,3 +1,7 @@
+## 1.7.25-alpha
+- Renforce le retour visuel du déverrouillage : état « Déverrouillage… », confirmation verte, pulsation du panneau et animation visible du cadenas.
+- Désactive temporairement le champ PIN et le bouton pendant la transition pour éviter les doubles validations.
+
 ## 1.7.24-alpha
 - Transitions limitées aux changements d’écran et aux éléments interactifs pour conserver une navigation fluide.
 - Ajout de transitions douces entre les pages.

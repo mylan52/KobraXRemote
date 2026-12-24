@@ -3252,11 +3252,22 @@ class MainActivity : Activity() {
             contentDescription = "Commandes verrouillées"
             setPadding(0, 4, 0, 12)
         }
+        val lockStatus = TextView(this).apply {
+            text = "En attente du code"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(paletteMuted())
+            alpha = 0.8f
+            setPadding(0, 0, 0, 10)
+        }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(12, 4, 12, 4)
             addView(lockIcon, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(lockStatus, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ))
             addView(pin, LinearLayout.LayoutParams(
@@ -3267,10 +3278,26 @@ class MainActivity : Activity() {
             .setMessage("Saisis ton code pour déverrouiller les commandes sensibles pendant 60 secondes.")
             .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Déverrouiller", null).create()
         dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val unlockButton = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            unlockButton.setOnClickListener {
+                if (!unlockButton.isEnabled) return@setOnClickListener
                 val value = pin.text.toString().toCharArray()
                 if (verifySensitivePin(value)) {
                     sensitiveUnlockUntil = System.currentTimeMillis() + 60_000L
+                    pin.isEnabled = false
+                    unlockButton.isEnabled = false
+                    unlockButton.text = "Déverrouillage…"
+                    lockStatus.text = "Code accepté · déverrouillage en cours…"
+                    lockStatus.setTextColor(android.graphics.Color.rgb(76, 201, 120))
+                    lockStatus.alpha = 0f
+                    lockStatus.animate().alpha(1f).setDuration(180L).start()
+                    panel.animate().cancel()
+                    panel.scaleX = 0.97f
+                    panel.scaleY = 0.97f
+                    panel.animate().scaleX(1.02f).scaleY(1.02f).setDuration(150L)
+                        .withEndAction {
+                            panel.animate().scaleX(1f).scaleY(1f).setDuration(170L).start()
+                        }.start()
                     animateLockTransition(lockIcon, unlocked = true) {
                         if (!isFinishing && !isDestroyed) {
                             dialog.dismiss()
