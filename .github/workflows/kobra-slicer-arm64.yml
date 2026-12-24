@@ -259,7 +259,7 @@ jobs:
             --entrypoint /bin/bash kobra-x-slicer:test /tmp/orca-api-smoke.sh
       - name: Upload verified G-code and diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kobra-x-slicer-arm64-api-test-output
           path: |
