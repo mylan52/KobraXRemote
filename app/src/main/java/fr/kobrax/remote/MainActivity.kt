@@ -718,7 +718,7 @@ class MainActivity : Activity() {
     }
 
     private fun requestProfileBackupPassword(export: Boolean, uri: android.net.Uri? = null) {
-        val input = registerPrinterDependent(EditText(this).apply { hint = "Mot de passe (10 caractères minimum)"; inputType = textPasswordType() }
+        val input = EditText(this).apply { hint = "Mot de passe (10 caractères minimum)"; inputType = textPasswordType() }
         val dialog = android.app.AlertDialog.Builder(this).setTitle(if (export) "Chiffrer la sauvegarde" else "Déchiffrer la sauvegarde")
             .setMessage("Le mot de passe protège les jetons Home Assistant et slicer. Il ne peut pas être récupéré.")
             .setView(input).setNegativeButton("Annuler", null).setPositiveButton("Continuer", null).create()
