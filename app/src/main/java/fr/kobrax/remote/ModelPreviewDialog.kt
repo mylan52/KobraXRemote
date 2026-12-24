@@ -937,6 +937,7 @@ class ModelPreviewDialog(
                         if (prepared == null) {
                             info.text = "Impossible de préparer le modèle : " + (result.exceptionOrNull()?.message ?: "erreur inconnue")
                         } else {
+                            recordTransformSnapshot()
                             dialog?.dismiss()
                             onSlice(prepared)
                         }
@@ -1507,6 +1508,33 @@ class ModelPreviewDialog(
             "Pinceau actif : touche les zones où tu veux forcer des supports."
         } else {
             "Pinceau actif : touche les zones où tu veux empêcher les supports."
+        }
+    }
+
+    private fun recordTransformSnapshot() {
+        try {
+            val bounds = lastPreparedMesh?.bounds
+            val row = org.json.JSONObject()
+                .put("file", fileName.take(180))
+                .put("at", System.currentTimeMillis())
+                .put("scale", org.json.JSONArray().put(scaleX).put(scaleY).put(scaleZ))
+                .put("rotation", org.json.JSONArray().put(rotationX).put(rotationY).put(rotationZ))
+                .put("position", org.json.JSONArray().put(offsetX).put(offsetY).put(offsetZ))
+                .put("mirror", org.json.JSONArray().put(mirrorX).put(mirrorY).put(mirrorZ))
+                .put("copies", duplicateCount)
+                .put("cut", cutEnabled)
+                .put("text_operation", textOperation ?: "")
+            if (bounds != null && bounds.size >= 6) {
+                row.put("dimensions_mm", org.json.JSONArray()
+                    .put(bounds[3] - bounds[0]).put(bounds[4] - bounds[1]).put(bounds[5] - bounds[2]))
+            }
+            val store = activity.getSharedPreferences("anyremote_model_transform_history", Activity.MODE_PRIVATE)
+            val previous = try { org.json.JSONArray(store.getString("items", "[]") ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+            val updated = org.json.JSONArray().put(row)
+            for (i in 0 until minOf(previous.length(), 49)) previous.optJSONObject(i)?.let { updated.put(it) }
+            store.edit().putString("items", updated.toString()).apply()
+        } catch (_: Exception) {
+            // A history write must never block slicing.
         }
     }
 
