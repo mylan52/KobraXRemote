@@ -1,5 +1,5 @@
 name: "Kobra X Remote - Slicer"
-version: "0.6.3"
+version: "0.6.4"
 slug: "kobra_x_slicer"
 description: "Module de tranchage OrcaSlicer de Kobra X Remote pour Anycubic Kobra X. Mises à jour gérées par Home Assistant Supervisor."
 url: "https://github.com/mylan52/KobraXRemote"
