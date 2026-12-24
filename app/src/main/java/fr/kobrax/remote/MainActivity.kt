@@ -300,6 +300,7 @@ class MainActivity : Activity() {
         }
         renderPrinterTiles(printerTiles)
         root.addView(printerTiles)
+        root.addView(action("Accessoires et pièces par imprimante", false) { ProjectLibrary.showAccessories(this, prefs) })
 
         val overviewCard = dashboardCard()
         instanceConnectionText = label("Home Assistant : vérification…", 14f, Color.WHITE, true).apply {
@@ -365,7 +366,6 @@ class MainActivity : Activity() {
             root.addView(action("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
             root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
             root.addView(action("Vue globale multi-imprimantes", false) { showMultiPrinterOverview() })
-            root.addView(action("Accessoires et pièces par imprimante", false) { ProjectLibrary.showAccessories(this, prefs) })
             root.addView(gap(8))
             root.addView(label("SURVEILLANCE & ALERTES", 15f, Color.CYAN, true))
             root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
