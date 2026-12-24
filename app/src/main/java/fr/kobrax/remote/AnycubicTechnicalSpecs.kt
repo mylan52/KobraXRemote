@@ -33,14 +33,13 @@ object AnycubicTechnicalSpecs {
         put("kobra_4",k4); put("kobra_4_combo",k4)
         val s1 = fdm(250,250,250,320,120,600,modern,"products/kobra-s1-ace-2-pro-combo-3d-printer")
         listOf("kobra_s1","kobra_s1_combo","kobra_s1_ace_2_pro_combo").forEach { put(it,s1) }
-        val s1max = fdm(350,350,350,320,120,600,modern,"products/kobra-s1-max")
-        put("kobra_s1_max",s1max); put("kobra_s1_max_combo",s1max)
+        // Kobra S1 Max : fiche officielle non consolidée, champs laissés vides.
         val k3 = fdm(250,250,260,300,110,600,pla,"products/anycubic-kobra-3")
         put("kobra_3",k3); put("kobra_3_combo",k3)
         val k3v2 = fdm(255,255,260,300,110,600,pla,"products/kobra-x")
         put("kobra_3_v2_combo",k3v2)
         val k3max = fdm(420,420,500,300,90,600,pla,"products/kobra-3-max-v2-3d-printer")
-        listOf("kobra_3_max_v2","kobra_3_max_v2_combo","kobra_3_max_combo").forEach { put(it,k3max) }
+        listOf("kobra_3_max_v2","kobra_3_max_v2_combo").forEach { put(it,k3max) }
         val k2 = fdm(250,220,220,260,110,300,"PLA / ABS / PETG / TPU","products/kobra-2")
         put("kobra_2",k2)
         val k2neo = fdm(250,220,220,260,110,250,"PLA / ABS / PETG / TPU","products/kobra-2-neo")
@@ -71,16 +70,15 @@ object AnycubicTechnicalSpecs {
         put("photon_mono_4",mono4)
         val mono4u = resin(153,87,165,"17 × 17 µm","0,02–0,15 mm","80 mm/h (120 mm/h résine rapide)","products/photon-mono-4-ultra")
         put("photon_mono_4_ultra",mono4u)
-        put("photon_mono_2",resin(165,89,143,"35 µm","—","50 mm/h","products/photon-mono-2-3d-printer"))
-        put("photon_mono_x2",resin(200,196,122,"48 µm","—","60 mm/h","products/photon-mono-x2-sla-3d-printer"))
-        val m5s = resin(200,218,123,"19 µm","0,01–0,15 mm","105 mm/h (résine rapide)","products/photon-mono-m5s")
-        put("photon_mono_m5s",m5s); put("photon_mono_m5s_pro",m5s)
+        put("photon_mono_2",resin(89,143,165,"35 µm","—","50 mm/h","products/photon-mono-2-3d-printer"))
+        put("photon_mono_x2",resin(196,122,200,"48 µm","—","60 mm/h","products/photon-mono-x2-sla-3d-printer"))
+        put("photon_mono_m5s",resin(218,123,200,"19 µm","0,01–0,15 mm","105 mm/h (résine rapide)","products/photon-mono-m5s"))
         put("photon_mono_x",resin(192,120,245,"50 µm","—","60 mm/h","products/photon-mono-x"))
         put("photon_mono_x_6ks",resin(197,122,245,"34 µm","—","80 mm/h","products/photon-mono-x-6k"))
         put("photon_mono_4k",resin(132,80,165,"35 µm","—","50 mm/h","products/photon-mono-4k"))
-        put("photon_m3_plus",resin(245,197,122,"34 µm","—","100 mm/h","products/photon-m3-plus"))
-        put("photon_m3_max",resin(300,298,164,"46 µm","—","60 mm/h","products/photon-m3-max"))
-        put("photon_m3_premium",resin(250,123,219,"28,5 µm","—","95 mm/h","products/photon-m3-premium-3d-printer"))
+        put("photon_m3_plus",resin(197,122,245,"34 µm","—","100 mm/h","products/photon-m3-plus"))
+        put("photon_m3_max",resin(298,164,300,"46 µm","—","60 mm/h","products/photon-m3-max"))
+        put("photon_m3_premium",resin(123,219,250,"28,5 µm","—","95 mm/h","products/photon-m3-premium-3d-printer"))
     }
 
     fun forModel(id: String?): ManufacturerPrinterSpecs? = id?.let { specs[it] }
