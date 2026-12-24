@@ -48,7 +48,11 @@ object ProjectLibrary {
         val dateText = if (date > 0L) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.FRANCE).format(Date(date)) else "Non renseignée"
         val details = buildString {
             append(project.optString("name")).append("\n\n")
-            append("Fichier : ").append(project.optString("file").ifBlank { "Non associé" }).append("\n")
+            val fileName = project.optString("file")
+            val extension = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            append("Fichier : ").append(fileName.ifBlank { "Non associé" }).append("\n")
+            append("Format : ").append(when (extension) { "3mf" -> "Projet 3MF (conteneur de projet)"; "stl" -> "Maillage STL"; "gcode", "gco" -> "G-code"; else -> "Non identifié" }).append("\n")
+            if (extension == "3mf") append("Plateaux / variantes : ").append(project.optString("plate_notes").ifBlank { "À vérifier dans le slicer" }).append("\n")
             append("Imprimante : ").append(project.optString("printer").ifBlank { "Non précisée" }).append("\n")
             append("Filament : ").append(project.optString("filament").ifBlank { "Non précisé" }).append("\n")
             append("Profil slicer : ").append(project.optString("profile").ifBlank { "Non précisé" }).append("\n")
@@ -94,6 +98,7 @@ object ProjectLibrary {
         val filament = field("Filament / couleur", "filament")
         val profile = field("Profil OrcaSlicer", "profile")
         val cost = field("Coût estimé (ex. 2,35 €)", "cost")
+        val plateNotes = field("Plateaux / variantes du projet 3MF (facultatif)", "plate_notes")
         val notes = field("Notes, réglages ou consignes", "notes", true)
         val scroll = ScrollView(activity).apply { addView(panel) }
         AlertDialog.Builder(activity).setTitle(if (existing == null) "Nouveau projet" else "Modifier le projet")
@@ -121,6 +126,7 @@ object ProjectLibrary {
                             .put("filament", filament.text.toString().trim().take(100))
                             .put("profile", profile.text.toString().trim().take(100))
                             .put("cost", cost.text.toString().trim().take(40))
+                            .put("plate_notes", plateNotes.text.toString().trim().take(240))
                             .put("notes", notes.text.toString().trim().take(2000))
                             .put("created_at", existing?.optLong("created_at")?.takeIf { it > 0L } ?: now)
                             .put("updated_at", now)
