@@ -1,3 +1,9 @@
+## 1.7.24-alpha
+- Ajout de transitions douces entre les pages.
+- Apparition progressive et décalée des sections du tableau de bord et des cartes imprimantes.
+- Fondu à l'apparition des photos d'imprimantes chargées à distance.
+- Conservation des animations de pression des boutons et des transitions du cadenas.
+
 ## 1.7.23-alpha — 2026-12-24
 
 ### Added and improved

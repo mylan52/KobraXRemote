@@ -299,12 +299,14 @@ class MainActivity : Activity() {
         }
         val navButtons = linkedMapOf<String, Button>()
         fun showPage(name: String) {
+            val pageChanged = pages[name]?.visibility != View.VISIBLE
             pages.forEach { (page, view) -> view.visibility = if (page == name) View.VISIBLE else View.GONE }
             navButtons.forEach { (page, button) ->
                 button.setTextColor(if (page == name) paletteAccent() else paletteMuted())
                 button.alpha = if (page == name) 1f else 0.78f
             }
             scroll.scrollTo(0, 0)
+            if (pageChanged) pages[name]?.let { animateEntrance(it, 0L, 12f, 190L) }
         }
         visiblePageNames.forEach { name ->
             val button = Button(this).apply {
@@ -650,10 +652,15 @@ class MainActivity : Activity() {
         val orderedKeys = savedOrder.filter { dashboardSectionViews.containsKey(it) } +
             dashboardSectionViews.keys.filter { it !in savedOrder }
         val hiddenSections = prefs.getStringSet("dashboard_hidden_sections", emptySet())?.toSet() ?: emptySet()
+        var sectionAnimationIndex = 0
         orderedKeys.forEach { key ->
             val section = dashboardSectionViews.getValue(key)
             section.visibility = if (key in hiddenSections) View.GONE else View.VISIBLE
             dashboardSections.addView(section)
+            if (key !in hiddenSections) {
+                animateEntrance(section, sectionAnimationIndex * 45L, 10f, 210L)
+                sectionAnimationIndex++
+            }
         }
         root = dashboardPage
         root.addView(dashboardSections)
@@ -4321,7 +4328,11 @@ class MainActivity : Activity() {
                         ?: throw IOException("Format d'image inconnu")
                 }
                 runOnUiThread {
-                    if (imageView.tag == imageUrl) imageView.setImageBitmap(bitmap)
+                    if (imageView.tag == imageUrl) {
+                        imageView.setImageBitmap(bitmap)
+                        imageView.alpha = 0f
+                        imageView.animate().alpha(1f).setDuration(260L).start()
+                    }
                 }
             } catch (_: Exception) {
                 // Keep the neutral model placeholder when the official image cannot be reached.
@@ -4335,6 +4346,7 @@ class MainActivity : Activity() {
         val activeName = prefs.getString("active_printer_profile", "") ?: ""
         val tileRows = mutableListOf<LinearLayout>()
         var currentRow: LinearLayout? = null
+        var tileAnimationIndex = 0
 
         fun addTile(
             title: String,
@@ -4406,6 +4418,8 @@ class MainActivity : Activity() {
                 setPadding(2, 2, 2, 0)
             })
             currentRow!!.addView(card)
+            animateEntrance(card, tileAnimationIndex * 55L, 12f, 230L)
+            tileAnimationIndex++
         }
 
         for (i in 0 until profiles.length()) {
@@ -7330,6 +7344,20 @@ class MainActivity : Activity() {
         if (printerIsConnected && !isOfflineMode()) return true
         message("Imprimante déconnectée ou non vérifiée. Connecte-la puis appuie sur « Tester / actualiser ».")
         return false
+    }
+
+    /** Subtle entrance motion used for page, dashboard and printer-card transitions. */
+    private fun animateEntrance(view: View, delayMs: Long = 0L, distanceDp: Float = 14f, durationMs: Long = 220L) {
+        view.animate().cancel()
+        view.alpha = 0f
+        view.translationY = distanceDp * resources.displayMetrics.density
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(delayMs)
+            .setDuration(durationMs)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
     }
 
     private fun animateButtonPress(view: View) {
