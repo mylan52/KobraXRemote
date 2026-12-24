@@ -712,7 +712,7 @@ class MainActivity : Activity() {
                     val ha = profile.optString("ha_host").trim().trimEnd('/')
                     val haToken = profile.optString("ha_token")
                     val slicer = profile.optString("slicer_url").trim().trimEnd('/')
-                                        if (name.isBlank() || !isAllowedHomeAssistantUrl(ha) || haToken.isBlank()) throw IOException("Profil ${i + 1} invalide : configuration Home Assistant.")
+                    if (name.isBlank() || !isAllowedHomeAssistantUrl(ha) || haToken.isBlank()) throw IOException("Profil ${i + 1} invalide : configuration Home Assistant.")
                     if ((slicer.isNotBlank() && !isAllowedSlicerUrl(slicer))) throw IOException("Profil ${i + 1} invalide : configuration slicer.")
                 }
                 val inventory = backup.optJSONArray("filament_inventory") ?: JSONArray()
