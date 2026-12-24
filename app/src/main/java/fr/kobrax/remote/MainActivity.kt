@@ -5079,9 +5079,41 @@ class MainActivity : Activity() {
                 val sliceText = sliceResponse.body?.string().orEmpty()
                 if (!sliceResponse.isSuccessful) throw IOException("Tranchage refusé (${sliceResponse.code}) : $sliceText")
                 val result = JSONObject(sliceText)
-                val gcodeResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/gcode")).execute()
+                val plateEntries = result.optJSONArray("gcodes")?.let { array ->
+                    (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                }.orEmpty()
+                val selectedPlate = if (plateEntries.size > 1) {
+                    val selected = java.util.concurrent.atomic.AtomicInteger(-1)
+                    val selectionDone = java.util.concurrent.CountDownLatch(1)
+                    runOnUiThread {
+                        val labels = plateEntries.map { entry ->
+                            val plateNumber = entry.optInt("plate", 1)
+                            val sizeKb = entry.optLong("size", 0L) / 1024L
+                            "Plateau $plateNumber · $sizeKb Ko"
+                        }
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Choisir le plateau")
+                            .setMessage("${plateEntries.size} plateaux ont été tranchés. Choisis celui dont tu veux préparer le G-code.")
+                            .setItems(labels.toTypedArray()) { _, which ->
+                                selected.set(plateEntries[which].optInt("plate", which + 1))
+                                selectionDone.countDown()
+                            }
+                            .setNegativeButton("Annuler") { _, _ -> selectionDone.countDown() }
+                            .setCancelable(false)
+                            .show()
+                    }
+                    if (!selectionDone.await(5, java.util.concurrent.TimeUnit.MINUTES) || selected.get() < 1) {
+                        throw IOException("Sélection du plateau annulée ou expirée.")
+                    }
+                    selected.get()
+                } else {
+                    plateEntries.firstOrNull()?.optInt("plate", 1) ?: 1
+                }
+                val gcodeResponse = slicerHttp.newCall(
+                    slicerRequest("/api/jobs/$jobId/gcode?plate=$selectedPlate")
+                ).execute()
                 if (!gcodeResponse.isSuccessful) throw IOException("Téléchargement G-code impossible (${gcodeResponse.code}).")
-                val gcodeFile = File(cacheDir, "KobraX_$jobId.gcode")
+                val gcodeFile = File(cacheDir, "AnyRemote_${jobId}_plate$selectedPlate.gcode")
                 gcodeResponse.body?.byteStream()?.use { input -> gcodeFile.outputStream().use { output -> input.copyTo(output) } }
                     ?: throw IOException("Réponse G-code vide.")
                 if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
@@ -5092,7 +5124,8 @@ class MainActivity : Activity() {
                             (if (supportOnBedValue) " · plateau uniquement" else "") +
                             " · espacement " + String.format(java.util.Locale.FRANCE, "%.1f", supportSpacingValue) + " mm\n"
                     } else "Supports : désactivés\n"
-                    val info = "Tranchage terminé.\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
+                    val plateSummary = if (plateEntries.size > 1) "Plateau sélectionné : $selectedPlate / ${plateEntries.size}\n" else ""
+                    val info = "Tranchage terminé.\n$plateSummaryProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
                         supportSummary +
                         "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe fichier complet reste disponible pour l’enregistrement ou l’envoi à l’imprimante."
                     val resultPanel = LinearLayout(this).apply {
