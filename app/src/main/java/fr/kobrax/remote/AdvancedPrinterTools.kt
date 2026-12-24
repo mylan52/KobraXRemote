@@ -22,11 +22,13 @@ object AdvancedPrinterTools {
     private const val COMPARISON_KEY = "print_time_comparisons_v1"
 
     fun show(activity: Activity, prefs: SharedPreferences, model: AnycubicPrinterModel?, profile: JSONObject?,
-             discoverEntities: () -> Unit, showReports: () -> Unit, showUpdateHistory: () -> Unit) {
+             discoverEntities: () -> Unit, showReports: () -> Unit, showUpdateHistory: () -> Unit,
+             discoverLanDevices: () -> Unit) {
         val actions = arrayOf("Fiche technique personnalisée du modèle", "Vérifier la compatibilité du profil",
             "Détecter les entités Home Assistant", "Calculer le coût d'une impression",
             "Comparer temps estimé et temps réel", "Rapports et dernières impressions",
-            "Historique des versions de l'application", "Historique des transformations 3D", "Historique des coûts", "Historique des comparaisons de durée")
+            "Historique des versions de l'application", "Historique des transformations 3D", "Historique des coûts",
+            "Historique des comparaisons de durée", "Détecter les appareils Anycubic sur le réseau local")
         AlertDialog.Builder(activity).setTitle("Outils avancés · " + (profile?.optString("name").orEmpty().ifBlank { "Imprimante" }))
             .setItems(actions) { _, index ->
                 when (index) {
@@ -40,6 +42,7 @@ object AdvancedPrinterTools {
                     7 -> showTransformHistory(activity)
                     8 -> showCostHistory(activity, prefs)
                     9 -> showTimeComparisonHistory(activity, prefs)
+                    10 -> discoverLanDevices()
                 }
             }.setNegativeButton("Fermer", null).show()
     }
