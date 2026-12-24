@@ -159,6 +159,21 @@ class MainActivity : Activity() {
         if (monitorActive) startMonitorService()
         refresh()
         maybeCheckForUpdates()
+
+        // Tailscale must be active on the phone for remote access to the
+        // Home Assistant and slicer endpoints configured through the tailnet.
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Vérification Tailscale")
+                    .setMessage("As-tu bien activé Tailscale sur ton téléphone ?\\n\\nIl doit être connecté pour accéder à Home Assistant et au slicer à distance.")
+                    .setPositiveButton("Oui, c'est activé", null)
+                    .setNegativeButton("Pas encore") { _, _ ->
+                        message("Pense à activer Tailscale avant de te connecter à Home Assistant ou au slicer à distance.")
+                    }
+                    .show()
+            }
+        }
     }
 
     private fun buildUi() {
