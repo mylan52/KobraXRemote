@@ -40,12 +40,15 @@ def request(url, headers=None, timeout=90):
         return response.read(), response.headers
 
 def github_headers():
-    return {
+    headers = {
         "Accept": "application/vnd.github+json",
-        "Authorization": "Bearer " + TOKEN,
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "KobraXRemote-HomeAssistant-Updater",
     }
+    # The repository is public: a token is optional and only raises API limits.
+    if TOKEN:
+        headers["Authorization"] = "Bearer " + TOKEN
+    return headers
 
 def current_state():
     try:
@@ -133,9 +136,6 @@ def rebuild():
             raise RuntimeError(f"Reconstruction Supervisor refusée : HTTP {response.status}")
 
 def check_once():
-    if not TOKEN:
-        LOG.warning("Mise à jour automatique désactivée : jeton GitHub non configuré.")
-        return
     latest = fetch_latest()
     state = current_state()
     if state.get("commit") == latest and state.get("status") == "rebuilt":
@@ -159,6 +159,11 @@ def run():
     if not ENABLED:
         LOG.info("Mise à jour automatique désactivée dans les options.")
         return
+    if TOKEN:
+        LOG.info("Vérification GitHub authentifiée activée.")
+    else:
+        LOG.info("Vérification GitHub publique activée sans jeton ; limites API anonymes applicables.")
+    LOG.info("Dépôt suivi : %s, branche : %s, intervalle : %s h.", REPO, BRANCH, INTERVAL // 3600)
     time.sleep(60)
     while True:
         try:
