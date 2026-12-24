@@ -263,6 +263,18 @@ class MainActivity : Activity() {
 
         if (hasSavedHomeAssistantConnection) {
             root.addView(label("Home Assistant", 13f, Color.DKGRAY, true))
+            root.addView(label("Connecté", 18f, Color.rgb(35, 155, 90), true).apply {
+                gravity = Gravity.CENTER
+                setPadding(12, 12, 12, 12)
+                letterSpacing = 0.03f
+                background = roundedBackground(paletteRaised(), 12f)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(0, 4, 0, 8)
+                }
+            })
             row {
                 addView(label("Connexion enregistrée", 13f, paletteMuted()), weight())
                 addView(action("✎ Modifier", false) {
