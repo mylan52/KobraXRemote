@@ -302,6 +302,7 @@ class MainActivity : Activity() {
         root.addView(printerTiles)
         root.addView(action("Accessoires et pièces par imprimante", false) { ProjectLibrary.showAccessories(this, prefs) })
         root.addView(action("Bibliothèque de projets 3D", false) { ProjectLibrary.showProjects(this, prefs) })
+        root.addView(action("Outils avancés : compatibilité, coûts et rapports", false) { showAdvancedPrinterTools() })
 
         val overviewCard = dashboardCard()
         instanceConnectionText = label("Home Assistant : vérification…", 14f, Color.WHITE, true).apply {
@@ -2323,6 +2324,101 @@ class MainActivity : Activity() {
             .setView(scroll)
             .setNegativeButton("Fermer", null)
             .show()
+    }
+
+    private fun showAdvancedPrinterTools() {
+        AdvancedPrinterTools.show(this, prefs, selectedPrinterModel(), activePrinterProfile(),
+            discoverEntities = { discoverHomeAssistantEntities() },
+            showReports = { showPrinterHistory() },
+            showUpdateHistory = { showPublishedUpdateHistory() })
+    }
+
+    /** Découverte par l'API HA authentifiée uniquement : aucun balayage LAN de l'imprimante. */
+    private fun discoverHomeAssistantEntities() {
+        message("Recherche des entités Home Assistant…")
+        thread {
+            try {
+                val response = http.newCall(request("/api/states")).execute()
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IOException("Home Assistant ${response.code} : ${raw.take(180)}")
+                val all = JSONArray(raw)
+                val candidates = ArrayList<Pair<String, String>>()
+                for (i in 0 until all.length()) {
+                    val item = all.optJSONObject(i) ?: continue
+                    val entity = item.optString("entity_id")
+                    val friendly = item.optJSONObject("attributes")?.optString("friendly_name").orEmpty()
+                    val haystack = (entity + " " + friendly).lowercase(java.util.Locale.ROOT)
+                    if (listOf("anycubic", "kobra", "photon", "ace", "printer", "imprimante", "filament").any { haystack.contains(it) }) {
+                        candidates.add(entity to (friendly.ifBlank { entity } + " · " + item.optString("state", "unknown")))
+                    }
+                }
+                runOnUiThread {
+                    val sorted = candidates.sortedBy { it.first }
+                    if (sorted.isEmpty()) {
+                        android.app.AlertDialog.Builder(this).setTitle("Aucune entité détectée")
+                            .setMessage("Home Assistant répond, mais aucune entité Anycubic / Kobra / Photon / ACE / filament n'a été trouvée.")
+                            .setPositiveButton("Fermer", null).show()
+                    } else {
+                        val labels = sorted.map { it.second + "\n" + it.first }.toTypedArray()
+                        android.app.AlertDialog.Builder(this).setTitle("Entités candidates · ${sorted.size}")
+                            .setMessage("Sélectionne une entité pour copier son identifiant. Aucun profil n'est modifié automatiquement.")
+                            .setItems(labels) { _, which ->
+                                val selected = sorted[which].first
+                                val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Entité Home Assistant", selected))
+                                message("Identifiant copié : $selected. Vérifie sa fonction avant de l'affecter.")
+                            }.setPositiveButton("Fermer", null).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Détection impossible : ${e.message ?: "erreur réseau"}") }
+            }
+        }
+    }
+
+    private fun showPublishedUpdateHistory() {
+        message("Récupération des versions publiées…")
+        thread {
+            try {
+                val connection = java.net.URL("https://api.github.com/repos/mylan52/KobraXRemote/releases?per_page=10").openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 10000
+                connection.readTimeout = 12000
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                connection.setRequestProperty("User-Agent", "AnyRemote-Android")
+                val status = connection.responseCode
+                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                connection.disconnect()
+                if (status !in 200..299) throw IOException("GitHub HTTP $status")
+                val releases = JSONArray(body)
+                val entries = (0 until minOf(releases.length(), 10)).mapNotNull { i ->
+                    val release = releases.optJSONObject(i) ?: return@mapNotNull null
+                    val tag = release.optString("tag_name")
+                    if (tag.isBlank()) return@mapNotNull null
+                    val title = release.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: tag
+                    val date = release.optString("published_at").take(10)
+                    val notes = release.optString("body").takeIf { it.isNotBlank() && it != "null" } ?: "Aucune note publiée."
+                    Triple("$title · $date", notes.take(900), release.optString("html_url"))
+                }
+                runOnUiThread {
+                    if (entries.isEmpty()) {
+                        android.app.AlertDialog.Builder(this).setTitle("Historique des versions").setMessage("Aucune version publiée trouvée.").setPositiveButton("Fermer", null).show()
+                    } else {
+                        android.app.AlertDialog.Builder(this).setTitle("Versions publiées · GitHub")
+                            .setItems(entries.map { it.first }.toTypedArray()) { _, which ->
+                                val item = entries[which]
+                                android.app.AlertDialog.Builder(this).setTitle(item.first).setMessage(item.second)
+                                    .setNeutralButton("Ouvrir GitHub") { _, _ ->
+                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.third)))
+                                    }.setPositiveButton("Fermer", null).show()
+                            }
+                            .setMessage("Choisis une version pour consulter ses notes. Le retour à une version plus ancienne n'est pas proposé automatiquement : Android bloque normalement les rétrogradations et une désinstallation préalable peut faire perdre les données locales.")
+                            .setNegativeButton("Fermer", null).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Historique GitHub indisponible : ${e.message ?: "erreur réseau"}") }
+            }
+        }
     }
 
     private fun showPrinterHistory() {
