@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
 set -e
 mkdir -p /share/kobra_slicer/uploads /share/kobra_slicer/output /share/kobra_slicer/jobs /share/kobra_slicer/config
-ADDON_VERSION="$(sed -n 's/^version:[[:space:]]*"\([^"]*\)".*/\1/p' /addons/kobra_slicer/config.yaml 2>/dev/null | head -n 1)"
+ADDON_VERSION="$(sed -n 's/^version:[[:space:]]*"\([^"]*\)".*/\1/p' /app/addon-config.yaml 2>/dev/null | head -n 1)"
 export KOBRA_ADDON_VERSION="${ADDON_VERSION:-unknown}"
-export KX_GITHUB_TOKEN="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("github_token", ""))')"
-export KX_AUTO_UPDATE="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("auto_update", True))')"
-export KX_UPDATE_BRANCH="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("update_branch", "main"))')"
-export KX_UPDATE_INTERVAL_HOURS="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("update_interval_hours", 24))')"
-python3 /app/updater.py &
+# Les mises à jour du conteneur sont exclusivement gérées par Home Assistant Supervisor.
 export KOBRA_SLICER_TOKEN="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("api_token", ""))')"
 export MAX_UPLOAD_MB="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("max_upload_mb", 200))')"
 export KOBRA_PRINTER_HOST="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("printer_host", ""))')"
