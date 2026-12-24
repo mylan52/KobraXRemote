@@ -712,7 +712,7 @@ class MainActivity : Activity() {
                     val ha = profile.optString("ha_host").trim().trimEnd('/')
                     val haToken = profile.optString("ha_token")
                     val slicer = profile.optString("slicer_url").trim().trimEnd('/')
-                    val slicerToken = profile.optString("slicer_token")
+                    val slicerToken = profile.optString("ha_token")
                     if (name.isBlank() || !isAllowedHomeAssistantUrl(ha) || haToken.isBlank()) throw IOException("Profil ${i + 1} invalide : configuration Home Assistant.")
                     if ((slicer.isNotBlank() && !isAllowedSlicerUrl(slicer)) || (slicerToken.isNotBlank() && slicerToken.length < 32) || (slicer.isNotBlank() != slicerToken.isNotBlank())) throw IOException("Profil ${i + 1} invalide : configuration slicer.")
                 }
@@ -808,8 +808,8 @@ class MainActivity : Activity() {
     private fun showConfigurationAssistant() {
         val haOk = isAllowedHomeAssistantUrl(host) && (prefs.getString("token", "") ?: "").isNotBlank()
         val slicerUrl = (prefs.getString("slicer_url", "") ?: "").trim()
-        val slicerToken = prefs.getString("slicer_token", "") ?: ""
-        val slicerOk = slicerUrl.isNotBlank() && isAllowedSlicerUrl(slicerUrl) && slicerToken.length >= 32
+        val slicerToken = prefs.getString("token", "") ?: ""
+        val slicerOk = slicerUrl.isNotBlank() && isAllowedSlicerUrl(slicerUrl) && haOk
         val profiles = try { org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]").length() } catch (_: Exception) { 0 }
         val inventory = try { org.json.JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]").length() } catch (_: Exception) { 0 }
         val summary = "1. Home Assistant : " + (if (haOk) "configuré" else "à configurer") +
@@ -840,9 +840,9 @@ class MainActivity : Activity() {
         }
         val appVersion = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "inconnue" } catch (_: Exception) { "inconnue" }
         val base = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
-        val token = prefs.getString("slicer_token", "") ?: ""
+        val token = prefs.getString("token", "") ?: ""
         val haConfigured = isAllowedHomeAssistantUrl(host) && (prefs.getString("token", "") ?: "").isNotBlank()
-        val slicerConfigured = base.isNotBlank() && isAllowedSlicerUrl(base) && token.length >= 32
+        val slicerConfigured = base.isNotBlank() && isAllowedSlicerUrl(base) && haConfigured
         val localSummary = "Application Android : $appVersion\nHome Assistant : " + (if (haConfigured) "configuré" else "non configuré") +
             "\nSurveillance : " + (if (monitorActive) "active" else "inactive") +
             "\nSlicer : " + (if (slicerConfigured) "configuré" else "non configuré")
@@ -2644,7 +2644,7 @@ class MainActivity : Activity() {
                 }
             }
             val slicerBase = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
-            val slicerToken = prefs.getString("slicer_token", "") ?: ""
+            val slicerToken = prefs.getString("token", "") ?: ""
             report.append("\nSLICER ORCASLICER\n")
             if (slicerBase.isBlank()) {
                 report.append("Non configuré.\n")
@@ -3342,7 +3342,7 @@ class MainActivity : Activity() {
         if (!::printerLanText.isInitialized) return
 
         val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
-        val apiToken = prefs.getString("slicer_token", "") ?: ""
+        val apiToken = prefs.getString("token", "") ?: ""
         if (base.isBlank() || apiToken.isBlank()) {
             printerLanText.text = "Configure d'abord l'adresse et le jeton API dans « Trancher un STL / 3MF »."
             return
@@ -3652,7 +3652,7 @@ class MainActivity : Activity() {
                             .put("host", prefs.getString("host", ""))
                             .put("token", prefs.getString("token", ""))
                             .put("slicer_url", prefs.getString("slicer_url", ""))
-                            .put("slicer_token", prefs.getString("slicer_token", ""))
+                            .put("slicer_token", prefs.getString("token", ""))
                             .put("filament_inventory", JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]"))
                             .put("app_data", appData)
                             .put("transform_history", JSONArray(transformHistory))
@@ -3903,7 +3903,7 @@ class MainActivity : Activity() {
         val selectedHost = profile.optString("ha_host").trim().trimEnd('/')
         val selectedToken = profile.optString("ha_token")
         val selectedSlicerUrl = profile.optString("slicer_url").trim().trimEnd('/')
-        val selectedSlicerToken = profile.optString("slicer_token")
+        val selectedSlicerToken = profile.optString("ha_token")
         if (selectedName.isBlank() || !isAllowedHomeAssistantUrl(selectedHost) || selectedToken.isBlank() ||
             (selectedSlicerUrl.isNotBlank() && !isAllowedSlicerUrl(selectedSlicerUrl)) ||
             (selectedSlicerToken.isNotBlank() && selectedSlicerToken.length < 32) ||
@@ -4274,7 +4274,7 @@ class MainActivity : Activity() {
                 val selectedSlicerUrl = if (model.id == "kobra_x")
                     (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/') else ""
                 val selectedSlicerToken = if (model.id == "kobra_x")
-                    prefs.getString("slicer_token", "") ?: "" else ""
+                    prefs.getString("token", "") ?: "" else ""
                 val profile = JSONObject()
                     .put("name", name)
                     .put("model_id", model.id)
@@ -4331,7 +4331,7 @@ class MainActivity : Activity() {
         panel.addView(label("Profils enregistrés", 13f, Color.DKGRAY, true))
         panel.addView(spinner)
         panel.addView(label(
-            "Chaque profil mémorise son adresse Home Assistant, son jeton HA, l'adresse du slicer et son jeton API dans le stockage chiffré du téléphone.",
+            "Chaque profil mémorise son adresse et son jeton Home Assistant ; le slicer utilise cette même authentification.",
             11f, Color.DKGRAY
         ))
 
@@ -4340,7 +4340,7 @@ class MainActivity : Activity() {
             val currentHost = hostInput.text.toString().trim().trimEnd('/')
             val currentHaToken = tokenInput.text.toString().trim()
             val currentSlicerUrl = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
-            val currentSlicerToken = prefs.getString("slicer_token", "") ?: ""
+            val currentSlicerToken = prefs.getString("token", "") ?: ""
             if (name.isBlank()) {
                 message("Donne un nom à cette imprimante.")
                 return null
@@ -4551,14 +4551,9 @@ class MainActivity : Activity() {
             val suggestedUrl = suggestedSlicerUrl()
             setText(if (savedUrl.isBlank() || savedUrl == "http://100.119.86.121:8098") suggestedUrl else savedUrl)
         }
-        val token = EditText(this).apply {
-            hint = "Jeton API du slicer"; inputType = textPasswordType()
-            setText(prefs.getString("slicer_token", ""))
-        }
         panel.addView(label("Adresse du service Raspberry Pi", 13f, Color.DKGRAY, true))
         panel.addView(url)
-        panel.addView(label("Jeton API (configuré dans l’add-on)", 13f, Color.DKGRAY, true))
-        panel.addView(token)
+        panel.addView(label("Authentification : jeton Home Assistant déjà enregistré", 12f, Color.GRAY))
         panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
         val defaultProcesses = listOf("0.08mm Standard", "0.12mm High Quality", "0.12mm Standard", "0.16mm High Quality", "0.16mm Standard", "0.20mm High Quality", "0.20mm Standard", "0.24mm Standard", "0.28mm Standard")
         val processNames = mutableListOf<String>().apply {
@@ -4585,9 +4580,9 @@ class MainActivity : Activity() {
         panel.addView(filament)
         panel.addView(action("Actualiser les profils officiels Kobra X", false) {
             val base = url.text.toString().trim().trimEnd('/')
-            val apiToken = token.text.toString().trim()
-            if (!isAllowedSlicerUrl(base) || apiToken.length < 32) {
-                message("Renseigne une URL privée valide sur le port 8098 et le jeton API de l'add-on.")
+            val apiToken = prefs.getString("token", "") ?: ""
+            if (!isAllowedSlicerUrl(base) || apiToken.isBlank()) {
+                message("Connecte-toi à Home Assistant et vérifie l’adresse du slicer.")
             } else {
                 message("Récupération des profils Anycubic Kobra X…")
                 thread {
@@ -4828,8 +4823,8 @@ class MainActivity : Activity() {
             .setPositiveButton("Choisir le modèle") { _, _ ->
                 val base = url.text.toString().trim().trimEnd('/')
                 val apiToken = token.text.toString().trim()
-                if (!isAllowedSlicerUrl(base) || apiToken.length < 32) {
-                    message("URL refusée : utilise une IPv4 privée ou Tailscale sur le port 8098. Le jeton API doit contenir au moins 32 caractères aléatoires.");
+                if (!isAllowedSlicerUrl(base) || apiToken.isBlank()) {
+                    message("URL refusée : utilise une IPv4 privée ou Tailscale sur le port 8098 et connecte-toi à Home Assistant.");
                     return@setPositiveButton
                 }
                 val pricePerKg = filamentPrice.text.toString().trim().replace(',', '.').toFloatOrNull()
@@ -4837,7 +4832,7 @@ class MainActivity : Activity() {
                     message("Prix du filament invalide. Indique une valeur entre 0 et 1000 €/kg.")
                     return@setPositiveButton
                 }
-                prefs.edit().putString("slicer_url", base).putString("slicer_token", apiToken)
+                prefs.edit().putString("slicer_url", base).remove("slicer_token")
                     .putString("slicer_process", process.selectedItem.toString())
                     .putString("slicer_filament", filament.selectedItem.toString())
                     .putString("slicer_nozzle_temperature", nozzleTemperature.selectedItem.toString())
@@ -4953,7 +4948,7 @@ class MainActivity : Activity() {
         if (!isAllowedSlicerUrl(base)) {
             throw IOException("URL du slicer non autorisée : réseau privé/Tailscale requis sur le port 8098.")
         }
-        val token = prefs.getString("slicer_token", "") ?: ""
+        val token = prefs.getString("token", "") ?: ""
         return Request.Builder().url(base + path).header("Authorization", "Bearer $token")
             .header("Accept", "application/json").method(method, body).build()
     }
