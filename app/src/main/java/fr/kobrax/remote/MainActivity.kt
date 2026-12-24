@@ -2408,7 +2408,7 @@ class MainActivity : Activity() {
         val network = localIp and mask
         val broadcast = network or (mask xor 0xffffffffL)
         val hostCount = broadcast - network - 1L
-        if (hostCount !in 1..512) {
+        if (hostCount !in 1L..512L) {
             android.app.AlertDialog.Builder(this).setTitle("Détection réseau local")
                 .setMessage("Le sous-réseau détecté contient trop d'adresses pour un balayage sûr ($hostCount hôtes). Utilise un réseau local /23 ou plus petit.")
                 .setPositiveButton("OK", null).show()
