@@ -280,6 +280,7 @@ class MainActivity : Activity() {
         }
         root.addView(feedback)
         root.addView(action("Diagnostic réseau et services", false) { runNetworkDiagnostics() })
+        root.addView(action("Assistant de dépannage guidé", false) { ProjectLibrary.showTroubleshooter(this, prefs) })
         root.addView(action("Assistant de configuration guidée", true) { showConfigurationAssistant() })
         root.addView(action("Versions et état des composants", false) { showComponentStatus() })
         root.addView(action(if (prefs.getBoolean("offline_mode", false)) "Désactiver le mode hors ligne" else "Activer le mode hors ligne", false) { toggleOfflineMode() })
@@ -364,6 +365,7 @@ class MainActivity : Activity() {
             root.addView(action("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
             root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
             root.addView(action("Vue globale multi-imprimantes", false) { showMultiPrinterOverview() })
+            root.addView(action("Accessoires et pièces par imprimante", false) { ProjectLibrary.showAccessories(this, prefs) })
             root.addView(gap(8))
             root.addView(label("SURVEILLANCE & ALERTES", 15f, Color.CYAN, true))
             root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
@@ -551,6 +553,7 @@ class MainActivity : Activity() {
         root.addView(action("Historique des modèles consultés", false) {
             showModelHistory()
         })
+        root.addView(action("Bibliothèque de projets 3D", false) { ProjectLibrary.showProjects(this, prefs) })
         root.addView(action("Configurer l'assistant IA local", false) {
             showLocalAiSettings()
         })
