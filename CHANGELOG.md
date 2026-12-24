@@ -1,3 +1,16 @@
+## 1.6.3 — 2026-12-24
+
+### Added
+- Add a local network candidate scan for Anycubic devices by checking only whether TCP port 18910 accepts a connection. The scan sends no HTTP request, never calls `/info` or `/ctrl`, and does not retrieve the rotating LAN token.
+- Show detected IP addresses as unverified candidates and let the user copy an address for manual confirmation. A listening port alone does not prove the device model.
+- Enable OrcaSlicer multi-plate slicing for 3MF projects using the documented `--slice 0` all-plates mode.
+- Index the generated G-code files by plate and let Any Remote select which plate's G-code to download, save or send.
+- Preserve the original single-G-code API response for older app versions while adding per-plate retrieval with `?plate=N`.
+
+### Safety and compatibility notes
+- Local discovery is TCP-only; it deliberately does not read the unencrypted Anycubic LAN bootstrap token. Direct printer telemetry and control remain disabled until a secure authenticated bootstrap is verified.
+- Multi-plate output must be checked with a real multi-plate 3MF and the exact printer profile before printing. Each plate remains a separate G-code file; files are never concatenated.
+
 ## 1.6.2 — 2026-12-24
 
 ### Added
