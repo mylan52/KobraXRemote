@@ -1,3 +1,7 @@
+## 1.7.29-alpha
+- Clarifie les choix automatiques : « Auto – température définie par le filament » pour la buse et le plateau, et « Auto – épaisseur définie par le profil de qualité » pour la hauteur de couche.
+- Préserve la reconnaissance de l'ancien choix « Profil par défaut » dans les préférences déjà enregistrées.
+
 ## 1.7.28-alpha
 - Remplace « Profil par défaut » par des choix explicites : « Automatique (selon le filament) » pour les températures de buse et de plateau, et « Automatique (selon la qualité) » pour l’épaisseur de couche.
 - Conserve la compatibilité avec les préférences enregistrées sous l’ancien libellé et transmet toujours les valeurs automatiques au moteur de tranchage comme réglages de profil.
