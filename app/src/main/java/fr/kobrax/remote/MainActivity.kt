@@ -316,6 +316,18 @@ class MainActivity : Activity() {
         root.addView(action("Tester / actualiser", true) {
             if (!hasSavedHomeAssistantConnection) saveConfig()
             refresh()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(
+                    (3 * resources.displayMetrics.density).toInt(),
+                    (9 * resources.displayMetrics.density).toInt(),
+                    (3 * resources.displayMetrics.density).toInt(),
+                    (5 * resources.displayMetrics.density).toInt()
+                )
+            }
         })
         root.addView(action("Gérer plusieurs imprimantes / profils", false) { showPrinterProfiles() })
 
