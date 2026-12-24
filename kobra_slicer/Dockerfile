@@ -52,7 +52,7 @@ RUN git clone --depth 1 --branch "v${ORCA_VERSION}" --filter=blob:none --sparse 
 
 # Keep the API and updater as separate application files in the runtime image.
 COPY server/ /app/
-COPY updater.py /app/updater.py
+COPY config.yaml /app/addon-config.yaml
 COPY run.sh /run.sh
 RUN chmod +x /run.sh
 EXPOSE 8098
