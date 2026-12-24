@@ -1,3 +1,8 @@
+## 1.5.9 — 2026-12-24
+
+### Improved
+- Make Home Assistant connection failures explicitly suggest checking that Tailscale is enabled on the phone, while retaining the underlying network error for diagnosis.
+
 ## 1.5.8 — 2026-12-24
 
 ### Improved
