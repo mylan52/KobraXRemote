@@ -26,7 +26,7 @@ object AdvancedPrinterTools {
         val actions = arrayOf("Fiche technique personnalisée du modèle", "Vérifier la compatibilité du profil",
             "Détecter les entités Home Assistant", "Calculer le coût d'une impression",
             "Comparer temps estimé et temps réel", "Rapports et dernières impressions",
-            "Historique des versions de l'application", "Historique des transformations 3D", "Historique des coûts")
+            "Historique des versions de l'application", "Historique des transformations 3D", "Historique des coûts", "Historique des comparaisons de durée")
         AlertDialog.Builder(activity).setTitle("Outils avancés · " + (profile?.optString("name").orEmpty().ifBlank { "Imprimante" }))
             .setItems(actions) { _, index ->
                 when (index) {
@@ -39,6 +39,7 @@ object AdvancedPrinterTools {
                     6 -> showUpdateHistory()
                     7 -> showTransformHistory(activity)
                     8 -> showCostHistory(activity, prefs)
+                    9 -> showTimeComparisonHistory(activity, prefs)
                 }
             }.setNegativeButton("Fermer", null).show()
     }
@@ -210,6 +211,34 @@ object AdvancedPrinterTools {
                     "Filament : %.1f g · %.2f €\nÉlectricité : %.3f kWh · %.2f €\n\nTotal estimé : %.2f €",
                     row.optDouble("grams"), row.optDouble("filament_cost"), row.optDouble("kwh"),
                     row.optDouble("energy_cost"), row.optDouble("total"))
+                AlertDialog.Builder(activity).setTitle(labels[index]).setMessage(detail).setPositiveButton("Fermer", null).show()
+            }.setPositiveButton("Fermer", null).show()
+    }
+
+    private fun showTimeComparisonHistory(activity: Activity, prefs: SharedPreferences) {
+        val rows = try { JSONArray(prefs.getString(COMPARISON_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val active = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        val filtered = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.filter { it.optString("printer") == active }
+        if (filtered.isEmpty()) {
+            AlertDialog.Builder(activity).setTitle("Comparaisons des durées")
+                .setMessage("Aucune comparaison enregistrée pour cette imprimante.")
+                .setPositiveButton("Fermer", null).show()
+            return
+        }
+        val labels = filtered.map { row ->
+            val date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.FRANCE).format(Date(row.optLong("at")))
+            date + " · " + String.format(Locale.FRANCE, "%+.2f h", row.optDouble("delta_hours"))
+        }
+        AlertDialog.Builder(activity).setTitle("Estimé / réel · " + active)
+            .setItems(labels.toTypedArray()) { _, index ->
+                val row = filtered[index]
+                val estimate = row.optDouble("estimated_hours")
+                val actual = row.optDouble("actual_hours")
+                val delta = row.optDouble("delta_hours")
+                val percent = if (estimate > 0) delta / estimate * 100.0 else 0.0
+                val detail = String.format(Locale.FRANCE,
+                    "Estimé : %.2f h\nRéel : %.2f h\nÉcart : %+.2f h (%+.1f %%)",
+                    estimate, actual, delta, percent)
                 AlertDialog.Builder(activity).setTitle(labels[index]).setMessage(detail).setPositiveButton("Fermer", null).show()
             }.setPositiveButton("Fermer", null).show()
     }
