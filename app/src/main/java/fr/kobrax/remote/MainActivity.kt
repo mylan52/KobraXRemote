@@ -2439,7 +2439,7 @@ class MainActivity : Activity() {
             }
             executor.shutdown()
             executor.awaitTermination(8, java.util.concurrent.TimeUnit.SECONDS)
-            val candidates = found.toList().sortedWith(compareBy({ it.split(".").last().toIntOrNull() ?: 0 }, { it }))
+            val candidates = found.toList().sortedBy { it.substringAfterLast(".").toIntOrNull() ?: 0 }
             runOnUiThread {
                 if (candidates.isEmpty()) {
                     android.app.AlertDialog.Builder(this).setTitle("Aucun appareil détecté")
