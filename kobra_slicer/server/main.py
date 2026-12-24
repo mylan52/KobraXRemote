@@ -12,6 +12,8 @@ import tempfile
 import threading
 import time
 import uuid
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Optional
 
@@ -27,7 +29,7 @@ PROFILE_ROOT = Path(os.environ.get("ORCA_PROFILES", "/opt/orca-profiles/Anycubic
 MACHINE_DIR = PROFILE_ROOT / "machine"
 PROCESS_DIR = PROFILE_ROOT / "process"
 FILAMENT_DIR = PROFILE_ROOT / "filament"
-TOKEN = os.environ.get("KOBRA_SLICER_TOKEN", "")
+HA_API_URL = os.environ.get("KOBRA_HA_API_URL", "http://homeassistant:8123/api/").strip()
 PRINTER_HOST = os.environ.get("KOBRA_PRINTER_HOST", "").strip()
 def configured_upload_limit():
     """Accept only a sane upload limit; a bad add-on option must not crash the API."""
@@ -81,10 +83,29 @@ app = FastAPI(title="Kobra X Slicer API", version="0.2.0")
 
 
 def authorize(value: Optional[str]):
-    if len(TOKEN) < 32:
-        raise HTTPException(503, "Jeton API absent ou trop court : configure au moins 32 caractères aléatoires dans les options de l'add-on.")
-    if not isinstance(value, str) or not hmac.compare_digest(value, "Bearer " + TOKEN):
-        raise HTTPException(401, "Jeton API invalide.")
+    """Validate the user's Home Assistant bearer token against the HA Core API.
+    The token is never persisted or logged by the slicer.
+    """
+    if not isinstance(value, str) or not value.startswith("Bearer "):
+        raise HTTPException(401, "Authentification Home Assistant requise.")
+    ha_token = value[7:].strip()
+    if len(ha_token) < 32 or len(ha_token) > 4096 or any(ch in ha_token for ch in "\r\n"):
+        raise HTTPException(401, "Jeton Home Assistant invalide.")
+    request = urllib.request.Request(
+        HA_API_URL,
+        headers={"Authorization": "Bearer " + ha_token, "Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=4) as response:
+            if response.status != 200:
+                raise HTTPException(401, "Jeton Home Assistant refusé.")
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise HTTPException(401, "Jeton Home Assistant refusé.")
+        raise HTTPException(503, "Vérification Home Assistant temporairement indisponible.")
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise HTTPException(503, "Impossible de joindre Home Assistant pour vérifier la connexion.")
 
 
 def job_folder(job_id: str) -> Path:
