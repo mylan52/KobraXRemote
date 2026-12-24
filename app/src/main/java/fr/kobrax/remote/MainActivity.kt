@@ -1743,8 +1743,8 @@ class MainActivity : Activity() {
                         .setTitle("Stock filament ACE · $knownSlots/4 poids disponibles")
                         .setMessage(report.toString())
                         .setPositiveButton("Actualiser") { _, _ -> showAceFilamentInventory() }
-                        .setNeutralButton("Lire étiquette NFC / USB") { _, _ ->
-                            showNfcSpoolReader { data -> showDecodedSpoolTag(data) }
+                        .setNeutralButton("Bobines rangées") { _, _ ->
+                            showFilamentInventory(showStoredInventory = true)
                         }
                         .setNegativeButton("Fermer", null)
                         .show()
@@ -1762,9 +1762,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showFilamentInventory() {
+    private fun showFilamentInventory(showStoredInventory: Boolean = false) {
         val selectedPrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
-        if (selectedPrinter.contains("Kobra X", ignoreCase = true)) {
+        if (selectedPrinter.contains("Kobra X", ignoreCase = true) && !showStoredInventory) {
             showAceFilamentInventory()
             return
         }
@@ -4634,11 +4634,32 @@ class MainActivity : Activity() {
             setSelection(filamentNames.indexOf(prefs.getString("slicer_filament", "Anycubic PLA")).coerceAtLeast(0))
         }
         panel.addView(filament)
+        var profileRefreshRunning = false
+        val profileRefreshProgress = ProgressBar(this).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        val profileRefreshLabel = label("Actualisation des profils en cours…", 12f, Color.DKGRAY).apply {
+            visibility = View.GONE
+        }
+        panel.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(profileRefreshProgress, LinearLayout.LayoutParams(
+                (28 * resources.displayMetrics.density).toInt(),
+                (28 * resources.displayMetrics.density).toInt()
+            ).apply { marginEnd = (10 * resources.displayMetrics.density).toInt() })
+            addView(profileRefreshLabel)
+        })
         panel.addView(action("Actualiser les profils officiels Kobra X", false) {
+            if (profileRefreshRunning) return@action
             val apiToken = prefs.getString("token", "") ?: ""
             if (!isAllowedSlicerUrl(base) || apiToken.isBlank()) {
                 message("Connecte-toi à Home Assistant et vérifie l’adresse du slicer.")
             } else {
+                profileRefreshRunning = true
+                profileRefreshProgress.visibility = View.VISIBLE
+                profileRefreshLabel.visibility = View.VISIBLE
                 message("Récupération des profils Anycubic Kobra X…")
                 thread {
                     try {
@@ -4667,10 +4688,18 @@ class MainActivity : Activity() {
                                 .putString("slicer_filament_profiles", org.json.JSONArray(newFilaments).toString())
                                 .putString("slicer_machine_profile", data.optString("machine"))
                                 .apply()
+                            profileRefreshRunning = false
+                            profileRefreshProgress.visibility = View.GONE
+                            profileRefreshLabel.visibility = View.GONE
                             message("Profils Kobra X actualisés : " + newProcesses.size + " qualités et " + newFilaments.size + " filaments.")
                         }
                     } catch (e: Exception) {
-                        runOnUiThread { message("Impossible de récupérer les profils Anycubic : " + e.message) }
+                        runOnUiThread {
+                            profileRefreshRunning = false
+                            profileRefreshProgress.visibility = View.GONE
+                            profileRefreshLabel.visibility = View.GONE
+                            message("Impossible de récupérer les profils Anycubic : " + e.message)
+                        }
                     }
                 }
             }
