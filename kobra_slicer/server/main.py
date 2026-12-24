@@ -6,6 +6,7 @@ import hmac
 import math
 import re
 import shutil
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -200,6 +201,62 @@ def health():
         "machine_profile": MACHINE,
         "profile_status": status,
     }
+
+
+@app.get("/debug/ha-connectivity")
+def ha_connectivity():
+    """Non-secret network diagnostic; never sends or returns an HA bearer token."""
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(HA_API_URL)
+    hostname = parsed.hostname
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    result = {
+        "target_host": hostname,
+        "target_port": port,
+        "dns_ok": False,
+        "resolved_addresses": [],
+        "tcp_ok": False,
+        "api_http_status": None,
+        "api_reachable": False,
+    }
+    if not hostname or parsed.scheme not in ("http", "https"):
+        result["error"] = "invalid_configured_url"
+        return result
+
+    try:
+        addresses = sorted({
+            item[4][0] for item in socket.getaddrinfo(
+                hostname, port, type=socket.SOCK_STREAM
+            )
+        })
+        result["dns_ok"] = bool(addresses)
+        result["resolved_addresses"] = addresses[:8]
+    except (OSError, socket.gaierror):
+        result["error"] = "dns_resolution_failed"
+        return result
+
+    try:
+        with socket.create_connection((hostname, port), timeout=3):
+            result["tcp_ok"] = True
+    except OSError:
+        result["error"] = "tcp_connection_failed"
+        return result
+
+    try:
+        request = urllib.request.Request(HA_API_URL, headers={"Accept": "application/json"}, method="GET")
+        with urllib.request.urlopen(request, timeout=4) as response:
+            status = response.status
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+    except (urllib.error.URLError, TimeoutError, OSError):
+        result["error"] = "api_request_failed"
+        return result
+
+    result["api_http_status"] = status
+    # Home Assistant normally answers 401 to an unauthenticated /api/ request.
+    result["api_reachable"] = status in (200, 401, 403)
+    return result
 
 
 
