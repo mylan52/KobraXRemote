@@ -903,6 +903,7 @@ class ModelPreviewDialog(
             setOnClickListener { dialog?.dismiss() }
         }
         var multiPlateWarningAccepted = false
+        var sliceButton: Button? = null
         val slice = Button(activity).apply {
             text = "Trancher ce modèle"
             isAllCaps = false
@@ -919,7 +920,7 @@ class ModelPreviewDialog(
                         .setNegativeButton("Revenir", null)
                         .setPositiveButton("Continuer") { _, _ ->
                             multiPlateWarningAccepted = true
-                            slice.performClick()
+                            sliceButton?.performClick()
                         }
                         .show()
                     return@setOnClickListener
@@ -959,6 +960,7 @@ class ModelPreviewDialog(
                 }
             }
         }
+        sliceButton = slice
         actions.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(slice, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         panel.addView(actions)
