@@ -91,6 +91,7 @@ class MainActivity : Activity() {
     private var updateProgressText: TextView? = null
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
+    private lateinit var printerUnavailableView: LinearLayout
     private lateinit var instanceConnectionText: TextView
     private lateinit var printerConnectionText: TextView
     private lateinit var filamentSensorEntityInput: EditText
@@ -311,6 +312,43 @@ class MainActivity : Activity() {
         statusText = label("Récupération des données…", 15f, Color.WHITE)
         statusText.setPadding(12, 8, 12, 8)
         overviewCard.addView(statusText)
+        printerUnavailableView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(8, 10, 8, 14)
+        }
+        val unavailableIllustration = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (166 * resources.displayMetrics.density).toInt()
+            )
+        }
+        val printerImageSize = (150 * resources.displayMetrics.density).toInt()
+        val unavailablePrinterImage = ImageView(this).apply {
+            val model = selectedPrinterModel()
+            setImageResource(model?.drawableRes ?: AnycubicPrinterCatalog.fallbackDrawableRes(model?.technology))
+            alpha = 0.30f
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Illustration de l’imprimante indisponible"
+            layoutParams = FrameLayout.LayoutParams(printerImageSize, printerImageSize, Gravity.CENTER)
+        }
+        unavailableIllustration.addView(unavailablePrinterImage)
+        val unavailableCross = ImageView(this).apply {
+            setImageResource(R.drawable.ic_printer_unavailable_cross)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Croix signalant l’indisponibilité"
+            layoutParams = FrameLayout.LayoutParams(
+                (128 * resources.displayMetrics.density).toInt(),
+                (128 * resources.displayMetrics.density).toInt(),
+                Gravity.CENTER
+            )
+        }
+        unavailableIllustration.addView(unavailableCross)
+        printerUnavailableView.addView(unavailableIllustration)
+        printerUnavailableView.addView(label("IMPRIMANTE INDISPONIBLE", 13f, Color.rgb(235, 105, 105), true))
+        printerUnavailableView.addView(label("Vérifie son alimentation et sa connexion réseau.", 12f, Color.LTGRAY))
+        overviewCard.addView(printerUnavailableView)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
@@ -2834,6 +2872,13 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showPrinterUnavailableVisual(show: Boolean) {
+        if (!::printerUnavailableView.isInitialized || !::statusText.isInitialized || !::progress.isInitialized) return
+        printerUnavailableView.visibility = if (show) View.VISIBLE else View.GONE
+        statusText.visibility = if (show) View.GONE else View.VISIBLE
+        progress.visibility = if (show) View.GONE else View.VISIBLE
+    }
+
     private fun refresh() {
         if (!isKobraXPrinterSelected() && !isOfflineMode()) {
             if (!::statusText.isInitialized || refreshInFlight) return
@@ -2873,6 +2918,7 @@ class MainActivity : Activity() {
                         val available = printerState.isNotBlank() && printerState !in setOf("unknown", "unavailable", "none", "offline")
                         printerConnectionText.text = if (available) "Imprimante : connectée · ${values["État"]}" else "Imprimante : entités non configurées / indisponibles"
                         printerConnectionText.setTextColor(if (available) Color.rgb(46, 190, 110) else Color.rgb(235, 166, 55))
+                        showPrinterUnavailableVisual(!available)
                         progress.progress = values["Progression"]?.toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                         statusText.text = if (values.isEmpty()) "Aucune entité de télémétrie configurée. Appuie sur « Configurer les entités Home Assistant »." else values.entries.joinToString("\n") { "${it.key} : ${it.value}" }
                         refreshInFlight = false
@@ -3006,6 +3052,7 @@ class MainActivity : Activity() {
                         "Imprimante : non connectée / indisponible"
                     }
                     printerConnectionText.setTextColor(if (printerAvailable) Color.rgb(46, 190, 110) else Color.rgb(235, 166, 55))
+                    showPrinterUnavailableVisual(!printerAvailable)
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
                     }
