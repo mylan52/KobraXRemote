@@ -2778,36 +2778,65 @@ class MainActivity : Activity() {
     }
 
     private fun showQuietHoursPreferences() {
-        fun save(enabled: Boolean, start: Int = 22 * 60, end: Int = 7 * 60) {
-            prefs.edit().putBoolean("quiet_hours_enabled", enabled)
-                .putInt("quiet_hours_start", start).putInt("quiet_hours_end", end).apply()
-            message(if (enabled) "Plage silencieuse activée." else "Plage silencieuse désactivée.")
-        }
-        fun pickTime(title: String, initial: Int, onPicked: (Int) -> Unit) {
-            android.app.TimePickerDialog(this, { _, hour, minute ->
-                onPicked(hour * 60 + minute)
-            }, initial / 60, initial % 60, true).apply { setTitle(title) }.show()
-        }
         val enabled = prefs.getBoolean("quiet_hours_enabled", false)
         val start = prefs.getInt("quiet_hours_start", 22 * 60).coerceIn(0, 1439)
         val end = prefs.getInt("quiet_hours_end", 7 * 60).coerceIn(0, 1439)
-        val current = if (enabled) {
-            val range = "${(start / 60).toString().padStart(2, '0')}:${(start % 60).toString().padStart(2, '0')} – ${(end / 60).toString().padStart(2, '0')}:${(end % 60).toString().padStart(2, '0')}"
-            "Actuellement : $range" + if (start == end) " (silence 24 h/24)" else ""
-        } else "Actuellement désactivée"
-        android.app.AlertDialog.Builder(this).setTitle("Plage silencieuse")
-            .setMessage("$current\nChoisir la même heure de début et de fin active le silence toute la journée.\nLes anomalies imprimante restent notifiées.")
-            .setItems(arrayOf("Désactiver", "Activer 22:00 – 07:00", "Personnaliser les horaires")) { _, which ->
-                when (which) {
-                    0 -> save(false, start, end)
-                    1 -> save(true)
-                    2 -> pickTime("Début de la plage silencieuse", start) { chosenStart ->
-                        pickTime("Fin de la plage silencieuse", end) { chosenEnd ->
-                            save(true, chosenStart, chosenEnd)
-                        }
-                    }
+
+        fun formatTime(value: Int): String =
+            "${(value / 60).toString().padStart(2, '0')}:${(value % 60).toString().padStart(2, '0')}"
+
+        fun save(enabledNow: Boolean, startNow: Int = start, endNow: Int = end) {
+            prefs.edit()
+                .putBoolean("quiet_hours_enabled", enabledNow)
+                .putInt("quiet_hours_start", startNow)
+                .putInt("quiet_hours_end", endNow)
+                .apply()
+            message(
+                if (enabledNow) "Plage silencieuse activée : ${formatTime(startNow)} – ${formatTime(endNow)}."
+                else "Plage silencieuse désactivée."
+            )
+        }
+
+        fun customize() {
+            android.app.TimePickerDialog(this, { _, startHour, startMinute ->
+                val chosenStart = startHour * 60 + startMinute
+                android.app.TimePickerDialog(this, { _, endHour, endMinute ->
+                    save(true, chosenStart, endHour * 60 + endMinute)
+                }, end / 60, end % 60, true).apply {
+                    setTitle("Heure de fin")
+                    show()
                 }
-            }.setNegativeButton("Fermer", null).show()
+            }, start / 60, start % 60, true).apply {
+                setTitle("Heure de début")
+                show()
+            }
+        }
+
+        val current = if (enabled) {
+            "Activée : ${formatTime(start)} – ${formatTime(end)}" +
+                if (start == end) " (silence toute la journée)" else ""
+        } else {
+            "Désactivée"
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Plage silencieuse des notifications")
+            .setMessage(
+                "$current\n\nChoisis une action ci-dessous. " +
+                    "Les anomalies de l’imprimante restent toujours notifiées."
+            )
+            .setNegativeButton("Fermer", null)
+            .setNeutralButton(if (enabled) "Désactiver" else "Personnaliser") { _, _ ->
+                if (enabled) {
+                    save(false)
+                } else {
+                    customize()
+                }
+            }
+            .setPositiveButton(if (enabled) "Modifier les horaires" else "Activer 22 h – 7 h") { _, _ ->
+                if (enabled) customize() else save(true, 22 * 60, 7 * 60)
+            }
+            .create()
+        dialog.show()
     }
 
     private fun toggleMonitoring() {
