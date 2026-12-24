@@ -223,6 +223,31 @@ def ha_connectivity():
         "haos_port_80_http_status": None,
         "haos_port_80_api_reachable": False,
     }
+    # Test the official Supervisor proxy separately. This privileged internal
+    # credential is diagnostic only and is never used to authorize user tokens.
+    supervisor_token = os.environ.get("SUPERVISOR_TOKEN", "").strip()
+    result["supervisor_token_available"] = bool(supervisor_token)
+    result["supervisor_core_api_http_status"] = None
+    result["supervisor_core_api_reachable"] = False
+    if supervisor_token:
+        supervisor_request = urllib.request.Request(
+            "http://supervisor/core/api/",
+            headers={
+                "Authorization": "Bearer " + supervisor_token,
+                "Accept": "application/json",
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(supervisor_request, timeout=4) as response:
+                supervisor_status = response.status
+        except urllib.error.HTTPError as exc:
+            supervisor_status = exc.code
+        except (urllib.error.URLError, TimeoutError, OSError):
+            supervisor_status = None
+        result["supervisor_core_api_http_status"] = supervisor_status
+        result["supervisor_core_api_reachable"] = supervisor_status == 200
+
     if not hostname or parsed.scheme not in ("http", "https"):
         result["error"] = "invalid_configured_url"
         return result
@@ -272,31 +297,6 @@ def ha_connectivity():
         result["haos_port_80_api_reachable"] = status_80 in (200, 401, 403)
     except (urllib.error.URLError, TimeoutError, OSError):
         pass
-    # Test the official Supervisor proxy separately. This privileged internal
-    # credential is diagnostic only and is never used to authorize user tokens.
-    supervisor_token = os.environ.get("SUPERVISOR_TOKEN", "").strip()
-    result["supervisor_token_available"] = bool(supervisor_token)
-    result["supervisor_core_api_http_status"] = None
-    result["supervisor_core_api_reachable"] = False
-    if supervisor_token:
-        supervisor_request = urllib.request.Request(
-            "http://supervisor/core/api/",
-            headers={
-                "Authorization": "Bearer " + supervisor_token,
-                "Accept": "application/json",
-            },
-            method="GET",
-        )
-        try:
-            with urllib.request.urlopen(supervisor_request, timeout=4) as response:
-                supervisor_status = response.status
-        except urllib.error.HTTPError as exc:
-            supervisor_status = exc.code
-        except (urllib.error.URLError, TimeoutError, OSError):
-            supervisor_status = None
-        result["supervisor_core_api_http_status"] = supervisor_status
-        result["supervisor_core_api_reachable"] = supervisor_status == 200
-
     # Home Assistant normally answers 401 to an unauthenticated /api/ request.
     result["api_reachable"] = status in (200, 401, 403)
     return result
