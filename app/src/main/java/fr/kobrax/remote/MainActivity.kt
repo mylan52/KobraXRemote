@@ -3433,7 +3433,7 @@ class MainActivity : Activity() {
                 thread {
                     val chars = pin.toCharArray()
                     val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
-                    val hash = try { deriveSensitivePin(chars, salt) } finally { chars.fill('\\u0000') }
+                    val hash = try { deriveSensitivePin(chars, salt) } finally { chars.fill('\u0000') }
                     val encodedSalt = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP)
                     val encodedHash = android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP)
                     salt.fill(0)
