@@ -2891,7 +2891,8 @@ class MainActivity : Activity() {
         tokenInput.setText(token)
         syncActivePrinterProfileConnection(host, token)
 
-        message("Configuration enregistrée. Le profil actif Home Assistant a également été synchronisé.")
+        buildUi()
+        message("Configuration enregistrée. Les identifiants sont maintenant masqués ; utilise « Modifier » pour les changer.")
 
     }
 
