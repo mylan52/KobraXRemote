@@ -122,6 +122,36 @@ object PrinterHistory {
     }
 
     @Synchronized
+    fun formatMonthlyStatistics(prefs: SharedPreferences, months: Int = 12): String {
+        val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val activePrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        val monthFormat = java.text.SimpleDateFormat("yyyy-MM", Locale.ROOT)
+        val labelFormat = java.text.SimpleDateFormat("MMMM yyyy", Locale.FRANCE)
+        val counts = linkedMapOf<String, IntArray>()
+        val now = java.util.Calendar.getInstance()
+        val cutoff = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, -months + 1); set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis
+        for (i in 0 until events.length()) {
+            val item = events.optJSONObject(i) ?: continue
+            if (item.optString("printer", "Kobra X") != activePrinter) continue
+            val at = item.optLong("at", 0L)
+            if (at < cutoff) continue
+            val key = monthFormat.format(Date(at))
+            val bucket = counts.getOrPut(key) { IntArray(4) }
+            when (item.optString("type")) {
+                "completed" -> bucket[0]++
+                "anomaly", "visual_anomaly" -> bucket[1]++
+                "connection" -> bucket[2]++
+                "filament" -> bucket[3]++
+            }
+        }
+        if (counts.isEmpty()) return "Aucun événement mensuel disponible pour $activePrinter.\nLes statistiques commencent à être alimentées lorsque l'application observe les événements."
+        return counts.entries.sortedByDescending { it.key }.joinToString("\n\n") { (key, values) ->
+            val date = try { labelFormat.format(monthFormat.parse(key) ?: Date()) } catch (_: Exception) { key }
+            "$date\nImpressions terminées : ${values[0]}\nAnomalies : ${values[1]}\nPerte de connexion : ${values[2]}\nAlertes filament : ${values[3]}"
+        } + "\n\nDonnées locales observées par Any Remote ; les événements survenus lorsque la surveillance était désactivée peuvent manquer."
+    }
+
+    @Synchronized
     fun exportJson(prefs: SharedPreferences): String {
         val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
