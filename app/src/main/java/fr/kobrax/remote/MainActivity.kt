@@ -5142,14 +5142,14 @@ class MainActivity : Activity() {
             }
         })
         panel.addView(label("Température de buse (°C)", 13f, Color.DKGRAY, true))
-        val nozzleTemperatureOptions = listOf("Profil par défaut") + (180..260 step 5).map { it.toString() }
+        val nozzleTemperatureOptions = listOf("Automatique (selon le filament)") + (180..260 step 5).map { it.toString() }
         val nozzleTemperature = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, nozzleTemperatureOptions)
             setSelection(nozzleTemperatureOptions.indexOf(prefs.getString("slicer_nozzle_temperature", "Profil par défaut")).coerceAtLeast(0))
         }
         panel.addView(nozzleTemperature)
         panel.addView(label("Température du plateau (°C)", 13f, Color.DKGRAY, true))
-        val bedTemperatureOptions = listOf("Profil par défaut") + (0..110 step 5).map { it.toString() }
+        val bedTemperatureOptions = listOf("Automatique (selon le filament)") + (0..110 step 5).map { it.toString() }
         val bedTemperature = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, bedTemperatureOptions)
             setSelection(bedTemperatureOptions.indexOf(prefs.getString("slicer_bed_temperature", "Profil par défaut")).coerceAtLeast(0))
@@ -5160,7 +5160,7 @@ class MainActivity : Activity() {
         val infill = SeekBar(this).apply { max = 100; progress = prefs.getInt("slicer_infill", 15) }
         panel.addView(infill)
         panel.addView(label("Épaisseur de couche (mm)", 13f, Color.DKGRAY, true))
-        val layerHeights = listOf("Profil par défaut", "0.08", "0.12", "0.16", "0.20", "0.24", "0.28", "0.32")
+        val layerHeights = listOf("Automatique (selon la qualité)", "0.08", "0.12", "0.16", "0.20", "0.24", "0.28", "0.32")
         val layerHeight = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, layerHeights)
             setSelection(layerHeights.indexOf(prefs.getString("slicer_layer_height", "Profil par défaut")).coerceAtLeast(0))
@@ -5615,9 +5615,9 @@ class MainActivity : Activity() {
                 val supportSpacingValue = prefs.getInt("slicer_support_spacing_tenths", 25) / 10.0
                 val options = JSONObject().put("process", processName).put("filament", filamentName)
                     .put("infill", infillValue).put("plate", 0)
-                    .put("nozzle_temperature", if (nozzleTemperatureValue == "Profil par défaut") JSONObject.NULL else nozzleTemperatureValue.toInt())
-                    .put("bed_temperature", if (bedTemperatureValue == "Profil par défaut") JSONObject.NULL else bedTemperatureValue.toInt())
-                    .put("layer_height", if (layerHeightValue == "Profil par défaut") JSONObject.NULL else layerHeightValue.toDouble())
+                    .put("nozzle_temperature", if (nozzleTemperatureValue == "Automatique (selon le filament)") JSONObject.NULL else nozzleTemperatureValue.toInt())
+                    .put("bed_temperature", if (bedTemperatureValue == "Automatique (selon le filament)") JSONObject.NULL else bedTemperatureValue.toInt())
+                    .put("layer_height", if (layerHeightValue == "Automatique (selon la qualité)") JSONObject.NULL else layerHeightValue.toDouble())
                     .put("infill_pattern", infillPatternValue)
                     .put("wall_loops", wallLoopsValue)
                     .put("top_shell_layers", topLayersValue)
