@@ -702,7 +702,8 @@ class MainActivity : Activity() {
                 } ?: throw IOException("Fichier inaccessible.")
                 val plain = ProfileBackup.decrypt(encrypted, password)
                 val backup = JSONObject(String(plain, Charsets.UTF_8))
-                if (backup.optString("format") != "kxremote-profile-backup-v1") throw IOException("Version de sauvegarde non reconnue.")
+                val backupFormat = backup.optString("format")
+                if (backupFormat !in setOf("kxremote-profile-backup-v1", "kxremote-profile-backup-v2")) throw IOException("Version de sauvegarde non reconnue.")
                 val profiles = backup.optJSONArray("printer_profiles") ?: throw IOException("Profils absents de la sauvegarde.")
                 if (profiles.length() > 12) throw IOException("La sauvegarde contient plus de 12 profils.")
                 for (i in 0 until profiles.length()) {
@@ -715,21 +716,64 @@ class MainActivity : Activity() {
                     if (name.isBlank() || !isAllowedHomeAssistantUrl(ha) || haToken.isBlank()) throw IOException("Profil ${i + 1} invalide : configuration Home Assistant.")
                     if ((slicer.isNotBlank() && !isAllowedSlicerUrl(slicer)) || (slicerToken.isNotBlank() && slicerToken.length < 32) || (slicer.isNotBlank() != slicerToken.isNotBlank())) throw IOException("Profil ${i + 1} invalide : configuration slicer.")
                 }
-                val inventory = backup.optJSONArray("filament_inventory") ?: org.json.JSONArray()
+                val inventory = backup.optJSONArray("filament_inventory") ?: JSONArray()
+                val appData = backup.optJSONObject("app_data") ?: JSONObject()
+                val transformData = backup.optJSONArray("transform_history") ?: JSONArray()
+                val categories = arrayOf(
+                    "Profils imprimantes et connexions",
+                    "Stock de filaments",
+                    "Projets et accessoires",
+                    "Fiches techniques, coûts et comparaisons",
+                    "Historique d'impression et télémétrie",
+                    "Historique des transformations 3D"
+                )
                 runOnUiThread {
-                    android.app.AlertDialog.Builder(this).setTitle("Restaurer la sauvegarde ?")
-                        .setMessage(profiles.length().toString() + " profil(s) imprimante et " + inventory.length() + " bobine(s) seront importés. Les profils et stocks actuels seront remplacés.")
-                        .setNegativeButton("Annuler", null).setPositiveButton("Restaurer") { _, _ ->
-                            prefs.edit().putString("printer_profiles", profiles.toString())
-                                .putString("filament_inventory", inventory.toString())
-                                .putString("active_printer_profile", backup.optString("active_printer_profile"))
-                                .putString("host", backup.optString("host"))
-                                .putString("token", backup.optString("token"))
-                                .putString("slicer_url", backup.optString("slicer_url"))
-                                .putString("slicer_token", backup.optString("slicer_token")).apply()
-                            host = backup.optString("host", host)
+                    val selected = BooleanArray(categories.size) { true }
+                    android.app.AlertDialog.Builder(this).setTitle("Restaurer une sauvegarde")
+                        .setMessage("Choisis les catégories à restaurer. Les catégories non cochées resteront inchangées sur le téléphone.")
+                        .setMultiChoiceItems(categories, selected) { _, which, checked -> selected[which] = checked }
+                        .setNegativeButton("Annuler", null).setPositiveButton("Restaurer la sélection") { _, _ ->
+                            if (!selected.any { it }) {
+                                message("Aucune catégorie sélectionnée.")
+                                return@setPositiveButton
+                            }
+                            val edit = prefs.edit()
+                            if (selected[0]) {
+                                edit.putString("printer_profiles", profiles.toString())
+                                    .putString("active_printer_profile", backup.optString("active_printer_profile"))
+                                    .putString("host", backup.optString("host"))
+                                    .putString("token", backup.optString("token"))
+                                    .putString("slicer_url", backup.optString("slicer_url"))
+                                    .putString("slicer_token", backup.optString("slicer_token"))
+                                host = backup.optString("host", host)
+                            }
+                            if (selected[1]) edit.putString("filament_inventory", inventory.toString())
+                            if (selected[2]) {
+                                listOf("anyremote_projects_v1", "anyremote_accessories_v1").forEach { key ->
+                                    if (appData.has(key)) edit.putString(key, appData.optString(key, "[]"))
+                                }
+                            }
+                            if (selected[3]) {
+                                val keys = appData.keys()
+                                while (keys.hasNext()) {
+                                    val key = keys.next()
+                                    if (key.startsWith("printer_specs_v1_") || key in setOf("print_cost_estimates_v1", "print_time_comparisons_v1")) {
+                                        edit.putString(key, appData.optString(key, "{}"))
+                                    }
+                                }
+                            }
+                            if (selected[4]) {
+                                listOf("printer_event_history", "printer_telemetry_history").forEach { key ->
+                                    if (appData.has(key)) edit.putString(key, appData.optString(key, "[]"))
+                                }
+                            }
+                            edit.apply()
+                            if (selected[5]) {
+                                getSharedPreferences("anyremote_model_transform_history", MODE_PRIVATE).edit()
+                                    .putString("items", transformData.toString()).apply()
+                            }
                             buildUi(); refresh()
-                            message("Sauvegarde restaurée. Vérifie la connexion Home Assistant.")
+                            message("Catégories sélectionnées restaurées. Vérifie les connexions et les données restaurées.")
                         }.show()
                 }
             } catch (e: Exception) { runOnUiThread { message("Import impossible : ${e.message}") } }
@@ -3504,16 +3548,26 @@ class MainActivity : Activity() {
             if (resultCode == Activity.RESULT_OK && destination != null && password != null) {
                 thread {
                     try {
+                        val appData = JSONObject()
+                        val includedKeys = setOf("anyremote_projects_v1", "anyremote_accessories_v1", "print_cost_estimates_v1",
+                            "print_time_comparisons_v1", "printer_event_history", "printer_telemetry_history")
+                        for ((key, value) in prefs.all) {
+                            if ((key in includedKeys || key.startsWith("printer_specs_v1_")) && value is String) appData.put(key, value)
+                        }
+                        val transformHistory = getSharedPreferences("anyremote_model_transform_history", MODE_PRIVATE)
+                            .getString("items", "[]") ?: "[]"
                         val backup = JSONObject()
-                            .put("format", "kxremote-profile-backup-v1")
+                            .put("format", "kxremote-profile-backup-v2")
                             .put("created_at", System.currentTimeMillis())
-                            .put("printer_profiles", org.json.JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]"))
+                            .put("printer_profiles", JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]"))
                             .put("active_printer_profile", prefs.getString("active_printer_profile", ""))
                             .put("host", prefs.getString("host", ""))
                             .put("token", prefs.getString("token", ""))
                             .put("slicer_url", prefs.getString("slicer_url", ""))
                             .put("slicer_token", prefs.getString("slicer_token", ""))
-                            .put("filament_inventory", org.json.JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]"))
+                            .put("filament_inventory", JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]"))
+                            .put("app_data", appData)
+                            .put("transform_history", JSONArray(transformHistory))
                         val encrypted = ProfileBackup.encrypt(backup.toString().toByteArray(Charsets.UTF_8), password)
                         contentResolver.openOutputStream(destination)?.use { it.write(encrypted) }
                             ?: throw IOException("Destination de sauvegarde inaccessible.")
