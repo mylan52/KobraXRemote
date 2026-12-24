@@ -3034,19 +3034,47 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setSingleLine(true)
         }
+        val lockIcon = TextView(this).apply {
+            text = "🔒"
+            textSize = 42f
+            gravity = Gravity.CENTER
+            contentDescription = "Commandes verrouillées"
+            setPadding(0, 4, 0, 12)
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(12, 4, 12, 4)
+            addView(lockIcon, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(pin, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+        }
         val dialog = android.app.AlertDialog.Builder(this).setTitle("Commande protégée")
-            .setMessage("Saisis ton code pour autoriser les commandes sensibles pendant 60 secondes.")
-            .setView(pin).setNegativeButton("Annuler", null).setPositiveButton("Déverrouiller", null).create()
+            .setMessage("Saisis ton code pour déverrouiller les commandes sensibles pendant 60 secondes.")
+            .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Déverrouiller", null).create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = pin.text.toString().toCharArray()
                 if (verifySensitivePin(value)) {
                     sensitiveUnlockUntil = System.currentTimeMillis() + 60_000L
-                    dialog.dismiss()
-                    onUnlocked()
+                    animateLockTransition(lockIcon, unlocked = true) {
+                        if (!isFinishing && !isDestroyed) {
+                            dialog.dismiss()
+                            onUnlocked()
+                        }
+                    }
                 } else {
                     pin.text?.clear()
                     message("Code incorrect. Aucune commande envoyée.")
+                    lockIcon.animate().cancel()
+                    lockIcon.animate().rotation(-12f).setDuration(70).withEndAction {
+                        lockIcon.animate().rotation(12f).setDuration(70).withEndAction {
+                            lockIcon.animate().rotation(0f).setDuration(70).start()
+                        }.start()
+                    }.start()
                 }
             }
         }
@@ -3083,6 +3111,17 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setSingleLine(true)
         }
+        val lockIcon = TextView(this).apply {
+            text = "🔓"
+            textSize = 42f
+            gravity = Gravity.CENTER
+            contentDescription = "Verrouillage désactivé"
+            setPadding(0, 4, 0, 12)
+        }
+        panel.gravity = Gravity.CENTER_HORIZONTAL
+        panel.addView(lockIcon, 0, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
         panel.addView(first)
         panel.addView(second)
         val dialog = android.app.AlertDialog.Builder(this).setTitle("Activer le verrouillage")
@@ -3110,11 +3149,34 @@ class MainActivity : Activity() {
                     .putString("sensitive_pin_hash", encodedHash)
                     .apply()
                 sensitiveUnlockUntil = 0L
-                dialog.dismiss()
+                animateLockTransition(lockIcon, unlocked = false) {
+                    if (!isFinishing && !isDestroyed) dialog.dismiss()
+                }
                 message("Verrouillage activé. Le code sera demandé pour les commandes sensibles.")
             }
         }
         dialog.show()
+    }
+
+    private fun animateLockTransition(icon: TextView, unlocked: Boolean, onEnd: () -> Unit) {
+        icon.animate().cancel()
+        icon.animate()
+            .scaleX(0.15f)
+            .scaleY(0.15f)
+            .rotationY(90f)
+            .setDuration(150L)
+            .withEndAction {
+                icon.text = if (unlocked) "🔓" else "🔒"
+                icon.contentDescription = if (unlocked) "Commandes déverrouillées" else "Commandes verrouillées"
+                icon.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .rotationY(0f)
+                    .setDuration(220L)
+                    .withEndAction(onEnd)
+                    .start()
+            }
+            .start()
     }
 
     private fun toggleOfflineMode() {
