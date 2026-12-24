@@ -209,7 +209,7 @@ class MainActivity : Activity() {
             }
         }
         header.addView(printerIcon)
-        header.addView(label("Any Remote", if (tabletMode) 26f else 22f, paletteText(), true))
+        header.addView(label("Any control", if (tabletMode) 26f else 22f, paletteText(), true))
         header.setPadding(if (tabletMode) 32 else 20, 12, if (tabletMode) 32 else 20, 4)
         shell.addView(header)
         val subtitle = label("Contrôle local · Home Assistant + Tailscale", 12f, Color.LTGRAY)
@@ -273,7 +273,7 @@ class MainActivity : Activity() {
             setPadding(18, 18, 18, 18)
             background = roundedBackground(paletteSurface(), 14f, if (darkTheme) Color.rgb(45, 61, 82) else Color.rgb(215, 224, 236))
         }
-        versionCard.addView(label("Any Remote", 19f, paletteText(), true))
+        versionCard.addView(label("Any control", 19f, paletteText(), true))
         versionCard.addView(label("Version actuellement installée", 12f, paletteMuted()).apply {
             setPadding(0, 12, 0, 3)
         })
@@ -900,7 +900,7 @@ class MainActivity : Activity() {
             "\n4. Bobines filament : " + inventory + " enregistrée(s)" +
             "\n5. Surveillance : " + (if (monitorActive) "activée" else "désactivée") +
             "\n\nLes étapes sont indépendantes. Les identifiants restent dans le stockage chiffré Android."
-        android.app.AlertDialog.Builder(this).setTitle("Assistant Any Remote").setMessage(summary)
+        android.app.AlertDialog.Builder(this).setTitle("Assistant Any control").setMessage(summary)
             .setItems(arrayOf("Configurer Home Assistant", "Configurer le slicer", "Gérer les imprimantes", "Gérer le stock filament", "Activer / désactiver la surveillance")) { _, choice ->
                 when (choice) {
                     0 -> showHomeAssistantConfigDialog()
@@ -2116,7 +2116,7 @@ class MainActivity : Activity() {
                 sourceEntity.isNotBlank() ->
                     "Source cumulative Home Assistant : $sourceEntity. Ce compteur total est prioritaire sur les autres sources."
                 jobTimeEntity.isNotBlank() ->
-                    "Source automatique : $jobTimeEntity. L'intégration Anycubic fournit le temps écoulé de chaque impression ; Any Remote additionne les différences entre relevés pour construire un compteur cumulatif. La surveillance en arrière-plan doit rester active."
+                    "Source automatique : $jobTimeEntity. L'intégration Anycubic fournit le temps écoulé de chaque impression ; Any control additionne les différences entre relevés pour construire un compteur cumulatif. La surveillance en arrière-plan doit rester active."
                 else ->
                     "Suivi estimé : les heures sont additionnées entre les relevés où Home Assistant confirme une impression. La surveillance en arrière-plan doit rester active."
             },
@@ -2637,7 +2637,7 @@ class MainActivity : Activity() {
 
     private fun showPrinterHistory() {
         val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Exporter historique JSON", "Effacer historique", "Statistiques mensuelles", "Rapport de la dernière impression")
-        android.app.AlertDialog.Builder(this).setTitle("Historique local Any Remote")
+        android.app.AlertDialog.Builder(this).setTitle("Historique local Any control")
             .setItems(choices) { _, selected ->
                 when (selected) {
                     0 -> android.app.AlertDialog.Builder(this).setTitle("Statistiques observées")
@@ -2748,12 +2748,12 @@ class MainActivity : Activity() {
             runOnUiThread {
                 val safeReport = report.toString()
                 pendingDiagnosticsReport = safeReport
-                android.app.AlertDialog.Builder(this).setTitle("Diagnostic Any Remote").setMessage(safeReport)
+                android.app.AlertDialog.Builder(this).setTitle("Diagnostic Any control").setMessage(safeReport)
                     .setNegativeButton("Fermer", null)
                     .setPositiveButton("Exporter") { _, _ -> exportDiagnosticsReport(safeReport) }
                     .setNeutralButton("Copier") { _, _ ->
                         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic Any Remote", safeReport))
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic Any control", safeReport))
                         message("Rapport copié sans les jetons d’authentification.")
                     }.show()
                 PrinterHistory.recordEvent(prefs, "diagnostic", "Diagnostic réseau exécuté.")
@@ -6826,7 +6826,7 @@ class MainActivity : Activity() {
                     if (compareVersions(remoteVersion, BuildConfig.VERSION_NAME) > 0) {
                         runOnUiThread { showUpdateAvailable(release, remoteVersion) }
                     } else if (showUpToDate) {
-                        showUpdateStatus("Application à jour", "Any Remote est à jour (version ${BuildConfig.VERSION_NAME}).")
+                        showUpdateStatus("Application à jour", "Any control est à jour (version ${BuildConfig.VERSION_NAME}).")
                     }
                 }
             } catch (e: Exception) {
@@ -6865,7 +6865,7 @@ class MainActivity : Activity() {
             val value = release.optString(key, "").trim()
             return value.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
         }
-        val title = releaseText("name") ?: "Any Remote $version"
+        val title = releaseText("name") ?: "Any control $version"
         val notes = releaseText("body") ?: "Aucune note de version fournie."
         android.app.AlertDialog.Builder(this)
             .setTitle("Mise à jour disponible")
@@ -6938,7 +6938,7 @@ class MainActivity : Activity() {
                         checksumUrl = asset.optString("browser_download_url")
                     }
                 }
-                val selectedApkUrl = apkUrl ?: throw IOException("APK Any Remote introuvable dans les fichiers de cette version.")
+                val selectedApkUrl = apkUrl ?: throw IOException("APK Any control introuvable dans les fichiers de cette version.")
                 val selectedChecksumUrl = checksumUrl ?: throw IOException("Fichier SHA-256 absent : téléchargement refusé par sécurité.")
                 updateDownloadStatus("Téléchargement de l’application… Cela peut prendre quelques instants.")
                 val apkRequest = Request.Builder().url(selectedApkUrl).header("User-Agent", "AnyRemote-Android").build()
@@ -6989,7 +6989,7 @@ class MainActivity : Activity() {
             val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
                 .setData(Uri.parse("package:$packageName"))
             startActivity(intent)
-            message("Autorise Any Remote à installer cette mise à jour, puis reviens dans l’application et relance le téléchargement.")
+            message("Autorise Any control à installer cette mise à jour, puis reviens dans l’application et relance le téléchargement.")
             return
         }
         try {
