@@ -4553,15 +4553,19 @@ class MainActivity : Activity() {
     private fun showSlicerSettings() {
         if (isOfflineMode()) { message("Mode hors ligne : les profils du slicer ne peuvent pas être actualisés."); return }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 12, 32, 8) }
-        val url = EditText(this).apply {
-            hint = "URL du slicer sur le Pi"; setSingleLine(true)
-            val savedUrl = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
-            val suggestedUrl = suggestedSlicerUrl()
-            setText(if (savedUrl.isBlank() || savedUrl == "http://100.119.86.121:8098") suggestedUrl else savedUrl)
+        // L'adresse du service reste stockée en interne ; l'interface affiche
+        // uniquement l'état de connexion pour éviter d'exposer l'URL technique.
+        val savedUrl = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
+        val base = if (savedUrl.isBlank() || savedUrl == "http://100.119.86.121:8098") {
+            suggestedSlicerUrl()
+        } else {
+            savedUrl
         }
-        panel.addView(label("Adresse du service Raspberry Pi", 13f, Color.DKGRAY, true))
-        panel.addView(url)
-        panel.addView(label("Authentification : jeton Home Assistant déjà enregistré", 12f, Color.GRAY))
+        val haTokenAvailable = !(prefs.getString("token", "") ?: "").isBlank()
+        val slicerConnected = haTokenAvailable && isAllowedSlicerUrl(base)
+        panel.addView(label("Connexion au slicer", 13f, Color.DKGRAY, true))
+        panel.addView(label(if (slicerConnected) "Connecté" else "Non connecté", 14f, if (slicerConnected) Color.rgb(35, 155, 90) else Color.RED, true))
+        panel.addView(label("Authentification Home Assistant automatique", 12f, Color.GRAY))
         panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
         val defaultProcesses = listOf("0.08mm Standard", "0.12mm High Quality", "0.12mm Standard", "0.16mm High Quality", "0.16mm Standard", "0.20mm High Quality", "0.20mm Standard", "0.24mm Standard", "0.28mm Standard")
         val processNames = mutableListOf<String>().apply {
@@ -4587,7 +4591,6 @@ class MainActivity : Activity() {
         }
         panel.addView(filament)
         panel.addView(action("Actualiser les profils officiels Kobra X", false) {
-            val base = url.text.toString().trim().trimEnd('/')
             val apiToken = prefs.getString("token", "") ?: ""
             if (!isAllowedSlicerUrl(base) || apiToken.isBlank()) {
                 message("Connecte-toi à Home Assistant et vérifie l’adresse du slicer.")
@@ -4829,7 +4832,6 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this).setTitle("Slicer Kobra X – Raspberry Pi")
             .setView(panel).setNegativeButton("Annuler", null)
             .setPositiveButton("Choisir le modèle") { _, _ ->
-                val base = url.text.toString().trim().trimEnd('/')
                 val apiToken = prefs.getString("token", "") ?: ""
                 if (!isAllowedSlicerUrl(base) || apiToken.isBlank()) {
                     message("URL refusée : utilise une IPv4 privée ou Tailscale sur le port 8098 et connecte-toi à Home Assistant.");
