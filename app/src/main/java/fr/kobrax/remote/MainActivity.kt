@@ -2103,6 +2103,7 @@ class MainActivity : Activity() {
             var failures = 0
             var printerOffline = false
             fields.forEach { (fieldLabel, entity) ->
+                if (printerOffline && fieldLabel != "État") return@forEach
                 try {
                     val entityId = entity ?: throw IOException("entité non configurée")
                     http.newCall(request("/api/states/$entityId")).execute().use { response ->
