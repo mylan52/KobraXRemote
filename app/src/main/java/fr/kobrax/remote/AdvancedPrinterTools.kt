@@ -28,7 +28,7 @@ object AdvancedPrinterTools {
             "Détecter les entités Home Assistant", "Calculer le coût d'une impression",
             "Comparer temps estimé et temps réel", "Rapports et dernières impressions",
             "Historique des versions de l'application", "Historique des transformations 3D", "Historique des coûts",
-            "Historique des comparaisons de durée", "Détecter les appareils Anycubic sur le réseau local", "Comparer les fiches techniques des imprimantes"
+            "Historique des comparaisons de durée", "Détecter les appareils Anycubic sur le réseau local", "Comparer les fiches techniques des imprimantes")
         AlertDialog.Builder(activity).setTitle("Outils avancés · " + (profile?.optString("name").orEmpty().ifBlank { "Imprimante" }))
             .setItems(actions) { _, index ->
                 when (index) {
