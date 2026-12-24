@@ -120,7 +120,7 @@ object AdvancedPrinterTools {
         }
         fun keyFor(name: String, model: AnycubicPrinterModel?) =
             SPECS_PREFIX + profileKey(JSONObject().put("name", name), model)
-        val report = rows.joinToString("\\n\\n") { profile ->
+        val report = rows.joinToString("\n\n") { profile ->
             val name = profile.optString("name").ifBlank { "Imprimante" }
             val model = AnycubicPrinterCatalog.find(profile.optString("model_id")) ?: AnycubicPrinterCatalog.infer(
                 profile.optString("model_name").ifBlank { name }
@@ -129,19 +129,19 @@ object AdvancedPrinterTools {
             val defaults = AnycubicTechnicalSpecs.forModel(model?.id)
             fun value(key: String, fallback: String = "") = saved.optString(key).ifBlank { fallback }.ifBlank { "Non renseigné" }
             buildString {
-                append(name).append(" · ").append(model?.name ?: profile.optString("model_name", "Modèle personnalisé")).append("\\n")
-                append("Technologie : ").append(if ((model?.technology ?: profile.optString("printer_type")) == "resin") "Résine" else "FDM").append("\\n")
+                append(name).append(" · ").append(model?.name ?: profile.optString("model_name", "Modèle personnalisé")).append("\n")
+                append("Technologie : ").append(if ((model?.technology ?: profile.optString("printer_type")) == "resin") "Résine" else "FDM").append("\n")
                 append("Volume : ").append(value("volume_x", defaults?.x.orEmpty())).append(" × ")
                     .append(value("volume_y", defaults?.y.orEmpty())).append(" × ")
-                    .append(value("volume_z", defaults?.z.orEmpty())).append(" mm\\n")
+                    .append(value("volume_z", defaults?.z.orEmpty())).append(" mm\n")
                 append(if (model?.technology == "resin") "Résolution XY / couche : " else "Buse : ")
-                    .append(value("nozzle", defaults?.nozzle.orEmpty())).append("\\n")
-                append("Matériaux : ").append(value("materials", defaults?.materials.orEmpty())).append("\\n")
+                    .append(value("nozzle", defaults?.nozzle.orEmpty())).append("\n")
+                append("Matériaux : ").append(value("materials", defaults?.materials.orEmpty())).append("\n")
                 append("Vitesse : ").append(value("speed", defaults?.speed.orEmpty()))
             }
         }
         AlertDialog.Builder(activity).setTitle("Comparaison des imprimantes")
-            .setMessage(report + "\\n\\nLes données personnalisées sont prioritaires ; les caractéristiques constructeur absentes restent indiquées comme non renseignées.")
+            .setMessage(report + "\n\nLes données personnalisées sont prioritaires ; les caractéristiques constructeur absentes restent indiquées comme non renseignées.")
             .setPositiveButton("Fermer", null).show()
     }
 
