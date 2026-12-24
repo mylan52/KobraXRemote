@@ -28,7 +28,7 @@ if ($octets[0] -ne 100 -or $octets[1] -lt 64 -or $octets[1] -gt 127) {
     throw "Adresse refusée : le transfert de clé privée est autorisé uniquement vers une adresse Tailscale (100.64.0.0/10)."
 }
 $api = $uri.GetLeftPart([System.UriPartial]::Authority)
-$secureToken = Read-Host "Jeton API du module Kobra X Slicer" -AsSecureString
+$secureToken = Read-Host "Jeton longue durée Home Assistant (le même que dans Any Remote)" -AsSecureString
 $ptr = [IntPtr]::Zero
 $token = $null
 try {
