@@ -423,6 +423,20 @@ class PrinterMonitorService : Service() {
             try {
                 val current = state("sensor.anycubic_kobra_x_status", host, token)
                 if (!polling) return@thread
+                val normalizedStatus = current.trim().lowercase()
+                if (normalizedStatus in setOf("unavailable", "unknown", "none", "offline", "disconnected", "—", "")) {
+                    // HA API is reachable, but the printer status entity is unavailable.
+                    // Do not interpret this as a completed print or expose a false 0% progress.
+                    prefs.edit()
+                        .putString("monitor_service_last_state", "unavailable")
+                        .putBoolean("monitor_service_has_baseline", false)
+                        .putBoolean("monitor_service_connected", true)
+                        .putBoolean("monitor_service_seen_connection", true)
+                        .apply()
+                    KobraStatusWidget.updateWidgets(this, "Imprimante éteinte ou hors ligne", 0)
+                    updateForeground("Imprimante éteinte ou hors ligne")
+                    return@thread
+                }
                 syncAceSlotInventory(host, token)
                 if (!polling) return@thread
                 val previous = prefs.getString("monitor_service_last_state", "")?.lowercase().orEmpty()
