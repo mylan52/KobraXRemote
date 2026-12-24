@@ -73,8 +73,8 @@ object AdvancedPrinterTools {
             if (isResin) "Non renseigné" else "Ex. 0,4", if (isResin) "MSLA / LCD monochrome" else defaults?.nozzle.orEmpty())
         val materials = field(if (isResin) "Résines compatibles" else "Matériaux compatibles confirmés", "materials",
             "À confirmer dans la documentation", defaults?.materials.orEmpty())
-        val nozzleTemp = field(if (isResin) "Résolution XY" else "Température maximale buse (°C)", "nozzle_temp", "Non renseigné", defaults?.nozzleTemp ?: defaults?.resolution.orEmpty())
-        val bedTemp = field(if (isResin) "Hauteur de couche (mm)" else "Température maximale plateau (°C)", "bed_temp", "Non renseigné", defaults?.bedTemp ?: defaults?.layerHeight.orEmpty())
+        val nozzleTemp = field(if (isResin) "Résolution XY" else "Température maximale buse (°C)", "nozzle_temp", "Non renseigné", defaults?.nozzleTemp?.ifBlank { defaults.resolution }.orEmpty())
+        val bedTemp = field(if (isResin) "Hauteur de couche (mm)" else "Température maximale plateau (°C)", "bed_temp", "Non renseigné", defaults?.bedTemp?.ifBlank { defaults.layerHeight }.orEmpty())
         val speed = field(if (isResin) "Vitesse maximale (mm/h)" else "Vitesse maximale (mm/s)", "speed", "Non renseigné", defaults?.speed.orEmpty())
         val firmware = field("Version firmware", "firmware", "Facultatif")
         val accessories = field("Accessoires / options", "accessories", "ACE, caméra, etc.")
