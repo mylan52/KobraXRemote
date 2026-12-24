@@ -2184,14 +2184,14 @@ class MainActivity : Activity() {
         val safeMinutes = minutes?.takeIf { it in 0L..100_000L } ?: return "—"
         val now = java.time.LocalDateTime.now()
         val finish = now.plusMinutes(safeMinutes)
-        val clock = finish.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        val finishClock = finish.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
         val dateLabel = if (finish.toLocalDate() != now.toLocalDate()) " demain" else ""
         val duration = when {
             safeMinutes >= 1440 -> "${safeMinutes / 1440} j ${(safeMinutes % 1440) / 60} h"
             safeMinutes >= 60 -> "${safeMinutes / 60} h ${safeMinutes % 60} min"
             else -> "$safeMinutes min"
         }
-        return "$clock$dateLabel · dans $duration"
+        return "$finishClock$dateLabel · dans $duration"
     }
     private fun showPrinterHealth() {
         if (isOfflineMode()) {
