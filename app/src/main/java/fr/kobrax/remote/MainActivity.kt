@@ -3282,37 +3282,63 @@ class MainActivity : Activity() {
             unlockButton.setOnClickListener {
                 if (!unlockButton.isEnabled) return@setOnClickListener
                 val value = pin.text.toString().toCharArray()
-                if (verifySensitivePin(value)) {
-                    sensitiveUnlockUntil = System.currentTimeMillis() + 60_000L
-                    pin.isEnabled = false
-                    unlockButton.isEnabled = false
-                    unlockButton.text = "Déverrouillage…"
-                    lockStatus.text = "Code accepté · déverrouillage en cours…"
-                    lockStatus.setTextColor(android.graphics.Color.rgb(76, 201, 120))
-                    lockStatus.alpha = 0f
-                    lockStatus.animate().alpha(1f).setDuration(180L).start()
-                    panel.animate().cancel()
-                    panel.scaleX = 0.97f
-                    panel.scaleY = 0.97f
-                    panel.animate().scaleX(1.02f).scaleY(1.02f).setDuration(150L)
-                        .withEndAction {
-                            panel.animate().scaleX(1f).scaleY(1f).setDuration(170L).start()
-                        }.start()
-                    animateLockTransition(lockIcon, unlocked = true) {
-                        if (!isFinishing && !isDestroyed) {
-                            dialog.dismiss()
-                            onUnlocked()
+                pin.isEnabled = false
+                unlockButton.isEnabled = false
+                unlockButton.text = "Vérification…"
+                lockStatus.text = "Vérification du code…"
+                lockStatus.setTextColor(paletteAccent())
+                lockStatus.alpha = 1f
+                // Start visible feedback before the expensive PBKDF2 calculation.
+                panel.animate().cancel()
+                panel.scaleX = 0.97f
+                panel.scaleY = 0.97f
+                panel.animate().scaleX(1.025f).scaleY(1.025f).setDuration(170L)
+                    .withEndAction {
+                        panel.animate().scaleX(1f).scaleY(1f).setDuration(170L).start()
+                    }.start()
+                lockIcon.animate().cancel()
+                lockIcon.animate().rotationBy(8f).setDuration(120L).withEndAction {
+                    lockIcon.animate().rotation(0f).setDuration(120L).start()
+                }.start()
+
+                thread {
+                    val valid = verifySensitivePin(value)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        if (valid) {
+                            sensitiveUnlockUntil = System.currentTimeMillis() + 60_000L
+                            lockStatus.text = "Code accepté · déverrouillage…"
+                            lockStatus.setTextColor(android.graphics.Color.rgb(76, 201, 120))
+                            unlockButton.text = "Déverrouillage…"
+                            panel.animate().cancel()
+                            panel.scaleX = 0.97f
+                            panel.scaleY = 0.97f
+                            panel.animate().scaleX(1.02f).scaleY(1.02f).setDuration(150L)
+                                .withEndAction {
+                                    panel.animate().scaleX(1f).scaleY(1f).setDuration(170L).start()
+                                }.start()
+                            animateLockTransition(lockIcon, unlocked = true) {
+                                if (!isFinishing && !isDestroyed) {
+                                    dialog.dismiss()
+                                    onUnlocked()
+                                }
+                            }
+                        } else {
+                            pin.isEnabled = true
+                            unlockButton.isEnabled = true
+                            unlockButton.text = "Déverrouiller"
+                            lockStatus.text = "Code incorrect · réessaie."
+                            lockStatus.setTextColor(android.graphics.Color.rgb(235, 90, 90))
+                            pin.text?.clear()
+                            message("Code incorrect. Aucune commande envoyée.")
+                            lockIcon.animate().cancel()
+                            lockIcon.animate().rotation(-12f).setDuration(70).withEndAction {
+                                lockIcon.animate().rotation(12f).setDuration(70).withEndAction {
+                                    lockIcon.animate().rotation(0f).setDuration(70).start()
+                                }.start()
+                            }.start()
                         }
                     }
-                } else {
-                    pin.text?.clear()
-                    message("Code incorrect. Aucune commande envoyée.")
-                    lockIcon.animate().cancel()
-                    lockIcon.animate().rotation(-12f).setDuration(70).withEndAction {
-                        lockIcon.animate().rotation(12f).setDuration(70).withEndAction {
-                            lockIcon.animate().rotation(0f).setDuration(70).start()
-                        }.start()
-                    }.start()
                 }
             }
         }
@@ -3356,41 +3382,79 @@ class MainActivity : Activity() {
             contentDescription = "Verrouillage désactivé"
             setPadding(0, 4, 0, 12)
         }
+        val setupStatus = TextView(this).apply {
+            text = "Prêt à enregistrer le code"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(paletteMuted())
+            setPadding(0, 0, 0, 10)
+        }
         panel.gravity = Gravity.CENTER_HORIZONTAL
         panel.addView(lockIcon, 0, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
+        panel.addView(setupStatus)
         panel.addView(first)
         panel.addView(second)
         val dialog = android.app.AlertDialog.Builder(this).setTitle("Activer le verrouillage")
             .setMessage("Le code est stocké sous forme dérivée dans le stockage chiffré Android. Il sera demandé avant les commandes sensibles. Il ne peut pas être récupéré : son changement ou sa désactivation exige le code actuel.")
             .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Enregistrer", null).create()
         dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val saveButton = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            saveButton.setOnClickListener {
+                if (!saveButton.isEnabled) return@setOnClickListener
                 val pin = first.text.toString()
                 val confirm = second.text.toString()
                 if (!pin.matches(Regex("^[0-9]{6,12}$")) || pin != confirm) {
+                    setupStatus.text = "Les deux codes doivent être identiques (6 à 12 chiffres)."
+                    setupStatus.setTextColor(android.graphics.Color.rgb(235, 90, 90))
                     message("Le code doit contenir 6 à 12 chiffres identiques dans les deux champs.")
                     return@setOnClickListener
                 }
-                val chars = pin.toCharArray()
-                val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
-                val hash = try { deriveSensitivePin(chars, salt) } finally { chars.fill('\u0000') }
-                val encodedSalt = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP)
-                val encodedHash = android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP)
-                salt.fill(0)
-                hash.fill(0)
-                first.text?.clear()
-                second.text?.clear()
-                prefs.edit()
-                    .putString("sensitive_pin_salt", encodedSalt)
-                    .putString("sensitive_pin_hash", encodedHash)
-                    .apply()
-                sensitiveUnlockUntil = 0L
-                animateLockTransition(lockIcon, unlocked = false) {
-                    if (!isFinishing && !isDestroyed) dialog.dismiss()
+                saveButton.isEnabled = false
+                saveButton.text = "Enregistrement…"
+                first.isEnabled = false
+                second.isEnabled = false
+                setupStatus.text = "Enregistrement sécurisé du code…"
+                setupStatus.setTextColor(paletteAccent())
+                // Give immediate visual feedback, then derive the PIN off the UI thread.
+                panel.animate().cancel()
+                panel.scaleX = 0.97f
+                panel.scaleY = 0.97f
+                panel.animate().scaleX(1.025f).scaleY(1.025f).setDuration(170L)
+                    .withEndAction {
+                        panel.animate().scaleX(1f).scaleY(1f).setDuration(170L).start()
+                    }.start()
+                lockIcon.animate().cancel()
+                lockIcon.animate().rotationBy(-8f).setDuration(120L).withEndAction {
+                    lockIcon.animate().rotation(0f).setDuration(120L).start()
+                }.start()
+
+                thread {
+                    val chars = pin.toCharArray()
+                    val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+                    val hash = try { deriveSensitivePin(chars, salt) } finally { chars.fill('\\u0000') }
+                    val encodedSalt = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP)
+                    val encodedHash = android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP)
+                    salt.fill(0)
+                    hash.fill(0)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        first.text?.clear()
+                        second.text?.clear()
+                        prefs.edit()
+                            .putString("sensitive_pin_salt", encodedSalt)
+                            .putString("sensitive_pin_hash", encodedHash)
+                            .apply()
+                        sensitiveUnlockUntil = 0L
+                        setupStatus.text = "Code enregistré · activation…"
+                        setupStatus.setTextColor(android.graphics.Color.rgb(76, 201, 120))
+                        animateLockTransition(lockIcon, unlocked = false) {
+                            if (!isFinishing && !isDestroyed) dialog.dismiss()
+                        }
+                        message("Verrouillage activé. Le code sera demandé pour les commandes sensibles.")
+                    }
                 }
-                message("Verrouillage activé. Le code sera demandé pour les commandes sensibles.")
             }
         }
         dialog.show()

@@ -1,3 +1,8 @@
+## 1.7.26-alpha
+- Déclenche immédiatement un retour visuel au clic sur « Déverrouiller » et « Enregistrer ».
+- Déplace le calcul PBKDF2 du PIN hors du fil d’interface pour éviter le gel apparent pendant la vérification et l’enregistrement.
+- Affiche un état de progression pendant le calcul, puis une confirmation ou une erreur ; bloque les doubles validations pendant le traitement.
+
 ## 1.7.25-alpha
 - Renforce le retour visuel du déverrouillage : état « Déverrouillage… », confirmation verte, pulsation du panneau et animation visible du cadenas.
 - Désactive temporairement le champ PIN et le bouton pendant la transition pour éviter les doubles validations.
