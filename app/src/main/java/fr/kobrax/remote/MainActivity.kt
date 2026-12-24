@@ -743,8 +743,7 @@ class MainActivity : Activity() {
                                     .putString("host", backup.optString("host"))
                                     .putString("token", backup.optString("token"))
                                     .putString("slicer_url", backup.optString("slicer_url"))
-                                    .putString("slicer_token", backup.optString("slicer_token"))
-                                host = backup.optString("host", host)
+                                                        host = backup.optString("host", host)
                             }
                             if (selected[1]) edit.putString("filament_inventory", inventory.toString())
                             if (selected[2]) {
@@ -2642,8 +2641,7 @@ class MainActivity : Activity() {
                 }
             }
             val slicerBase = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
-            val slicerToken = prefs.getString("token", "") ?: ""
-            report.append("\nSLICER ORCASLICER\n")
+                        report.append("\nSLICER ORCASLICER\n")
             if (slicerBase.isBlank()) {
                 report.append("Non configuré.\n")
             } else if (!isAllowedSlicerUrl(slicerBase)) {
@@ -2655,7 +2653,7 @@ class MainActivity : Activity() {
                     val raw = response.body?.string().orEmpty()
                     report.append("Health : HTTP ").append(response.code)
                         .append(if (response.isSuccessful) " · accessible" else " · erreur").append("\n")
-                    report.append("Jeton API : ").append(if (slicerToken.length >= 32) "présent" else "absent ou trop court").append("\n")
+                    report.append("Authentification Home Assistant : ").append(if ((prefs.getString("token", "") ?: "").isNotBlank()) "configurée" else "absente").append("\n")
                     if (response.isSuccessful) report.append(raw.take(500)).append("\n")
                 } catch (e: Exception) {
                     report.append("Health : échec · ").append(e.message ?: "erreur réseau").append("\n")
@@ -3650,7 +3648,6 @@ class MainActivity : Activity() {
                             .put("host", prefs.getString("host", ""))
                             .put("token", prefs.getString("token", ""))
                             .put("slicer_url", prefs.getString("slicer_url", ""))
-                            .put("slicer_token", prefs.getString("token", ""))
                             .put("filament_inventory", JSONArray(prefs.getString("filament_inventory", "[]") ?: "[]"))
                             .put("app_data", appData)
                             .put("transform_history", JSONArray(transformHistory))
@@ -4278,7 +4275,6 @@ class MainActivity : Activity() {
                     .put("ha_host", newHost)
                     .put("ha_token", newToken)
                     .put("slicer_url", selectedSlicerUrl)
-                    .put("slicer_token", selectedSlicerToken)
                 current.put(profile)
                 prefs.edit().putString("printer_profiles", current.toString()).apply()
                 addDialog.dismiss()
@@ -4365,7 +4361,6 @@ class MainActivity : Activity() {
                 .put("ha_host", currentHost)
                 .put("ha_token", currentHaToken)
                 .put("slicer_url", currentSlicerUrl)
-                .put("slicer_token", currentSlicerToken)
         }
 
         fun persistProfile(profile: JSONObject, replaceName: String? = null): Boolean {
@@ -4444,8 +4439,7 @@ class MainActivity : Activity() {
                         .putString("host", profile.optString("ha_host"))
                         .putString("token", profile.optString("ha_token"))
                         .putString("slicer_url", profile.optString("slicer_url"))
-                        .putString("slicer_token", profile.optString("slicer_token"))
-                        .putString("active_printer_profile", profile.optString("name"))
+                                    .putString("active_printer_profile", profile.optString("name"))
                         .apply()
                     addDialog.dismiss()
                     dialog.dismiss()
