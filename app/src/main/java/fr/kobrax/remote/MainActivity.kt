@@ -2326,7 +2326,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPrinterHistory() {
-        val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Exporter historique JSON", "Effacer historique")
+        val choices = arrayOf("Statistiques impression", "Graphiques températures", "Journal des événements", "Exporter historique JSON", "Effacer historique", "Statistiques mensuelles")
         android.app.AlertDialog.Builder(this).setTitle("Historique local Any Remote")
             .setItems(choices) { _, selected ->
                 when (selected) {
@@ -2344,6 +2344,8 @@ class MainActivity : Activity() {
                     2 -> android.app.AlertDialog.Builder(this).setTitle("Journal des événements")
                         .setMessage(PrinterHistory.formatEvents(prefs)).setPositiveButton("Fermer", null).show()
                     3 -> exportPrinterHistory()
+                    5 -> android.app.AlertDialog.Builder(this).setTitle("Statistiques mensuelles")
+                        .setMessage(PrinterHistory.formatMonthlyStatistics(prefs)).setPositiveButton("Fermer", null).show()
                     4 -> android.app.AlertDialog.Builder(this).setTitle("Effacer les données locales ?")
                         .setMessage("Les événements et échantillons de télémétrie seront supprimés. Les profils et fichiers de la bibliothèque ne seront pas touchés.")
                         .setNegativeButton("Annuler", null).setPositiveButton("Effacer") { _, _ ->
