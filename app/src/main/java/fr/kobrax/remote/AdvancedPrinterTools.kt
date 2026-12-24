@@ -26,7 +26,7 @@ object AdvancedPrinterTools {
         val actions = arrayOf("Fiche technique personnalisée du modèle", "Vérifier la compatibilité du profil",
             "Détecter les entités Home Assistant", "Calculer le coût d'une impression",
             "Comparer temps estimé et temps réel", "Rapports et dernières impressions",
-            "Historique des versions de l'application")
+            "Historique des versions de l'application", "Historique des transformations 3D", "Historique des coûts")
         AlertDialog.Builder(activity).setTitle("Outils avancés · " + (profile?.optString("name").orEmpty().ifBlank { "Imprimante" }))
             .setItems(actions) { _, index ->
                 when (index) {
@@ -37,6 +37,8 @@ object AdvancedPrinterTools {
                     4 -> showTimeComparison(activity, prefs)
                     5 -> showReports()
                     6 -> showUpdateHistory()
+                    7 -> showTransformHistory(activity)
+                    8 -> showCostHistory(activity, prefs)
                 }
             }.setNegativeButton("Fermer", null).show()
     }
@@ -151,6 +153,65 @@ object AdvancedPrinterTools {
                     .setMessage(String.format(Locale.FRANCE, "Filament : %.2f €\nÉlectricité : %.2f €\n\nTotal estimé : %.2f €", filamentCost, energyCost, total))
                     .setPositiveButton("OK", null).show()
             }.show()
+    }
+
+    private fun showTransformHistory(activity: Activity) {
+        val store = activity.getSharedPreferences("anyremote_model_transform_history", Activity.MODE_PRIVATE)
+        val rows = try { JSONArray(store.getString("items", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        if (rows.length() == 0) {
+            AlertDialog.Builder(activity).setTitle("Historique des transformations")
+                .setMessage("Aucune transformation exportée. Les transformations seront enregistrées lorsque tu prépareras un modèle pour le tranchage.")
+                .setPositiveButton("Fermer", null).show()
+            return
+        }
+        val dates = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.FRANCE)
+        val labels = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.map { row ->
+            val size = row.optJSONArray("dimensions_mm")
+            val dimensions = if (size != null && size.length() >= 3) String.format(Locale.FRANCE, "%.1f × %.1f × %.1f mm", size.optDouble(0), size.optDouble(1), size.optDouble(2)) else "dimensions inconnues"
+            dates.format(Date(row.optLong("at"))) + " · " + row.optString("file") + "\n" + dimensions
+        }
+        AlertDialog.Builder(activity).setTitle("Transformations 3D · " + rows.length())
+            .setItems(labels.toTypedArray()) { _, index ->
+                val row = rows.optJSONObject(index) ?: return@setItems
+                fun vector(key: String): String {
+                    val values = row.optJSONArray(key) ?: return "—"
+                    return (0 until values.length()).joinToString(" / ") { String.format(Locale.FRANCE, "%.2f", values.optDouble(it)) }
+                }
+                val detail = "Fichier : " + row.optString("file") +
+                    "\nÉchelle X/Y/Z : " + vector("scale") +
+                    "\nRotation X/Y/Z : " + vector("rotation") +
+                    "\nPosition X/Y/Z : " + vector("position") +
+                    "\nMiroir X/Y/Z : " + vector("mirror") +
+                    "\nExemplaires : " + row.optInt("copies", 1) +
+                    "\nDécoupe : " + if (row.optBoolean("cut")) "oui" else "non" +
+                    "\nOpération texte : " + row.optString("text_operation").ifBlank { "aucune" }
+                AlertDialog.Builder(activity).setTitle("Transformation enregistrée").setMessage(detail).setPositiveButton("Fermer", null).show()
+            }.setPositiveButton("Fermer", null).show()
+    }
+
+    private fun showCostHistory(activity: Activity, prefs: SharedPreferences) {
+        val rows = try { JSONArray(prefs.getString(COST_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val active = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        val filtered = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.filter { it.optString("printer") == active }
+        if (filtered.isEmpty()) {
+            AlertDialog.Builder(activity).setTitle("Historique des coûts")
+                .setMessage("Aucun calcul de coût enregistré pour cette imprimante.")
+                .setPositiveButton("Fermer", null).show()
+            return
+        }
+        val labels = filtered.map { row ->
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.FRANCE).format(Date(row.optLong("at"))) +
+                " · " + String.format(Locale.FRANCE, "%.2f €", row.optDouble("total"))
+        }
+        AlertDialog.Builder(activity).setTitle("Coûts estimés · " + active)
+            .setItems(labels.toTypedArray()) { _, index ->
+                val row = filtered[index]
+                val detail = String.format(Locale.FRANCE,
+                    "Filament : %.1f g · %.2f €\nÉlectricité : %.3f kWh · %.2f €\n\nTotal estimé : %.2f €",
+                    row.optDouble("grams"), row.optDouble("filament_cost"), row.optDouble("kwh"),
+                    row.optDouble("energy_cost"), row.optDouble("total"))
+                AlertDialog.Builder(activity).setTitle(labels[index]).setMessage(detail).setPositiveButton("Fermer", null).show()
+            }.setPositiveButton("Fermer", null).show()
     }
 
     private fun showTimeComparison(activity: Activity, prefs: SharedPreferences) {
