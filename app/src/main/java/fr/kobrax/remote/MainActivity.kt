@@ -2641,7 +2641,7 @@ class MainActivity : Activity() {
                 }
             }
             val slicerBase = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
-                        report.append("\nSLICER ORCASLICER\n")
+            report.append("\nSLICER ORCASLICER\n")
             if (slicerBase.isBlank()) {
                 report.append("Non configuré.\n")
             } else if (!isAllowedSlicerUrl(slicerBase)) {
