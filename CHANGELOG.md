@@ -1,4 +1,5 @@
 ## 1.7.24-alpha
+- Transitions limitées aux changements d’écran et aux éléments interactifs pour conserver une navigation fluide.
 - Ajout de transitions douces entre les pages.
 - Apparition progressive et décalée des sections du tableau de bord et des cartes imprimantes.
 - Fondu à l'apparition des photos d'imprimantes chargées à distance.
