@@ -2744,7 +2744,7 @@ class MainActivity : Activity() {
     ) {
         root.addView(label(title, 13f, Color.WHITE, true))
 
-        val input = EditText(this).apply {
+        val input = registerPrinterDependent(EditText(this).apply {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             hint = "$min à $max"
