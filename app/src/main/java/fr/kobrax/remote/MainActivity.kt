@@ -797,9 +797,10 @@ class MainActivity : Activity() {
             hostInput.setText(newHost)
             tokenInput.setText(newToken)
             prefs.edit().putString("host", newHost).putString("token", newToken).apply()
+            syncActivePrinterProfileConnection(newHost, newToken)
             dialog.dismiss()
             refresh()
-            message("Configuration Home Assistant enregistrée de manière chiffrée.")
+            message("Configuration Home Assistant enregistrée et profil actif synchronisé.")
         } }
         dialog.show()
     }
@@ -2874,8 +2875,36 @@ class MainActivity : Activity() {
             .apply()
 
         tokenInput.setText(token)
+        syncActivePrinterProfileConnection(host, token)
 
-        message("Configuration enregistrée de manière chiffrée sur le téléphone.")
+        message("Configuration enregistrée. Le profil actif Home Assistant a également été synchronisé.")
+
+    }
+
+    /**
+     * Keep the active printer profile aligned with the global Home Assistant
+     * connection. This prevents a later profile activation from restoring an
+     * outdated HA token and breaking Slicer SSO.
+     */
+    private fun syncActivePrinterProfileConnection(newHost: String, newToken: String) {
+        val activeName = prefs.getString("active_printer_profile", "")?.trim().orEmpty()
+        if (activeName.isBlank()) return
+
+        val profiles = readPrinterProfiles()
+        var updated = false
+        val synchronizedProfiles = JSONArray()
+        for (i in 0 until profiles.length()) {
+            val profile = profiles.optJSONObject(i) ?: continue
+            if (profile.optString("name").equals(activeName, ignoreCase = true)) {
+                profile.put("ha_host", newHost)
+                profile.put("ha_token", newToken)
+                updated = true
+            }
+            synchronizedProfiles.put(profile)
+        }
+        if (updated) {
+            prefs.edit().putString("printer_profiles", synchronizedProfiles.toString()).apply()
+        }
     }
 
     private fun isOfflineMode(): Boolean = prefs.getBoolean("offline_mode", false)
