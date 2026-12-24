@@ -5004,6 +5004,27 @@ class MainActivity : Activity() {
 
     private fun sliceModel(uri: android.net.Uri, scaledFile: File? = null) {
         message("Envoi du modèle au Raspberry Pi…")
+        val progressText = TextView(this).apply {
+            text = "Connexion au slicer et préparation de l'envoi…"
+            textSize = 14f
+            setTextColor(paletteText())
+        }
+        val progressContent = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            val inset = (20 * resources.displayMetrics.density).toInt()
+            setPadding(inset, inset, inset, inset)
+            addView(ProgressBar(this@MainActivity).apply { isIndeterminate = true })
+            addView(progressText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = (16 * resources.displayMetrics.density).toInt()
+            })
+        }
+        val progressDialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Tranchage du modèle")
+            .setView(progressContent)
+            .setCancelable(false)
+            .create()
+        progressDialog.show()
         thread {
             var temp: File? = null
             try {
@@ -5030,7 +5051,10 @@ class MainActivity : Activity() {
                 val uploadText = uploadResponse.body?.string().orEmpty()
                 if (!uploadResponse.isSuccessful) throw IOException("Import refusé (${uploadResponse.code}) : $uploadText")
                 val jobId = JSONObject(uploadText).getString("job_id")
-                runOnUiThread { message("Modèle reçu. Tranchage en cours sur le Pi 5…") }
+                runOnUiThread {
+                    progressText.text = "Modèle reçu. OrcaSlicer prépare le G-code sur le Raspberry Pi 5…"
+                    message("Modèle reçu. Tranchage en cours sur le Pi 5…")
+                }
 
                 val processName = prefs.getString("slicer_process", "0.20mm Standard") ?: "0.20mm Standard"
                 val filamentName = prefs.getString("slicer_filament", "Anycubic PLA") ?: "Anycubic PLA"
@@ -5064,6 +5088,7 @@ class MainActivity : Activity() {
                     .put("support_base_pattern_spacing", supportSpacingValue)
                     .put("speed_percent", prefs.getInt("slicer_speed_percent", 100))
                 val sliceBody = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                runOnUiThread { progressText.text = "Tranchage en cours… Cette opération peut prendre plusieurs minutes." }
                 val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute()
                 val sliceText = sliceResponse.body?.string().orEmpty()
                 if (!sliceResponse.isSuccessful) throw IOException("Tranchage refusé (${sliceResponse.code}) : $sliceText")
@@ -5098,6 +5123,7 @@ class MainActivity : Activity() {
                 } else {
                     plateEntries.firstOrNull()?.optInt("plate", 1) ?: 1
                 }
+                runOnUiThread { progressText.text = "Tranchage terminé. Récupération du fichier G-code…" }
                 val gcodeResponse = slicerHttp.newCall(
                     slicerRequest("/api/jobs/$jobId/gcode?plate=$selectedPlate")
                 ).execute()
@@ -5108,6 +5134,7 @@ class MainActivity : Activity() {
                 if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
                 saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate)
                 runOnUiThread {
+                    if (progressDialog.isShowing) progressDialog.dismiss()
                     val supportSummary = if (supportEnabled) {
                         "Supports : activés · $supportTypeValue · $supportStyleValue · angle $supportAngleValue°" +
                             (if (supportOnBedValue) " · plateau uniquement" else "") +
@@ -5191,7 +5218,16 @@ class MainActivity : Activity() {
                     message("Tranchage terminé. G-code prêt à être enregistré.")
                 }
             } catch (e: Exception) {
-                runOnUiThread { message("Erreur slicer : ${e.message}") }
+                runOnUiThread {
+                    if (progressDialog.isShowing) progressDialog.dismiss()
+                    val details = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Échec du tranchage")
+                        .setMessage(details)
+                        .setPositiveButton("Fermer", null)
+                        .show()
+                    message("Erreur slicer : $details")
+                }
             } finally { temp?.delete() }
         }
     }
