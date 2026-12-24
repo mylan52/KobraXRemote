@@ -44,9 +44,13 @@ Le script ne déclenche aucune action sur l'imprimante. Ne jamais publier ni par
 - `GET /api/printer/status` : volontairement désactivé (HTTP 503). Le bootstrap des identifiants MQTT utilise actuellement HTTP non chiffré ; la présence d'un certificat MQTT ne protège pas cet échange initial. Aucun identifiant n'est demandé à l'imprimante.
 - `GET /api/printer/identify` : volontairement désactivé (HTTP 503). L'endpoint Anycubic `/info` transmet un jeton LAN tournant en HTTP non chiffré ; aucune requête n'est donc envoyée tant qu'un mécanisme de bootstrap authentifié/chiffré n'a pas été vérifié.
 - `POST /api/models` : import multipart STL/3MF (Bearer requis).
-- `POST /api/jobs/{id}/slice` : tranchage (Bearer requis).
-- `GET /api/jobs/{id}` : état et statistiques (Bearer requis).
-- `GET /api/jobs/{id}/gcode` : téléchargement du G-code (Bearer requis).
+- `POST /api/jobs/{id}/slice` : tranchage (Bearer requis). `plate=0` demande à OrcaSlicer de trancher tous les plateaux du projet 3MF ; une valeur positive cible un plateau précis.
+- `GET /api/jobs/{id}` : état, statistiques et liste des G-code par plateau (Bearer requis).
+- `GET /api/jobs/{id}/gcode?plate={n}` : téléchargement du G-code du plateau `n` (Bearer requis). Sans paramètre, conserve la compatibilité et renvoie le premier G-code.
+
+## Tranchage multi-plateaux
+
+Le service utilise l'option officielle OrcaSlicer `--slice 0` pour trancher tous les plateaux d'un projet 3MF. Chaque fichier `plate_N.gcode` est indexé dans les métadonnées du travail ; l'application Android affiche ensuite la liste et demande quel plateau préparer pour l'enregistrement ou l'envoi. Les fichiers restent séparés : ils ne sont jamais concaténés dans un G-code unique. Le fonctionnement doit être validé sur un projet 3MF multi-plateaux réel avec le profil de l'imprimante cible avant toute impression.
 
 ## Tests et limites
 
