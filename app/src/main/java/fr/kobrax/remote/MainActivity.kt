@@ -4564,7 +4564,24 @@ class MainActivity : Activity() {
         val haTokenAvailable = !(prefs.getString("token", "") ?: "").isBlank()
         val slicerConnected = haTokenAvailable && isAllowedSlicerUrl(base)
         panel.addView(label("Connexion au slicer", 13f, Color.DKGRAY, true))
-        panel.addView(label(if (slicerConnected) "Connecté" else "Non connecté", 14f, if (slicerConnected) Color.rgb(35, 155, 90) else Color.RED, true))
+        val slicerConnectionStatus = label(
+            if (slicerConnected) "Connecté" else "Non connecté",
+            18f,
+            if (slicerConnected) Color.rgb(35, 155, 90) else Color.RED,
+            true
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(12, 12, 12, 12)
+            letterSpacing = 0.03f
+            background = roundedBackground(paletteRaised(), 12f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 4, 0, 8)
+            }
+        }
+        panel.addView(slicerConnectionStatus)
         panel.addView(label("Authentification Home Assistant automatique", 12f, Color.GRAY))
         panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
         val defaultProcesses = listOf("0.08mm Standard", "0.12mm High Quality", "0.12mm Standard", "0.16mm High Quality", "0.16mm Standard", "0.20mm High Quality", "0.20mm Standard", "0.24mm Standard", "0.28mm Standard")
