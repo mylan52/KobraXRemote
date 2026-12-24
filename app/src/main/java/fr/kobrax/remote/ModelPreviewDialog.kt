@@ -902,12 +902,26 @@ class ModelPreviewDialog(
             isAllCaps = false
             setOnClickListener { dialog?.dismiss() }
         }
+        var multiPlateWarningAccepted = false
         val slice = Button(activity).apply {
             text = "Trancher ce modèle"
             isAllCaps = false
             setOnClickListener {
                 if (!modelReady) {
                     info.text = "Attends que le modèle soit chargé avant de lancer le tranchage."
+                    return@setOnClickListener
+                }
+                if (fileName.substringAfterLast('.', "").equals("3mf", ignoreCase = true) &&
+                    hasTransform() && !multiPlateWarningAccepted) {
+                    AlertDialog.Builder(activity)
+                        .setTitle("Projet 3MF modifié")
+                        .setMessage("Les transformations exportent un maillage préparé et peuvent supprimer l'organisation multi-plateaux du projet. Pour conserver les plateaux d'origine, reviens en arrière et tranche le 3MF sans transformation.")
+                        .setNegativeButton("Revenir", null)
+                        .setPositiveButton("Continuer") { _, _ ->
+                            multiPlateWarningAccepted = true
+                            slice.performClick()
+                        }
+                        .show()
                     return@setOnClickListener
                 }
                 if (!hasTransform()) {
