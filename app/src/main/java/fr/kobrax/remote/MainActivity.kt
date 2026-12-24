@@ -768,7 +768,7 @@ class MainActivity : Activity() {
                                 }
                             }
                             edit.apply()
-                            if (selected[5]) {
+                            if (selected[5] && backup.has("transform_history")) {
                                 getSharedPreferences("anyremote_model_transform_history", MODE_PRIVATE).edit()
                                     .putString("items", transformData.toString()).apply()
                             }
