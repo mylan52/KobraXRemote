@@ -105,6 +105,8 @@ class MainActivity : Activity() {
     private var pendingProfileBackupPassword: CharArray? = null
     @Volatile private var timelapseRunning = false
     private var darkTheme = true
+    @Volatile private var printerIsConnected = false
+    private val printerDependentViews = mutableListOf<View>()
     private var monitorActive = false
     private var nfcAdapter: NfcAdapter? = null
     @Volatile private var nfcReaderActive = false
@@ -177,6 +179,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
+        printerDependentViews.clear()
         val kobraXControlsEnabled = isKobraXPrinterSelected()
         val pageNames = listOf("Accueil", "Impression", "Caméra", "Slicer", "Réglages")
         val visiblePageNames = if (kobraXControlsEnabled) pageNames else listOf("Accueil", "Réglages")
@@ -496,15 +499,15 @@ class MainActivity : Activity() {
         root.addView(label("COMMANDES", 15f, Color.CYAN, true))
 
         row {
-            addView(action("⏸ Pause", false) {
+            addView(printerAction("⏸ Pause", false) {
                 press("button.anycubic_kobra_x_pause")
             }, weight())
 
-            addView(action("▶ Reprendre", false) {
+            addView(printerAction("▶ Reprendre", false) {
                 press("button.anycubic_kobra_x_resume")
             }, weight())
 
-            addView(action("■ Arrêter", false) {
+            addView(printerAction("■ Arrêter", false) {
                 confirmStop()
             }, weight())
         }
@@ -512,21 +515,21 @@ class MainActivity : Activity() {
         root = pages.getValue("Caméra")
         root.addView(label("SURVEILLANCE VIDÉO", 15f, Color.CYAN, true))
         row {
-            addView(action("Caméra", false) {
+            addView(printerAction("Caméra", false) {
                 cameraSnapshot()
             }, weight())
 
-            addView(action("Instantané", false) {
+            addView(printerAction("Instantané", false) {
                 cameraSnapshotImage()
             }, weight())
 
-            addView(action("Lumière caméra", false) {
+            addView(printerAction("Lumière caméra", false) {
                 toggleLight(
                     "light.salle_a_manger_anycubic_kobra_x_camera_light"
                 )
             }, weight())
 
-            addView(action("Lumière enceinte", false) {
+            addView(printerAction("Lumière enceinte", false) {
                 toggleLight(
                     "light.salle_a_manger_anycubic_kobra_x_chamber_light"
                 )
@@ -534,7 +537,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(action("Configurer l'entité caméra", false) { configureCameraEntity() })
-        val cameraChangeSwitch = Switch(this).apply {
+        val cameraChangeSwitch = registerPrinterDependent(Switch(this).apply {
             text = "Alerte si l'image caméra change fortement (contrôle toutes les 5 min pendant l'impression)"
             setTextColor(Color.WHITE)
             isChecked = prefs.getBoolean("camera_change_alert_enabled", false)
@@ -543,9 +546,9 @@ class MainActivity : Activity() {
                     .remove("camera_change_reference").putLong("camera_change_last_sample", 0L).apply()
                 message(if (enabled) "Surveillance des changements d'image activée." else "Surveillance des changements d'image désactivée.")
             }
-        }
+        })
         root.addView(cameraChangeSwitch)
-        val cameraAiSwitch = Switch(this).apply {
+        val cameraAiSwitch = registerPrinterDependent(Switch(this).apply {
             text = "Analyse automatique IA locale (toutes les 10 min pendant l'impression)"
             setTextColor(Color.WHITE)
             isChecked = prefs.getBoolean("camera_ai_monitor_enabled", false)
@@ -559,25 +562,25 @@ class MainActivity : Activity() {
                     message(if (enabled) "Analyse visuelle automatique activée. Les alertes restent informatives." else "Analyse visuelle automatique désactivée.")
                 }
             }
-        }
+        })
         root.addView(cameraAiSwitch)
         root.addView(label("Ces deux surveillances nécessitent aussi l'activation des alertes automatiques sur la page Accueil. L'analyse IA est facultative, utilise le serveur Ollama local configuré, peut se tromper et ne commande jamais l'imprimante.", 11f, Color.LTGRAY))
-        root.addView(action("Analyser la caméra avec l'IA locale", false) {
+        root.addView(printerAction("Analyser la caméra avec l'IA locale", false) {
             analyzeCameraWithLocalAi()
         })
         root.addView(label("Analyse visuelle ponctuelle par un modèle Ollama compatible vision. Le cliché est transmis uniquement au serveur local configuré ; aucune action automatique sur l'imprimante.", 11f, Color.LTGRAY))
-        root.addView(action("Créer un timelapse GIF (2 minutes)", false) {
+        root.addView(printerAction("Créer un timelapse GIF (2 minutes)", false) {
             createCameraTimelapse()
         })
-        root.addView(action("Galerie des captures caméra", false) { showCameraGallery() })
-        root.addView(action("Mode nuit : éclairage caméra + enceinte", false) { toggleNightLighting() })
+        root.addView(printerAction("Galerie des captures caméra", false) { showCameraGallery() })
+        root.addView(printerAction("Mode nuit : éclairage caméra + enceinte", false) { toggleNightLighting() })
         root.addView(label("Capture un cliché toutes les 10 secondes pendant 2 minutes, puis génère un GIF local à enregistrer où tu veux.", 11f, Color.LTGRAY))
         root = pages.getValue("Impression")
         root.addView(label("ENVOI D'UN FICHIER", 15f, Color.CYAN, true))
         root.addView(gap(12))
         root.addView(label("IMPRESSION", 15f, Color.CYAN, true))
 
-        root.addView(action("Envoyer un G-code à la Kobra X", true) {
+        root.addView(printerAction("Envoyer un G-code à la Kobra X", true) {
             chooseFile()
         })
         root.addView(
@@ -630,15 +633,15 @@ class MainActivity : Activity() {
         )
 
         row {
-            addView(action("Vitesse silencieuse", false) {
+            addView(printerAction("Vitesse silencieuse", false) {
                 selectSpeed("silent")
             }, weight())
 
-            addView(action("Standard", false) {
+            addView(printerAction("Standard", false) {
                 selectSpeed("standard")
             }, weight())
 
-            addView(action("Sport", false) {
+            addView(printerAction("Sport", false) {
                 selectSpeed("sport")
             }, weight())
         }
@@ -715,7 +718,7 @@ class MainActivity : Activity() {
     }
 
     private fun requestProfileBackupPassword(export: Boolean, uri: android.net.Uri? = null) {
-        val input = EditText(this).apply { hint = "Mot de passe (10 caractères minimum)"; inputType = textPasswordType() }
+        val input = registerPrinterDependent(EditText(this).apply { hint = "Mot de passe (10 caractères minimum)"; inputType = textPasswordType() }
         val dialog = android.app.AlertDialog.Builder(this).setTitle(if (export) "Chiffrer la sauvegarde" else "Déchiffrer la sauvegarde")
             .setMessage("Le mot de passe protège les jetons Home Assistant et slicer. Il ne peut pas être récupéré.")
             .setView(input).setNegativeButton("Annuler", null).setPositiveButton("Continuer", null).create()
@@ -2747,11 +2750,11 @@ class MainActivity : Activity() {
             hint = "$min à $max"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setSingleLine(true)
-        }
+        })
 
         root.addView(input)
 
-        root.addView(action("Appliquer", false) {
+        root.addView(printerAction("Appliquer", false) {
             val value = input.text.toString().toFloatOrNull()
 
             if (value == null || value < min || value > max) {
@@ -3291,6 +3294,7 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         if (!isKobraXPrinterSelected() && !isOfflineMode()) {
+            updatePrinterConnection(false)
             if (!::statusText.isInitialized || refreshInFlight) return
             refreshInFlight = true
             statusText.text = "Lecture du profil Home Assistant…"
@@ -3328,6 +3332,7 @@ class MainActivity : Activity() {
                         val available = printerState.isNotBlank() && printerState !in setOf("unknown", "unavailable", "none", "offline")
                         printerConnectionText.text = if (available) "Imprimante : connectée · ${values["État"]}" else "Imprimante : entités non configurées / indisponibles"
                         printerConnectionText.setTextColor(if (available) Color.rgb(46, 190, 110) else Color.rgb(235, 166, 55))
+                        updatePrinterConnection(available)
                         showPrinterUnavailableVisual(!available)
                         progress.progress = values["Progression"]?.toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                         statusText.text = if (values.isEmpty()) "Aucune entité de télémétrie configurée. Appuie sur « Configurer les entités Home Assistant »." else values.entries.joinToString("\n") { "${it.key} : ${it.value}" }
@@ -3350,6 +3355,7 @@ class MainActivity : Activity() {
             return
         }
         if (isOfflineMode()) {
+            updatePrinterConnection(false)
             if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
             if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : non vérifié (mode hors ligne)"
             if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : non vérifiée"
@@ -3463,6 +3469,7 @@ class MainActivity : Activity() {
                         "Imprimante : non connectée / indisponible"
                     }
                     printerConnectionText.setTextColor(if (printerAvailable) Color.rgb(46, 190, 110) else Color.rgb(235, 166, 55))
+                    updatePrinterConnection(printerAvailable)
                     showPrinterUnavailableVisual(!printerAvailable)
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
@@ -3484,6 +3491,7 @@ class MainActivity : Activity() {
                         instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
                         printerConnectionText.text = "Imprimante : état non vérifiable (entités HA indisponibles)"
                         printerConnectionText.setTextColor(Color.rgb(235, 166, 55))
+                        updatePrinterConnection(false)
                         prefs.edit().putBoolean("monitor_last_connected", true).apply()
                         message("Home Assistant est connecté, mais la télémétrie de l'imprimante est indisponible : " + e.message)
                     } else {
@@ -3491,6 +3499,7 @@ class MainActivity : Activity() {
                         instanceConnectionText.setTextColor(Color.rgb(235, 80, 80))
                         printerConnectionText.text = "Imprimante : non vérifiable (instance inaccessible)"
                         printerConnectionText.setTextColor(paletteMuted())
+                        updatePrinterConnection(false)
                         val wasConnected = prefs.getBoolean("monitor_last_connected", false)
                         // Background monitoring owns connection notifications to avoid duplicate alerts.
                         if (wasConnected && !monitorActive) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
@@ -3614,6 +3623,7 @@ class MainActivity : Activity() {
         service: String,
         data: JSONObject
     ) {
+        if (domain in setOf("button", "select", "number", "light") && !requirePrinterConnection()) return
         val dispatch = { dispatchService(domain, service, data) }
         if (domain in setOf("button", "select", "number")) {
             requestSensitiveCommandAccess(dispatch)
@@ -3657,6 +3667,7 @@ class MainActivity : Activity() {
     }
 
     private fun toggleLight(entity: String) {
+        if (!requirePrinterConnection()) return
         thread {
             try {
                 val response = http.newCall(
@@ -3885,6 +3896,7 @@ class MainActivity : Activity() {
     }
 
     private fun chooseFile() {
+        if (!requirePrinterConnection()) return
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             type = "*/*"
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -6452,6 +6464,7 @@ class MainActivity : Activity() {
     }
 
     private fun analyzeCameraWithLocalAi() {
+        if (!requirePrinterConnection()) return
         if (isOfflineMode()) { message("Mode hors ligne activé : analyse caméra indisponible."); return }
         val base = (prefs.getString("local_ai_url", "http://192.168.1.30:11434") ?: "").trim().trimEnd('/')
         val model = (prefs.getString("local_ai_model", "") ?: "").trim()
@@ -6542,6 +6555,7 @@ class MainActivity : Activity() {
     }
 
     private fun cameraSnapshotImage() {
+        if (!requirePrinterConnection()) return
         message("Capture de la caméra…")
         thread {
             try {
@@ -7038,6 +7052,40 @@ class MainActivity : Activity() {
         root.addView(layout)
     }
 
+
+    private fun registerPrinterDependent(view: View): View {
+        view.tag = "printer-dependent"
+        printerDependentViews.add(view)
+        view.isEnabled = printerIsConnected
+        view.alpha = if (printerIsConnected) 1f else 0.42f
+        return view
+    }
+
+    private fun printerAction(text: String, primary: Boolean, click: () -> Unit): Button {
+        return registerPrinterDependent(action(text, primary) {
+            if (!requirePrinterConnection()) return@action
+            click()
+        }) as Button
+    }
+
+    private fun updatePrinterConnection(connected: Boolean) {
+        printerIsConnected = connected && !isOfflineMode()
+        val update = {
+            printerDependentViews.forEach { view ->
+                view.isEnabled = printerIsConnected
+                view.alpha = if (printerIsConnected) 1f else 0.42f
+            }
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
+        else runOnUiThread { update() }
+    }
+
+    private fun requirePrinterConnection(): Boolean {
+        if (printerIsConnected && !isOfflineMode()) return true
+        message("Imprimante déconnectée ou non vérifiée. Connecte-la puis appuie sur « Tester / actualiser ».")
+        return false
+    }
+
     private fun animateButtonPress(view: View) {
         view.animate().cancel()
         view.scaleX = 1f
@@ -7077,7 +7125,7 @@ class MainActivity : Activity() {
             } finally {
                 postDelayed({
                     clickCooldown = false
-                    isEnabled = true
+                    isEnabled = if (tag == "printer-dependent") printerIsConnected else true
                 }, 1200L)
             }
         }
