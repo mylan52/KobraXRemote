@@ -4,11 +4,11 @@
 
 Le service embarque OrcaSlicer 2.5.4 et les profils officiels Anycubic, dont **Anycubic Kobra X 0.4 nozzle**. Il expose une API privée sur le port TCP 8098.
 
-> **Important :** le bouton ouvre la boîte de dialogue officielle d'ajout de dépôt Home Assistant. Le dépôt GitHub étant privé, Supervisor ne peut pas le cloner directement ; il faudra un dépôt public dédié pour permettre l'installation en un clic.
+> **Important :** le bouton ouvre la boîte de dialogue officielle d'ajout de dépôt Home Assistant. Le dépôt GitHub est public et peut être ajouté à la boutique Home Assistant. Si l'add-on reste installé localement depuis `/addons/kobra_slicer`, Home Assistant ne suit toutefois pas ses commits comme une installation issue de la boutique.
 
 ## Installation sur Home Assistant OS
 
-**Important : le dépôt GitHub KobraXRemote est privé.** Home Assistant Supervisor ne peut pas cloner ce dépôt privé depuis la boutique d'add-ons sans authentification. Ne pas essayer d'ajouter directement cette URL comme dépôt personnalisé.
+Le dépôt GitHub `mylan52/KobraXRemote` est public et peut être ajouté comme dépôt personnalisé dans la boutique Home Assistant. Un add-on déjà installé depuis `/addons/kobra_slicer` reste toutefois un add-on local ; Home Assistant ne le convertit pas automatiquement en installation suivie par le dépôt.
 
 Installer le dossier comme add-on local :
 
@@ -61,13 +61,13 @@ Avant toute impression réelle, vérifier dans OrcaSlicer les dimensions, le pla
 
 ## Mises à jour automatiques depuis GitHub privé
 
-Depuis la version 0.5.3, l'add-on vérifie la branche configurée (par défaut `main`) toutes les 24 heures. Lorsqu'un nouveau commit est détecté, il télécharge uniquement le dossier `kobra_slicer`, valide les fichiers essentiels et le slug, remplace les sources locales puis demande au Supervisor de reconstruire et redémarrer cet add-on. Les données de travail restent dans `/share/kobra_slicer`.
+Depuis la version 0.5.3, l'add-on local vérifie la branche configurée (par défaut `main`) toutes les 24 heures, sans nécessiter de jeton puisque le dépôt est public. Lorsqu'un nouveau commit est détecté, il télécharge uniquement le dossier `kobra_slicer`, valide les fichiers essentiels et le slug, remplace les sources locales puis demande au Supervisor de reconstruire et redémarrer cet add-on. Les données de travail restent dans `/share/kobra_slicer`.
 
 Configuration requise dans les options de l'add-on :
 - `auto_update` : activé par défaut.
-- `github_token` : jeton GitHub fine-grained avec accès **Contents: Read-only** uniquement au dépôt privé `mylan52/KobraXRemote`.
+- `github_token` : facultatif puisque le dépôt est public. Sans jeton, l'updater utilise l'API GitHub anonyme ; un jeton fine-grained avec accès **Contents: Read-only** peut être ajouté pour augmenter la limite de requêtes.
 - `update_branch` : branche suivie (par défaut `main`).
 - `update_interval_hours` : fréquence de vérification (24 heures par défaut).
 - `max_upload_mb` : taille maximale d'un modèle (200 Mo par défaut, plage autorisée de 1 à 2000 Mo). La fréquence de mise à jour est limitée à 1–168 heures.
 
-L'add-on doit disposer de l'accès local `addons:rw` et du rôle Supervisor `manager` pour remplacer ses propres sources locales et demander sa reconstruction. Ne jamais exposer le port 8098 sur Internet. Le jeton GitHub reste dans les options protégées de l'add-on et n'est jamais transmis à l'application Android.
+L'add-on doit disposer de l'accès local `addons:rw` et du rôle Supervisor `manager` pour remplacer ses propres sources locales et demander sa reconstruction. Ne jamais exposer le port 8098 sur Internet. Le jeton GitHub, s'il est configuré, reste dans les options protégées de l'add-on et n'est jamais transmis à l'application Android.
