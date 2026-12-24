@@ -252,26 +252,40 @@ class MainActivity : Activity() {
             buildUi()
         })
 
-        hostInput = edit(host, "Adresse Home Assistant")
-        root.addView(hostInput)
+        val hasSavedHomeAssistantConnection =
+            isAllowedHomeAssistantUrl(host) && !(prefs.getString("token", "") ?: "").isBlank()
 
+        hostInput = edit(host, "Adresse Home Assistant")
         tokenInput = edit("", "Jeton HA (saisi ici, jamais partagé)").apply {
             inputType = textPasswordType()
+            setText(prefs.getString("token", ""))
         }
 
-        tokenInput.setText(prefs.getString("token", ""))
-        root.addView(tokenInput)
-
-        row {
-            addView(action("Enregistrer", false) {
+        if (hasSavedHomeAssistantConnection) {
+            root.addView(label("Home Assistant", 13f, Color.DKGRAY, true))
+            row {
+                addView(label("Connexion enregistrée", 13f, paletteMuted()), weight())
+                addView(action("✎ Modifier", false) {
+                    showHomeAssistantConfigDialog()
+                }.apply {
+                    minHeight = (38 * resources.displayMetrics.density).toInt()
+                    minWidth = 0
+                    textSize = 11f
+                    setPadding(10, 4, 10, 4)
+                })
+            }
+        } else {
+            root.addView(hostInput)
+            root.addView(tokenInput)
+            root.addView(action("Enregistrer la connexion", true) {
                 saveConfig()
-            }, weight())
-
-            addView(action("Tester / actualiser", true) {
-                saveConfig()
-                refresh()
-            }, weight())
+            })
         }
+
+        root.addView(action("Tester / actualiser", true) {
+            if (!hasSavedHomeAssistantConnection) saveConfig()
+            refresh()
+        })
         root.addView(action("Gérer plusieurs imprimantes / profils", false) { showPrinterProfiles() })
 
         feedback = label("Prêt", 13f, Color.LTGRAY).apply {
