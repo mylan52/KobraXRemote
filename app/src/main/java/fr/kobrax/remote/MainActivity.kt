@@ -414,16 +414,44 @@ class MainActivity : Activity() {
 
         root = pages.getValue("Accueil")
         root.addView(label("TABLEAU DE BORD", 15f, Color.CYAN, true))
-        root.addView(label("MES IMPRIMANTES", 13f, Color.CYAN, true))
-        val printerTiles = LinearLayout(this).apply {
+
+        val dashboardPage = pages.getValue("Accueil")
+        val dashboardSections = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, 4)
+            setPadding(0, 0, 0, 8)
         }
-        renderPrinterTiles(printerTiles)
-        root.addView(printerTiles)
-        root.addView(action("Accessoires et pièces par imprimante", false) { ProjectLibrary.showAccessories(this, prefs) })
-        root.addView(action("Bibliothèque de projets 3D", false) { ProjectLibrary.showProjects(this, prefs) })
-        root.addView(action("Outils avancés : compatibilité, coûts et rapports", false) { showAdvancedPrinterTools() })
+        val dashboardSectionViews = linkedMapOf<String, LinearLayout>()
+
+        fun addDashboardSection(key: String, title: String, content: () -> Unit) {
+            val card = dashboardCard().apply { tag = key }
+            card.addView(label("☰  $title  ·  maintenir pour déplacer", 13f, paletteAccent(), true))
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(2, 0, 2, 2)
+            }
+            card.addView(body)
+            root = body
+            content()
+            root = dashboardPage
+            dashboardSectionViews[key] = card
+        }
+
+        root.addView(action("Personnaliser le tableau de bord", true) {
+            showDashboardCustomization(dashboardSections)
+        })
+        root.addView(label("Maintiens l’en-tête d’une section, puis fais-la glisser à l’emplacement souhaité.", 11f, Color.LTGRAY))
+
+        addDashboardSection("printers", "MES IMPRIMANTES") {
+            val printerTiles = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, 0, 4)
+            }
+            renderPrinterTiles(printerTiles)
+            root.addView(printerTiles)
+            root.addView(action("Accessoires et pièces par imprimante", false) { ProjectLibrary.showAccessories(this, prefs) })
+            root.addView(action("Bibliothèque de projets 3D", false) { ProjectLibrary.showProjects(this, prefs) })
+            root.addView(action("Outils avancés : compatibilité, coûts et rapports", false) { showAdvancedPrinterTools() })
+        }
 
         val overviewCard = dashboardCard()
         instanceConnectionText = label("Home Assistant : vérification…", 14f, Color.WHITE, true).apply {
@@ -482,80 +510,128 @@ class MainActivity : Activity() {
             setPadding(16, 0, 16, 14)
         }
         overviewCard.addView(progress)
-        root.addView(overviewCard)
-        if (kobraXControlsEnabled) {
-            root.addView(action("Santé imprimante & diagnostic", false) { showPrinterHealth() })
-            root.addView(action("Maintenance préventive", false) { showMaintenanceTracker() })
-            root.addView(printerAction("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
-            root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
-            root.addView(action("Vue globale multi-imprimantes", false) { showMultiPrinterOverview() })
-            root.addView(gap(8))
-            root.addView(label("SURVEILLANCE & ALERTES", 15f, Color.CYAN, true))
-            root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
-            filamentSensorEntityInput = EditText(this).apply {
-                hint = "binary_sensor.capteur_filament"
-                textSize = 14f
-                setTextColor(paletteText())
-                setHintTextColor(paletteMuted())
-                background = roundedBackground(paletteSurface(), 12f, if (darkTheme) Color.rgb(51, 68, 91) else Color.rgb(211, 221, 234))
-                setPadding(16, 10, 16, 10)
-                minHeight = (48 * resources.displayMetrics.density).toInt()
-                setSingleLine(true)
-                setText(prefs.getString("filament_sensor_entity", ""))
-            }
-            root.addView(filamentSensorEntityInput)
-            root.addView(action("Enregistrer le capteur filament", false) {
-                val entity = filamentSensorEntityInput.text.toString().trim()
-                if (entity.isNotEmpty() && !entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
-                    message("Identifiant invalide. Exemple : binary_sensor.capteur_filament")
-                } else {
-                    prefs.edit().putString("filament_sensor_entity", entity).remove("monitor_filament_state").apply()
-                    message(if (entity.isBlank()) "Détection de fin de filament désactivée." else "Capteur enregistré : état ON = filament épuisé.")
-                    refresh()
-                }
-            })
-            root.addView(action("Personnaliser les notifications", false) { showAlertPreferences() })
-            root.addView(action("Plage silencieuse des notifications", false) { showQuietHoursPreferences() })
-            root.addView(action(
-                if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
-                false
-            ) { toggleMonitoring() })
-    
-            root.addView(label("La surveillance utilise un service Android au premier plan et continue en arrière-plan. Android 15 limite ce type de service à 6 h par période de 24 h ; si le système l’arrête, rouvre l'application pour réactiver la surveillance.", 11f, Color.LTGRAY))
-    
-            root.addView(gap(12))
-    
-            root.addView(label("SURVEILLANCE LAN DIRECTE — LECTURE SEULE", 15f, Color.CYAN, true))
-            printerLanText = label(
-                "Statut LAN direct désactivé par sécurité : le bootstrap Anycubic transmet actuellement un jeton en HTTP non chiffré. Aucun contact avec l'imprimante.",
-                14f,
-                Color.WHITE
-            )
-            root.addView(printerLanText)
-            root.addView(action("Pourquoi le statut LAN direct est désactivé ?", false) {
-                message("Le bootstrap Anycubic /info → /ctrl utilise HTTP non chiffré. Le certificat MQTT ne protège pas cet échange. Aucun appel n'est envoyé à l'imprimante.")
-            })
-            root.addView(label(
-                "Le certificat client seul ne sécurise pas le bootstrap HTTP. Le statut restera bloqué tant qu'un échange initial chiffré et authentifié n'aura pas été vérifié.",
-                12f,
-                Color.LTGRAY
-            ))
-            root.addView(gap(14))
-    
-    
-        } else {
-            val selectedModel = selectedPrinterModel()
-            root.addView(label(
-                if (selectedModel?.technology == "resin")
-                    "Profil Photon résine sélectionné. Les commandes FDM sont masquées. Configure les entités de cette machine dans Home Assistant pour afficher sa télémétrie."
-                else
-                    "Profil Anycubic sélectionné. Les commandes Kobra X sont désactivées pour éviter d'envoyer des ordres au mauvais modèle. Configure les entités Home Assistant de cette imprimante pour afficher ses données.",
-                12f, Color.LTGRAY
-            ))
-            root.addView(action("Configurer les entités Home Assistant", true) { showPrinterEntityConfig() })
-            root.addView(action("Actualiser les données de cette imprimante", false) { refresh() })
+        addDashboardSection("status", "ÉTAT ET PROGRESSION") {
+            root.addView(overviewCard)
         }
 
+        if (kobraXControlsEnabled) {
+            addDashboardSection("tools", "OUTILS DE L’IMPRIMANTE") {
+                root.addView(action("Santé imprimante & diagnostic", false) { showPrinterHealth() })
+                root.addView(action("Maintenance préventive", false) { showMaintenanceTracker() })
+                root.addView(printerAction("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
+                root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
+                root.addView(action("Vue globale multi-imprimantes", false) { showMultiPrinterOverview() })
+            }
+            addDashboardSection("alerts", "SURVEILLANCE & ALERTES") {
+                root.addView(label("Entité HA du capteur de fin de filament (facultatif)", 12f, Color.LTGRAY, true))
+                filamentSensorEntityInput = EditText(this).apply {
+                    hint = "binary_sensor.capteur_filament"
+                    textSize = 14f
+                    setTextColor(paletteText())
+                    setHintTextColor(paletteMuted())
+                    background = roundedBackground(paletteSurface(), 12f, if (darkTheme) Color.rgb(51, 68, 91) else Color.rgb(211, 221, 234))
+                    setPadding(16, 10, 16, 10)
+                    minHeight = (48 * resources.displayMetrics.density).toInt()
+                    setSingleLine(true)
+                    setText(prefs.getString("filament_sensor_entity", ""))
+                }
+                root.addView(filamentSensorEntityInput)
+                root.addView(action("Enregistrer le capteur filament", false) {
+                    val entity = filamentSensorEntityInput.text.toString().trim()
+                    if (entity.isNotEmpty() && !entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
+                        message("Identifiant invalide. Exemple : binary_sensor.capteur_filament")
+                    } else {
+                        prefs.edit().putString("filament_sensor_entity", entity).remove("monitor_filament_state").apply()
+                        message(if (entity.isBlank()) "Détection de fin de filament désactivée." else "Capteur enregistré : état ON = filament épuisé.")
+                        refresh()
+                    }
+                })
+                root.addView(action("Personnaliser les notifications", false) { showAlertPreferences() })
+                root.addView(action("Plage silencieuse des notifications", false) { showQuietHoursPreferences() })
+                root.addView(action(
+                    if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
+                    false
+                ) { toggleMonitoring() })
+                root.addView(label("La surveillance utilise un service Android au premier plan et continue en arrière-plan. Android 15 limite ce type de service à 6 h par période de 24 h ; si le système l’arrête, rouvre l'application pour réactiver la surveillance.", 11f, Color.LTGRAY))
+            }
+            addDashboardSection("lan", "SURVEILLANCE LAN DIRECTE") {
+                root.addView(label("SURVEILLANCE LAN DIRECTE — LECTURE SEULE", 15f, Color.CYAN, true))
+                printerLanText = label(
+                    "Statut LAN direct désactivé par sécurité : le bootstrap Anycubic transmet actuellement un jeton en HTTP non chiffré. Aucun contact avec l'imprimante.",
+                    14f,
+                    Color.WHITE
+                )
+                root.addView(printerLanText)
+                root.addView(action("Pourquoi le statut LAN direct est désactivé ?", false) {
+                    message("Le bootstrap Anycubic /info → /ctrl utilise HTTP non chiffré. Le certificat MQTT ne protège pas cet échange. Aucun appel n'est envoyé à l'imprimante.")
+                })
+                root.addView(label(
+                    "Le certificat client seul ne sécurise pas le bootstrap HTTP. Le statut restera bloqué tant qu'un échange initial chiffré et authentifié n'aura pas été vérifié.",
+                    12f,
+                    Color.LTGRAY
+                ))
+            }
+        } else {
+            addDashboardSection("profile", "PROFIL DE L’IMPRIMANTE") {
+                val selectedModel = selectedPrinterModel()
+                root.addView(label(
+                    if (selectedModel?.technology == "resin")
+                        "Profil Photon résine sélectionné. Les commandes FDM sont masquées. Configure les entités de cette machine dans Home Assistant pour afficher sa télémétrie."
+                    else
+                        "Profil Anycubic sélectionné. Les commandes Kobra X sont désactivées pour éviter d'envoyer des ordres au mauvais modèle. Configure les entités Home Assistant de cette imprimante pour afficher ses données.",
+                    12f, Color.LTGRAY
+                ))
+                root.addView(action("Configurer les entités Home Assistant", true) { showPrinterEntityConfig() })
+                root.addView(action("Actualiser les données de cette imprimante", false) { refresh() })
+            }
+        }
+
+        fun persistDashboardOrder() {
+            val order = (0 until dashboardSections.childCount).mapNotNull { dashboardSections.getChildAt(it).tag as? String }
+            prefs.edit().putString("dashboard_section_order", order.joinToString(",")).apply()
+        }
+
+        dashboardSectionViews.values.forEach { section ->
+            section.setOnLongClickListener {
+                val key = section.tag as? String ?: return@setOnLongClickListener false
+                val clip = ClipData.newPlainText("dashboard-section", key)
+                section.startDragAndDrop(clip, View.DragShadowBuilder(section), section, 0)
+            }
+            section.setOnDragListener { target, event ->
+                when (event.action) {
+                    android.view.DragEvent.ACTION_DRAG_STARTED -> true
+                    android.view.DragEvent.ACTION_DRAG_ENTERED -> { target.alpha = 0.72f; true }
+                    android.view.DragEvent.ACTION_DRAG_EXITED -> { target.alpha = 1f; true }
+                    android.view.DragEvent.ACTION_DROP -> {
+                        target.alpha = 1f
+                        val dragged = event.localState as? View
+                        if (dragged != null && dragged !== target && dragged.parent === dashboardSections) {
+                            val from = dashboardSections.indexOfChild(dragged)
+                            val to = dashboardSections.indexOfChild(target)
+                            dashboardSections.removeView(dragged)
+                            dashboardSections.addView(dragged, (if (from < to) to - 1 else to).coerceIn(0, dashboardSections.childCount))
+                            persistDashboardOrder()
+                        }
+                        true
+                    }
+                    android.view.DragEvent.ACTION_DRAG_ENDED -> { target.alpha = 1f; true }
+                    else -> true
+                }
+            }
+        }
+
+        val savedOrder = (prefs.getString("dashboard_section_order", "") ?: "")
+            .split(",").filter { it.isNotBlank() }
+        val orderedKeys = savedOrder.filter { dashboardSectionViews.containsKey(it) } +
+            dashboardSectionViews.keys.filter { it !in savedOrder }
+        val hiddenSections = prefs.getStringSet("dashboard_hidden_sections", emptySet())?.toSet() ?: emptySet()
+        orderedKeys.forEach { key ->
+            val section = dashboardSectionViews.getValue(key)
+            section.visibility = if (key in hiddenSections) View.GONE else View.VISIBLE
+            dashboardSections.addView(section)
+        }
+        root = dashboardPage
+        root.addView(dashboardSections)
         root = pages.getValue("Impression")
         root.addView(label("COMMANDES", 15f, Color.CYAN, true))
 
