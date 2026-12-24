@@ -219,6 +219,9 @@ def ha_connectivity():
         "tcp_ok": False,
         "api_http_status": None,
         "api_reachable": False,
+        "haos_port_80_tcp_ok": False,
+        "haos_port_80_http_status": None,
+        "haos_port_80_api_reachable": False,
     }
     if not hostname or parsed.scheme not in ("http", "https"):
         result["error"] = "invalid_configured_url"
@@ -254,6 +257,21 @@ def ha_connectivity():
         return result
 
     result["api_http_status"] = status
+    # Home Assistant OS may expose Core's HTTP API on port 80.
+    try:
+        with socket.create_connection((hostname, 80), timeout=3):
+            result["haos_port_80_tcp_ok"] = True
+        port_80_url = f"{parsed.scheme}://{hostname}:80{parsed.path or '/api/'}"
+        request_80 = urllib.request.Request(port_80_url, headers={"Accept": "application/json"}, method="GET")
+        try:
+            with urllib.request.urlopen(request_80, timeout=4) as response:
+                status_80 = response.status
+        except urllib.error.HTTPError as exc:
+            status_80 = exc.code
+        result["haos_port_80_http_status"] = status_80
+        result["haos_port_80_api_reachable"] = status_80 in (200, 401, 403)
+    except (urllib.error.URLError, TimeoutError, OSError):
+        pass
     # Home Assistant normally answers 401 to an unauthenticated /api/ request.
     result["api_reachable"] = status in (200, 401, 403)
     return result
