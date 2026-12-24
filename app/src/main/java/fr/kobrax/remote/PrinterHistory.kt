@@ -77,6 +77,32 @@ object PrinterHistory {
     }
 
     @Synchronized
+    fun completedPrintCount(prefs: SharedPreferences): Int {
+        val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val printer = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        return (0 until events.length()).count { index ->
+            val item = events.optJSONObject(index)
+            item != null && item.optString("printer", "Kobra X") == printer && item.optString("type") == "completed"
+        }
+    }
+
+    @Synchronized
+    fun formatRecentEvents(prefs: SharedPreferences, limit: Int = 6): String {
+        val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val printer = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        val dateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.FRANCE)
+        val rows = (0 until events.length()).mapNotNull { events.optJSONObject(it) }
+            .filter { it.optString("printer", "Kobra X") == printer }
+            .take(limit.coerceIn(1, 20))
+        if (rows.isEmpty()) return "Aucune notification récente enregistrée pour $printer."
+        return rows.joinToString("\n\n") { item ->
+            dateFormat.format(Date(item.optLong("at"))) + " · " +
+                item.optString("type").replace('_', ' ').uppercase(Locale.FRANCE) + "\n" +
+                item.optString("detail", "Événement sans détail")
+        } + "\n\nHistorique local : les événements manqués lorsque la surveillance était désactivée ne peuvent pas être reconstitués."
+    }
+
+    @Synchronized
     fun formatStatistics(prefs: SharedPreferences): String {
         val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
