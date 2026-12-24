@@ -5082,7 +5082,7 @@ class MainActivity : Activity() {
                 val plateEntries = result.optJSONArray("gcodes")?.let { array ->
                     (0 until array.length()).mapNotNull { array.optJSONObject(it) }
                 }.orEmpty()
-                val selectedPlate = if (plateEntries.size > 1) {
+                var selectedPlate = if (plateEntries.size > 1) {
                     val selected = java.util.concurrent.atomic.AtomicInteger(-1)
                     val selectionDone = java.util.concurrent.CountDownLatch(1)
                     runOnUiThread {
@@ -5113,11 +5113,11 @@ class MainActivity : Activity() {
                     slicerRequest("/api/jobs/$jobId/gcode?plate=$selectedPlate")
                 ).execute()
                 if (!gcodeResponse.isSuccessful) throw IOException("Téléchargement G-code impossible (${gcodeResponse.code}).")
-                val gcodeFile = File(cacheDir, "AnyRemote_${jobId}_plate$selectedPlate.gcode")
+                var gcodeFile = File(cacheDir, "AnyRemote_${jobId}_plate$selectedPlate.gcode")
                 gcodeResponse.body?.byteStream()?.use { input -> gcodeFile.outputStream().use { output -> input.copyTo(output) } }
                     ?: throw IOException("Réponse G-code vide.")
                 if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
-                saveSliceHistory(name, processName, filamentName, infillValue, jobId)
+                saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate)
                 runOnUiThread {
                     val supportSummary = if (supportEnabled) {
                         "Supports : activés · $supportTypeValue · $supportStyleValue · angle $supportAngleValue°" +
@@ -5151,6 +5151,47 @@ class MainActivity : Activity() {
                             }
                             .show()
                     })
+                    if (plateEntries.size > 1) {
+                        resultPanel.addView(action("Choisir un autre plateau", false) {
+                            val labels = plateEntries.map { entry ->
+                                val number = entry.optInt("plate", 1)
+                                val sizeKb = entry.optLong("size", 0L) / 1024L
+                                "Plateau $number · $sizeKb Ko"
+                            }
+                            android.app.AlertDialog.Builder(this)
+                                .setTitle("Autres plateaux du projet")
+                                .setItems(labels.toTypedArray()) { _, index ->
+                                    val nextPlate = plateEntries[index].optInt("plate", index + 1)
+                                    if (nextPlate == selectedPlate) return@setItems
+                                    message("Téléchargement du G-code du plateau $nextPlate…")
+                                    thread {
+                                        try {
+                                            val response = slicerHttp.newCall(
+                                                slicerRequest("/api/jobs/$jobId/gcode?plate=$nextPlate")
+                                            ).execute()
+                                            if (!response.isSuccessful) throw IOException("Téléchargement du plateau $nextPlate refusé (${response.code}).")
+                                            val nextFile = File(cacheDir, "AnyRemote_${jobId}_plate$nextPlate.gcode")
+                                            response.body?.byteStream()?.use { input ->
+                                                nextFile.outputStream().use { output -> input.copyTo(output) }
+                                            } ?: throw IOException("Réponse G-code vide.")
+                                            if (nextFile.length() == 0L) throw IOException("G-code vide.")
+                                            runOnUiThread {
+                                                gcodeFile = nextFile
+                                                selectedPlate = nextPlate
+                                                saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate)
+                                                infoView.text = "Tranchage terminé.\nPlateau sélectionné : $selectedPlate / ${plateEntries.size}\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
+                                                    supportSummary + "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe fichier complet reste disponible pour l’enregistrement ou l’envoi à l’imprimante."
+                                                message("G-code du plateau $selectedPlate prêt.")
+                                            }
+                                        } catch (e: Exception) {
+                                            runOnUiThread { message("Erreur de téléchargement du plateau : ${e.message}") }
+                                        }
+                                    }
+                                }
+                                .setNegativeButton("Fermer", null)
+                                .show()
+                        })
+                    }
                     resultPanel.addView(action("Enregistrer", false) {
                         saveGcodeToDevice(gcodeFile)
                     })
@@ -5222,7 +5263,8 @@ class MainActivity : Activity() {
         process: String,
         filament: String,
         infill: Int,
-        jobId: String
+        jobId: String,
+        plate: Int = 1
     ) {
         try {
             val history = try {
@@ -5236,6 +5278,7 @@ class MainActivity : Activity() {
                 .put("process", process.take(80))
                 .put("filament", filament.take(80))
                 .put("infill", infill)
+                .put("plate", plate)
                 .put("job_id", jobId.take(100))
                 .put("date", System.currentTimeMillis()))
             for (i in 0 until minOf(history.length(), 19)) {
