@@ -21,7 +21,7 @@ object PrinterHistory {
         try {
             val current = JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]")
             val safeType = type.take(32)
-            val safeDetail = detail.replace(Regex("\\s+"), " ").trim().take(220)
+            val safeDetail = detail.replace(Regex("\s+"), " ").trim().take(220)
             val now = System.currentTimeMillis()
             val printer = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
             val last = current.optJSONObject(0)
@@ -126,7 +126,7 @@ object PrinterHistory {
                 "camera_change" -> cameraChanges++
                 "visual_anomaly" -> visualAnomalies++
                 "filament_consumption" -> {
-                    val match = Regex("""([0-9]+(?:[.,][0-9]+)?)\\s*g\\s+consommés""", RegexOption.IGNORE_CASE)
+                    val match = Regex("""([0-9]+(?:[.,][0-9]+)?)\s*g\s+consommés""", RegexOption.IGNORE_CASE)
                         .find(item.optString("detail"))
                     match?.groupValues?.getOrNull(1)?.replace(',', '.')?.toDoubleOrNull()?.let { filamentConsumedGrams += it }
                 }
