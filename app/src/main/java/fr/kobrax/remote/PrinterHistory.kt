@@ -21,7 +21,7 @@ object PrinterHistory {
         try {
             val current = JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]")
             val safeType = type.take(32)
-            val safeDetail = detail.replace(Regex("\s+"), " ").trim().take(220)
+            val safeDetail = detail.replace(Regex("\\s+"), " ").trim().take(220)
             val now = System.currentTimeMillis()
             val printer = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
             val last = current.optJSONObject(0)
