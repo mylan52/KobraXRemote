@@ -1,3 +1,16 @@
+## 1.6.0 — 2026-12-24
+
+### Added
+- Add a local 3D project register with project name, linked model filename, target printer, filament, slicer profile, estimated cost and notes. Projects can be created, edited, viewed and deleted.
+- Add a per-printer accessory and replacement-parts register with type, reference/serial number, installation date, wear notes and service notes.
+- Add a guided troubleshooting assistant for Home Assistant/Tailscale connectivity, printer availability, ACE spool detection, camera access, slicer failures and Android updates.
+- Keep project and accessory records local in the app's encrypted preferences; these descriptive registers do not issue printer commands.
+
+### Notes
+- Existing history, telemetry charts, filament stock, ACE synchronization, maintenance, model library, mesh analysis, G-code preview, NFC and update verification features are retained.
+- Printer accessory wear values are user-maintained notes; they are not inferred from unsupported printer telemetry.
+- Network discovery and automatic printer compatibility claims are not enabled without a verified protocol and model-specific capability data.
+
 ## 1.5.9 — 2026-12-24
 
 ### Improved
