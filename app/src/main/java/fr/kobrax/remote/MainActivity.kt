@@ -305,7 +305,7 @@ class MainActivity : Activity() {
                     (40 * resources.displayMetrics.density).toInt()
                 ).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
-                    setMargins(0, 0, 0, 10)
+                    setMargins(0, 0, 0, 24)
                 }
             })
         } else {
@@ -326,7 +326,7 @@ class MainActivity : Activity() {
             ).apply {
                 setMargins(
                     (3 * resources.displayMetrics.density).toInt(),
-                    (9 * resources.displayMetrics.density).toInt(),
+                    (24 * resources.displayMetrics.density).toInt(),
                     (3 * resources.displayMetrics.density).toInt(),
                     (5 * resources.displayMetrics.density).toInt()
                 )
