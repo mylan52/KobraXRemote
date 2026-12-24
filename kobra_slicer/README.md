@@ -31,7 +31,7 @@ Le dépôt conserve un script PowerShell 5.1 `tools/windows/import_anycubic_cert
 
 1. Installer et ouvrir Anycubic Slicer Next au moins une fois sur le PC Windows où il est déjà configuré.
 2. Vérifier que le PC et le Raspberry Pi sont connectés à Tailscale.
-3. Télécharger le script depuis le dépôt privé et l'exécuter dans Windows PowerShell (pas besoin de copier/coller le certificat ou la clé dans une conversation).
+3. Télécharger le script depuis le dépôt GitHub et l'exécuter dans Windows PowerShell (pas besoin de copier/coller le certificat ou la clé dans une conversation).
 4. Saisir l'adresse IPv4 Tailscale du module (100.64.0.0/10), puis le jeton API configuré dans l'add-on. Le script refuse les noms DNS, les adresses publiques et les IP LAN ordinaires avant de demander le jeton. Le jeton est demandé en saisie sécurisée.
 5. Le script extrait localement les blocs PEM de `cloud_mqtt.dll`, les transmet uniquement à l'API authentifiée sur le réseau privé et le serveur vérifie la paire certificat/clé avant de l'installer avec des permissions restrictives.
 
@@ -59,7 +59,7 @@ Le workflow GitHub, déclenché manuellement (`workflow_dispatch`), construit l'
 Avant toute impression réelle, vérifier dans OrcaSlicer les dimensions, le plateau, le filament, les températures, le start/end G-code et les macros propres au firmware de l'imprimante. Le premier lancement doit être surveillé. Aucun test CI ne peut valider la mécanique, le firmware ou la connexion physique à la Kobra X.
 
 
-## Mises à jour automatiques depuis GitHub privé
+## Mises à jour automatiques depuis GitHub
 
 Depuis la version 0.5.3, l'add-on local vérifie la branche configurée (par défaut `main`) toutes les 24 heures, sans nécessiter de jeton puisque le dépôt est public. Lorsqu'un nouveau commit est détecté, il télécharge uniquement le dossier `kobra_slicer`, valide les fichiers essentiels et le slug, remplace les sources locales puis demande au Supervisor de reconstruire et redémarrer cet add-on. Les données de travail restent dans `/share/kobra_slicer`.
 
