@@ -2930,7 +2930,8 @@ class MainActivity : Activity() {
                         instanceConnectionText.setTextColor(Color.rgb(235, 80, 80))
                         printerConnectionText.text = "Imprimante : non vérifiable"
                         printerConnectionText.setTextColor(paletteMuted())
-                        statusText.text = "Erreur de connexion : ${e.message}"
+                        statusText.text = "ERREUR DE CONNEXION À HOME ASSISTANT\n\nVérifie que Tailscale est bien activé sur ton téléphone et que la connexion est établie. Si Tailscale est déjà actif, vérifie aussi l'adresse Home Assistant et le réseau.\n\nDétail : ${e.message ?: "connexion impossible"}"
+                        statusText.setTextColor(Color.rgb(235, 105, 105))
                         refreshInFlight = false
                         prefs.edit().putBoolean("monitor_last_connected", false).apply()
                     }
@@ -3085,7 +3086,9 @@ class MainActivity : Activity() {
                         if (wasConnected && !monitorActive) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
                         prefs.edit().putBoolean("monitor_last_connected", false).apply()
                         KobraStatusWidget.updateWidgets(this@MainActivity, "HA indisponible", 0)
-                        message("Connexion impossible à Home Assistant : " + e.message)
+                        statusText.text = "ERREUR DE CONNEXION À HOME ASSISTANT\n\nVérifie que Tailscale est bien activé sur ton téléphone et que la connexion est établie. Si Tailscale est déjà actif, vérifie aussi l'adresse Home Assistant et le réseau.\n\nDétail : ${e.message ?: "connexion impossible"}"
+                        statusText.setTextColor(Color.rgb(235, 105, 105))
+                        message("Connexion impossible à Home Assistant. Vérifie que Tailscale est activé sur ton téléphone.")
                     }
                 }
             } finally {
