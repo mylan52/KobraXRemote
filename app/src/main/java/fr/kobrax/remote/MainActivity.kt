@@ -2101,7 +2101,8 @@ class MainActivity : Activity() {
             )
             val report = StringBuilder("DIAGNOSTIC IMPRIMANTE · HOME ASSISTANT\n")
             var failures = 0
-            fields.forEach { (label, entity) ->
+            var printerOffline = false
+            fields.forEach { (fieldLabel, entity) ->
                 try {
                     val entityId = entity ?: throw IOException("entité non configurée")
                     http.newCall(request("/api/states/$entityId")).execute().use { response ->
@@ -2109,24 +2110,41 @@ class MainActivity : Activity() {
                         if (!response.isSuccessful) throw IOException("HTTP " + response.code)
                         val json = JSONObject(raw)
                         val value = json.optString("state", "unknown")
-                        report.append(label).append(" : ").append(value)
-                        val attrs = json.optJSONObject("attributes")
-                        if (attrs != null && label == "État") {
-                            attrs.optString("friendly_name").takeIf { it.isNotBlank() }?.let {
-                                report.append(" (").append(it).append(")")
+                        if (fieldLabel == "État" && value.trim().lowercase(java.util.Locale.ROOT) in
+                            setOf("unavailable", "unknown", "offline", "disconnected", "none", "")) {
+                            printerOffline = true
+                            report.append("État : Éteinte ou hors ligne (imprimante non joignable)\n")
+                        } else {
+                            report.append(fieldLabel).append(" : ").append(value)
+                            val attrs = json.optJSONObject("attributes")
+                            if (attrs != null && fieldLabel == "État") {
+                                attrs.optString("friendly_name").takeIf { it.isNotBlank() }?.let {
+                                    report.append(" (").append(it).append(")")
+                                }
                             }
+                            report.append("\n")
                         }
-                        report.append("\n")
-                        if (value == "unavailable" || value == "unknown") failures++
+                        if (value.trim().lowercase(java.util.Locale.ROOT) in
+                            setOf("unavailable", "unknown", "offline", "disconnected", "none", "")) failures++
                     }
                 } catch (e: Exception) {
                     failures++
-                    report.append(label).append(" : indisponible (").append(e.message ?: "erreur").append(")\n")
+                    if (fieldLabel == "État") printerOffline = true
+                    report.append(fieldLabel).append(" : ")
+                        .append(if (fieldLabel == "État") "Éteinte ou hors ligne" else "Non disponible")
+                        .append(" (").append(e.message ?: "erreur").append(")\n")
                 }
+            }
+            if (printerOffline) {
+                report.append("\nL’imprimante ne répond pas à Home Assistant. Vérifie son interrupteur et sa connexion réseau. Les valeurs des capteurs peuvent être indisponibles tant qu’elle reste hors ligne.\n")
             }
             report.append("\nMaintenance suivie : ").append(MaintenanceTracker.formatHours(MaintenanceTracker.currentHours(prefs)))
             report.append("\nAlertes automatiques : ").append(if (monitorActive) "actives" else "inactives")
-            report.append("\nRésultat : ").append(if (failures == 0) "capteurs accessibles" else "$failures capteur(s) à vérifier")
+            report.append("\nRésultat : ").append(
+                if (printerOffline) "imprimante éteinte ou hors ligne"
+                else if (failures == 0) "capteurs accessibles"
+                else "$failures capteur(s) à vérifier"
+            )
             val safe = report.toString()
             runOnUiThread {
                 android.app.AlertDialog.Builder(this).setTitle("Santé de la Kobra X")
