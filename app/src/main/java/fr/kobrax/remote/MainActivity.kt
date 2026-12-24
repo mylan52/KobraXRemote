@@ -290,17 +290,21 @@ class MainActivity : Activity() {
                     setMargins(0, 4, 0, 8)
                 }
             })
-            row {
-                addView(label("Connexion enregistrée", 13f, paletteMuted()), weight())
-                addView(action("✎ Modifier", false) {
-                    showHomeAssistantConfigDialog()
-                }.apply {
-                    minHeight = (38 * resources.displayMetrics.density).toInt()
-                    minWidth = 0
-                    textSize = 11f
-                    setPadding(10, 4, 10, 4)
-                })
-            }
+            root.addView(action("✎ Modifier", false) {
+                showHomeAssistantConfigDialog()
+            }.apply {
+                minHeight = (40 * resources.displayMetrics.density).toInt()
+                minWidth = 0
+                textSize = 12f
+                setPadding(18, 4, 18, 4)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    (40 * resources.displayMetrics.density).toInt()
+                ).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setMargins(0, 0, 0, 10)
+                }
+            })
         } else {
             root.addView(hostInput)
             root.addView(tokenInput)
