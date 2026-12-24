@@ -1,5 +1,5 @@
 name: "Kobra X Remote - Slicer"
-version: "0.6.7"
+version: "0.6.8"
 slug: "kobra_x_slicer"
 description: "Module de tranchage OrcaSlicer de Kobra X Remote pour Anycubic Kobra X. Mises à jour gérées par Home Assistant Supervisor."
 url: "https://github.com/mylan52/KobraXRemote"
@@ -11,6 +11,8 @@ init: false
 hassio_api: true
 hassio_role: manager
 homeassistant_api: true
+# Nécessaire pour joindre directement Core et valider le jeton personnel HA.
+host_network: true
 ports:
   8098/tcp: 8098
 ports_description:
