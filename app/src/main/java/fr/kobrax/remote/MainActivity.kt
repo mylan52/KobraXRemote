@@ -2374,10 +2374,98 @@ class MainActivity : Activity() {
         AdvancedPrinterTools.show(this, prefs, selectedPrinterModel(), activePrinterProfile(),
             discoverEntities = { discoverHomeAssistantEntities() },
             showReports = { showPrinterHistory() },
-            showUpdateHistory = { showPublishedUpdateHistory() })
+            showUpdateHistory = { showPublishedUpdateHistory() },
+            discoverLanDevices = { discoverPrinterLanCandidates() })
     }
 
-    /** Découverte par l'API HA authentifiée uniquement : aucun balayage LAN de l'imprimante. */
+    /**
+     * Détection locale sans requête HTTP : un simple handshake TCP sur le port Anycubic.
+     * Aucun appel à /info ou /ctrl n'est effectué, donc aucun jeton LAN tournant n'est lu.
+     * Le résultat reste un candidat à confirmer, pas une identification cryptographique du modèle.
+     */
+    private fun discoverPrinterLanCandidates() {
+        val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val privateLinks = connectivity.allNetworks.flatMap { network ->
+            connectivity.getLinkProperties(network)?.linkAddresses.orEmpty()
+        }.mapNotNull { link ->
+            val address = link.address as? java.net.Inet4Address ?: return@mapNotNull null
+            val prefix = link.prefixLength
+            if (!address.isSiteLocalAddress || address.isLoopbackAddress || prefix !in 20..30) return@mapNotNull null
+            address to prefix
+        }
+        val subnet = privateLinks.maxByOrNull { it.second }
+        if (subnet == null) {
+            android.app.AlertDialog.Builder(this).setTitle("Détection réseau local")
+                .setMessage("Aucun réseau IPv4 privé Wi-Fi détecté. Connecte le téléphone au même réseau local que l'imprimante, puis recommence.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val localAddress = subnet.first
+        val prefix = subnet.second
+        val localBytes = localAddress.address
+        val localIp = localBytes.fold(0L) { acc, byte -> (acc shl 8) or (byte.toLong() and 0xffL) }
+        val mask = (0xffffffffL shl (32 - prefix)) and 0xffffffffL
+        val network = localIp and mask
+        val broadcast = network or (mask xor 0xffffffffL)
+        val hostCount = broadcast - network - 1L
+        if (hostCount !in 1..512) {
+            android.app.AlertDialog.Builder(this).setTitle("Détection réseau local")
+                .setMessage("Le sous-réseau détecté contient trop d'adresses pour un balayage sûr ($hostCount hôtes). Utilise un réseau local /23 ou plus petit.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        message("Recherche locale des appareils Anycubic…")
+        thread {
+            val found = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            val executor = java.util.concurrent.Executors.newFixedThreadPool(32)
+            for (candidate in (network + 1)..(broadcast - 1)) {
+                if (candidate == localIp) continue
+                val ip = listOf(
+                    (candidate shr 24) and 255L,
+                    (candidate shr 16) and 255L,
+                    (candidate shr 8) and 255L,
+                    candidate and 255L
+                ).joinToString(".")
+                executor.execute {
+                    try {
+                        java.net.Socket().use { socket ->
+                            socket.connect(java.net.InetSocketAddress(ip, 18910), 300)
+                            found.add(ip)
+                        }
+                    } catch (_: Exception) {
+                        // Port fermé, hôte absent ou filtrage réseau : aucune donnée applicative n'est envoyée.
+                    }
+                }
+            }
+            executor.shutdown()
+            executor.awaitTermination(8, java.util.concurrent.TimeUnit.SECONDS)
+            val candidates = found.toList().sortedWith(compareBy({ it.split(".").last().toIntOrNull() ?: 0 }, { it }))
+            runOnUiThread {
+                if (candidates.isEmpty()) {
+                    android.app.AlertDialog.Builder(this).setTitle("Aucun appareil détecté")
+                        .setMessage("Aucun hôte du réseau local ne répond sur le port TCP 18910. Vérifie que l'imprimante est allumée et connectée au même réseau. La recherche n'a envoyé aucune requête HTTP et n'a lu aucun jeton.")
+                        .setPositiveButton("OK", null).show()
+                } else {
+                    prefs.edit().putString("last_lan_printer_candidates", candidates.joinToString(","))
+                        .putLong("last_lan_printer_scan_at", System.currentTimeMillis()).apply()
+                    val labels = candidates.map { "$it · port TCP 18910 ouvert" }.toTypedArray()
+                    android.app.AlertDialog.Builder(this).setTitle("Appareils détectés (${candidates.size})")
+                        .setMessage("Sélectionne une adresse pour la copier. Le port ouvert indique un candidat Anycubic, mais ne confirme pas à lui seul le modèle.")
+                        .setItems(labels) { _, index ->
+                            val selected = candidates[index]
+                            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Adresse imprimante", selected))
+                            android.app.AlertDialog.Builder(this).setTitle("Adresse copiée")
+                                .setMessage("$selected\n\nVérifie cette adresse dans ton routeur ou dans Home Assistant avant de l'utiliser.")
+                                .setPositiveButton("OK", null).show()
+                        }
+                        .setPositiveButton("Fermer", null).show()
+                }
+            }
+        }
+    }
+
+    /** Découverte par l'API HA authentifiée uniquement : aucun jeton LAN n'est demandé. */
     private fun discoverHomeAssistantEntities() {
         message("Recherche des entités Home Assistant…")
         thread {
