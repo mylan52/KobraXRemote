@@ -50,7 +50,7 @@ Le script ne déclenche aucune action sur l'imprimante. Ne jamais publier ni par
 
 ## Tranchage multi-plateaux
 
-Le service utilise l'option officielle OrcaSlicer `--slice 0` pour trancher tous les plateaux d'un projet 3MF. Chaque fichier `plate_N.gcode` est indexé dans les métadonnées du travail ; l'application Android affiche ensuite la liste et demande quel plateau préparer pour l'enregistrement ou l'envoi. Les fichiers restent séparés : ils ne sont jamais concaténés dans un G-code unique. Le fonctionnement doit être validé sur un projet 3MF multi-plateaux réel avec le profil de l'imprimante cible avant toute impression.
+Le service utilise l'option officielle OrcaSlicer `--slice 0` pour trancher tous les plateaux d'un projet 3MF. Chaque fichier `plate_N.gcode` est indexé dans les métadonnées du travail ; l'application Android affiche ensuite la liste et demande quel plateau préparer pour l'enregistrement ou l'envoi. Les fichiers restent séparés : ils ne sont jamais concaténés dans un G-code unique. Le fonctionnement doit être validé sur un projet 3MF multi-plateaux réel avec le profil de l'imprimante cible avant toute impression. Attention : les opérations de transformation préparées dans l'aperçu Android exportent un maillage aplati et peuvent supprimer la répartition des plateaux ; l'application affiche un avertissement et recommande de trancher le 3MF original sans transformation pour conserver sa structure.
 
 ## Tests et limites
 
