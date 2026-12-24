@@ -1,3 +1,24 @@
+## 1.7.23-alpha — 2026-12-24
+
+### Added and improved
+- Add pull-down refresh gesture to the dashboard while it is scrolled to the top.
+- Add a recent printer-event / notification summary for the active printer.
+- Add side-by-side technical sheet comparison for saved printer profiles.
+- Make the active printer tile more explicit with a dedicated active label and accent styling.
+- Improve remaining-time presentation with a finish time, relative duration and next-day indication.
+- Add a dashboard counter for locally observed completed prints.
+- Include tracked filament-consumption totals in print statistics and show G-code-derived filament, duration and filament-cost estimates before print launch.
+- Extend 3MF project records with an explicit format label and notes for plate / variant tracking.
+
+### Existing functionality retained
+- Filament stock deduction remains based on valid Home Assistant consumption-sensor deltas and the selected filament stock; unavailable or invalid sensor values do not reduce stock.
+- Existing project library, print history, technical sheets and slicer workflows remain available.
+
+### Limitations
+- Completed-print counts and recent notifications include only events observed and retained locally; missed monitoring periods cannot be reconstructed.
+- Filament cost is estimated from G-code filament mass and the saved spool price per kilogram. Electricity, machine depreciation and labour are excluded.
+- 3MF plate notes are user-maintained metadata; plate contents are still inspected and selected by OrcaSlicer.
+
 ## 1.6.3 — 2026-12-24
 
 ### Added
