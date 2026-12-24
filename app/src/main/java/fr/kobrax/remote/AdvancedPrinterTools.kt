@@ -1,0 +1,187 @@
+package fr.kobrax.remote
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.text.InputType
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Planning and diagnostics tools. Missing manufacturer specifications are never guessed. */
+object AdvancedPrinterTools {
+    private const val SPECS_PREFIX = "printer_specs_v1_"
+    private const val COST_KEY = "print_cost_estimates_v1"
+    private const val COMPARISON_KEY = "print_time_comparisons_v1"
+
+    fun show(activity: Activity, prefs: SharedPreferences, model: AnycubicPrinterModel?, profile: JSONObject?,
+             discoverEntities: () -> Unit, showReports: () -> Unit, showUpdateHistory: () -> Unit) {
+        val actions = arrayOf("Fiche technique personnalisée du modèle", "Vérifier la compatibilité du profil",
+            "Détecter les entités Home Assistant", "Calculer le coût d'une impression",
+            "Comparer temps estimé et temps réel", "Rapports et dernières impressions",
+            "Historique des versions de l'application")
+        AlertDialog.Builder(activity).setTitle("Outils avancés · " + (profile?.optString("name").orEmpty().ifBlank { "Imprimante" }))
+            .setItems(actions) { _, index ->
+                when (index) {
+                    0 -> showTechnicalSheet(activity, prefs, model, profile)
+                    1 -> showCompatibility(activity, prefs, model, profile)
+                    2 -> discoverEntities()
+                    3 -> showCostCalculator(activity, prefs)
+                    4 -> showTimeComparison(activity, prefs)
+                    5 -> showReports()
+                    6 -> showUpdateHistory()
+                }
+            }.setNegativeButton("Fermer", null).show()
+    }
+
+    private fun profileKey(profile: JSONObject?, model: AnycubicPrinterModel?): String {
+        val raw = profile?.optString("name").orEmpty().ifBlank { model?.id ?: "default" }
+        return raw.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_-]"), "_").take(48)
+    }
+
+    private fun showTechnicalSheet(activity: Activity, prefs: SharedPreferences, model: AnycubicPrinterModel?, profile: JSONObject?) {
+        val key = SPECS_PREFIX + profileKey(profile, model)
+        val saved = try { JSONObject(prefs.getString(key, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val panel = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 8, 22, 8) }
+        fun field(label: String, name: String, hint: String = ""): EditText {
+            val edit = EditText(activity).apply { this.hint = hint.ifBlank { label }; setSingleLine(true); setText(saved.optString(name)); textSize = 14f }
+            panel.addView(TextView(activity).apply { text = label; textSize = 12f; setTextColor(Color.GRAY) })
+            panel.addView(edit)
+            return edit
+        }
+        val x = field("Volume X (mm)", "volume_x", "Non renseigné")
+        val y = field("Volume Y (mm)", "volume_y", "Non renseigné")
+        val z = field("Volume Z (mm)", "volume_z", "Non renseigné")
+        val nozzle = field("Diamètre de buse (mm)", "nozzle", "Ex. 0,4")
+        val materials = field("Matériaux compatibles confirmés", "materials", "À renseigner depuis la documentation")
+        val firmware = field("Version firmware", "firmware", "Facultatif")
+        val accessories = field("Accessoires / options", "accessories", "ACE, caméra, etc.")
+        val notes = field("Source et notes", "notes", "URL constructeur ou remarques")
+        val scroll = ScrollView(activity).apply { addView(panel) }
+        val title = model?.name ?: profile?.optString("model_name", "Modèle personnalisé") ?: "Modèle personnalisé"
+        val dialog = AlertDialog.Builder(activity).setTitle("Fiche technique · " + title)
+            .setMessage("Les caractéristiques sont personnalisées. Les valeurs manquantes ne sont pas complétées par des spécifications supposées.")
+            .setView(scroll).setNegativeButton("Annuler", null).setPositiveButton("Enregistrer", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val updated = JSONObject().put("model", title)
+                    .put("technology", model?.technology ?: profile?.optString("printer_type", "fdm"))
+                    .put("volume_x", x.text.toString().trim().take(20)).put("volume_y", y.text.toString().trim().take(20))
+                    .put("volume_z", z.text.toString().trim().take(20)).put("nozzle", nozzle.text.toString().trim().take(20))
+                    .put("materials", materials.text.toString().trim().take(240)).put("firmware", firmware.text.toString().trim().take(80))
+                    .put("accessories", accessories.text.toString().trim().take(240)).put("notes", notes.text.toString().trim().take(500))
+                    .put("updated_at", System.currentTimeMillis())
+                prefs.edit().putString(key, updated.toString()).apply()
+                dialog.dismiss()
+                AlertDialog.Builder(activity).setTitle("Fiche enregistrée")
+                    .setMessage("La fiche technique personnalisée de " + title + " est enregistrée localement pour ce profil.")
+                    .setPositiveButton("OK", null).show()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showCompatibility(activity: Activity, prefs: SharedPreferences, model: AnycubicPrinterModel?, profile: JSONObject?) {
+        val name = profile?.optString("name").orEmpty().ifBlank { model?.name ?: "Imprimante personnalisée" }
+        val technology = model?.technology ?: profile?.optString("printer_type", "fdm").orEmpty()
+        val entities = profile?.optJSONObject("entities") ?: JSONObject()
+        val missing = listOf("status", "progress").filter { entities.optString(it).isBlank() }
+        val haHost = profile?.optString("ha_host").orEmpty().ifBlank { prefs.getString("host", "").orEmpty() }
+        val slicerHost = profile?.optString("slicer_url").orEmpty().ifBlank { prefs.getString("slicer_url", "").orEmpty() }
+        val specsKey = SPECS_PREFIX + profileKey(profile, model)
+        val specs = try { JSONObject(prefs.getString(specsKey, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val result = buildString {
+            append("Profil : ").append(name).append("\n")
+            append("Technologie : ").append(if (technology == "resin") "Résine (MSLA)" else "Filament (FDM)").append("\n\n")
+            append("Home Assistant : ").append(if (haHost.isNotBlank()) "adresse configurée" else "adresse absente").append("\n")
+            append("Entité état : ").append(entities.optString("status").ifBlank { "À configurer" }).append("\n")
+            append("Entité progression : ").append(entities.optString("progress").ifBlank { "À configurer" }).append("\n")
+            append("Slicer : ").append(if (slicerHost.isNotBlank()) "adresse configurée" else "non configuré").append("\n")
+            append("Fiche technique : ").append(if (specs.optString("volume_x").isNotBlank() && specs.optString("volume_y").isNotBlank() && specs.optString("volume_z").isNotBlank()) "volume renseigné" else "incomplète").append("\n\n")
+            if (technology == "resin") append("Compatibilité slicer FDM : non présumée. Le flux OrcaSlicer de l'application est conçu pour les profils FDM.")
+            else append("Vérifie que les profils OrcaSlicer correspondent exactement au modèle et à sa buse. Une URL de slicer ne prouve pas la compatibilité du firmware.")
+            if (missing.isNotEmpty()) append("\n\nEntités à configurer : ").append(missing.joinToString(", "))
+            append("\n\nCe diagnostic vérifie les paramètres connus ; il ne valide pas à distance le firmware ni les capacités non documentées.")
+        }
+        AlertDialog.Builder(activity).setTitle("Compatibilité · " + name).setMessage(result).setPositiveButton("Fermer", null).show()
+    }
+
+    private fun showCostCalculator(activity: Activity, prefs: SharedPreferences) {
+        val panel = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 8, 22, 4) }
+        fun input(hint: String, value: String): EditText = EditText(activity).apply {
+            this.hint = hint; setSingleLine(true); setText(value)
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            panel.addView(this)
+        }
+        val grams = input("Filament consommé (g)", prefs.getString("last_cost_grams", "").orEmpty())
+        val price = input("Prix bobine (€/kg)", prefs.getString("last_cost_eur_kg", "").orEmpty())
+        val kwh = input("Électricité consommée (kWh)", prefs.getString("last_cost_kwh", "").orEmpty())
+        val energyPrice = input("Prix électricité (€/kWh)", prefs.getString("last_cost_eur_kwh", "").orEmpty())
+        val hours = input("Durée réelle (heures, facultatif)", "")
+        AlertDialog.Builder(activity).setTitle("Calcul du coût estimé")
+            .setMessage("Estimation selon les valeurs saisies, hors pièces, amortissement et main-d'œuvre.")
+            .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Calculer") { _, _ ->
+                fun number(edit: EditText) = edit.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                val g = number(grams); val p = number(price); val e = number(kwh) ?: 0.0; val ep = number(energyPrice) ?: 0.0
+                if (g == null || p == null || g < 0 || p < 0 || e < 0 || ep < 0) {
+                    AlertDialog.Builder(activity).setMessage("Renseigne au minimum les grammes et le prix au kilo avec des valeurs positives.").setPositiveButton("OK", null).show()
+                    return@setPositiveButton
+                }
+                val filamentCost = g / 1000.0 * p
+                val energyCost = e * ep
+                val total = filamentCost + energyCost
+                val row = JSONObject().put("at", System.currentTimeMillis()).put("printer", prefs.getString("active_printer_profile", ""))
+                    .put("grams", g).put("eur_kg", p).put("kwh", e).put("eur_kwh", ep)
+                    .put("filament_cost", filamentCost).put("energy_cost", energyCost).put("total", total)
+                    .put("hours", number(hours) ?: JSONObject.NULL)
+                val history = try { JSONArray(prefs.getString(COST_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+                val updated = JSONArray().put(row)
+                for (i in 0 until minOf(history.length(), 99)) history.optJSONObject(i)?.let { updated.put(it) }
+                prefs.edit().putString(COST_KEY, updated.toString()).putString("last_cost_grams", g.toString())
+                    .putString("last_cost_eur_kg", p.toString()).putString("last_cost_kwh", e.toString())
+                    .putString("last_cost_eur_kwh", ep.toString()).apply()
+                AlertDialog.Builder(activity).setTitle("Coût estimé")
+                    .setMessage(String.format(Locale.FRANCE, "Filament : %.2f €\nÉlectricité : %.2f €\n\nTotal estimé : %.2f €", filamentCost, energyCost, total))
+                    .setPositiveButton("OK", null).show()
+            }.show()
+    }
+
+    private fun showTimeComparison(activity: Activity, prefs: SharedPreferences) {
+        val panel = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 8, 22, 4) }
+        fun input(hint: String) = EditText(activity).apply {
+            this.hint = hint; setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            panel.addView(this)
+        }
+        val estimated = input("Temps estimé (heures)")
+        val actual = input("Temps réel (heures)")
+        AlertDialog.Builder(activity).setTitle("Comparer estimation et réalité")
+            .setMessage("Saisis les durées du slicer et réellement observées. Les comparaisons sont conservées localement.")
+            .setView(panel).setNegativeButton("Annuler", null).setPositiveButton("Enregistrer") { _, _ ->
+                fun number(edit: EditText) = edit.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                val e = number(estimated); val a = number(actual)
+                if (e == null || a == null || e <= 0 || a <= 0) {
+                    AlertDialog.Builder(activity).setMessage("Les deux durées doivent être supérieures à zéro.").setPositiveButton("OK", null).show()
+                    return@setPositiveButton
+                }
+                val row = JSONObject().put("at", System.currentTimeMillis()).put("printer", prefs.getString("active_printer_profile", ""))
+                    .put("estimated_hours", e).put("actual_hours", a).put("delta_hours", a - e)
+                val old = try { JSONArray(prefs.getString(COMPARISON_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+                val updated = JSONArray().put(row)
+                for (i in 0 until minOf(old.length(), 99)) old.optJSONObject(i)?.let { updated.put(it) }
+                prefs.edit().putString(COMPARISON_KEY, updated.toString()).apply()
+                val delta = a - e
+                val pct = delta / e * 100.0
+                AlertDialog.Builder(activity).setTitle("Comparaison enregistrée")
+                    .setMessage(String.format(Locale.FRANCE, "Écart : %+.2f h (%+.1f %%).\n\nUne valeur positive signifie que l'impression a duré plus longtemps que prévu.", delta, pct))
+                    .setPositiveButton("OK", null).show()
+            }.show()
+    }
+}
