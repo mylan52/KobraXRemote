@@ -146,6 +146,7 @@ class MainActivity : Activity() {
     private lateinit var printerConnectionText: TextView
     private lateinit var filamentSensorEntityInput: EditText
     private lateinit var progress: ProgressBar
+    private lateinit var completedPrintCountText: TextView
     private lateinit var hostInput: EditText
     private lateinit var tokenInput: EditText
     private lateinit var feedback: TextView
@@ -275,6 +276,18 @@ class MainActivity : Activity() {
             isFillViewport = true
             addView(contentFrame)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        var dashboardSwipeStartY = 0f
+        scroll.setOnTouchListener { _, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> dashboardSwipeStartY = event.y
+                android.view.MotionEvent.ACTION_UP -> {
+                    val distance = event.y - dashboardSwipeStartY
+                    val threshold = (88 * resources.displayMetrics.density)
+                    if (scroll.scrollY == 0 && distance > threshold) refresh()
+                }
+            }
+            false
         }
         shell.addView(scroll)
 
@@ -414,6 +427,7 @@ class MainActivity : Activity() {
 
         root = pages.getValue("Accueil")
         root.addView(label("TABLEAU DE BORD", 15f, Color.CYAN, true))
+        root.addView(label("Tire vers le bas depuis le haut du tableau de bord pour actualiser les données.", 11f, Color.LTGRAY))
 
         val dashboardPage = pages.getValue("Accueil")
         val dashboardSections = LinearLayout(this).apply {
@@ -512,6 +526,11 @@ class MainActivity : Activity() {
         overviewCard.addView(progress)
         addDashboardSection("status", "ÉTAT ET PROGRESSION") {
             root.addView(overviewCard)
+            completedPrintCountText = label(
+                "Impressions terminées observées : ${PrinterHistory.completedPrintCount(prefs)}",
+                12f, paletteMuted(), true
+            ).apply { setPadding(12, 4, 12, 8) }
+            root.addView(completedPrintCountText)
         }
 
         if (kobraXControlsEnabled) {
@@ -520,6 +539,12 @@ class MainActivity : Activity() {
                 root.addView(action("Maintenance préventive", false) { showMaintenanceTracker() })
                 root.addView(printerAction("Scénarios Home Assistant", false) { showHomeAssistantScenarios() })
                 root.addView(action("Historique & statistiques impression", false) { showPrinterHistory() })
+                root.addView(action("Notifications récentes", false) {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Notifications récentes")
+                        .setMessage(PrinterHistory.formatRecentEvents(prefs, 6))
+                        .setPositiveButton("Fermer", null).show()
+                })
                 root.addView(action("Vue globale multi-imprimantes", false) { showMultiPrinterOverview() })
             }
             addDashboardSection("alerts", "SURVEILLANCE & ALERTES") {
@@ -2157,8 +2182,16 @@ class MainActivity : Activity() {
             if (minutes == null) raw.toLongOrNull()?.let { minutes = it }
         }
         val safeMinutes = minutes?.takeIf { it in 0L..100_000L } ?: return "—"
-        val finish = java.time.LocalTime.now().plusMinutes(safeMinutes)
-        return finish.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        val now = java.time.LocalDateTime.now()
+        val finish = now.plusMinutes(safeMinutes)
+        val clock = finish.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        val dateLabel = if (finish.toLocalDate() != now.toLocalDate()) " demain" else ""
+        val duration = when {
+            safeMinutes >= 1440 -> "${safeMinutes / 1440} j ${(safeMinutes % 1440) / 60} h"
+            safeMinutes >= 60 -> "${safeMinutes / 60} h ${safeMinutes % 60} min"
+            else -> "$safeMinutes min"
+        }
+        return "$clock$dateLabel · dans $duration"
     }
     private fun showPrinterHealth() {
         if (isOfflineMode()) {
@@ -3630,6 +3663,9 @@ class MainActivity : Activity() {
                     statusText.text = result.entries.joinToString("\n") {
                         "${it.key} : ${it.value}"
                     }
+                    if (::completedPrintCountText.isInitialized) {
+                        completedPrintCountText.text = "Impressions terminées observées : ${PrinterHistory.completedPrintCount(prefs)}"
+                    }
                     prefs.edit().putBoolean("monitor_last_connected", true).apply()
                     KobraStatusWidget.updateWidgets(
                         this@MainActivity,
@@ -4348,6 +4384,12 @@ class MainActivity : Activity() {
                     (104 * resources.displayMetrics.density).toInt()
                 )
                 setImageResource(localDrawableRes ?: R.drawable.ic_printer_fallback_fdm)
+            }
+            if (active) {
+                card.addView(label("● IMPRIMANTE ACTIVE", 11f, paletteAccent(), true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(4, 2, 4, 6)
+                })
             }
             card.addView(photo)
             if (localDrawableRes == null && !imageUrl.isNullOrBlank()) {
