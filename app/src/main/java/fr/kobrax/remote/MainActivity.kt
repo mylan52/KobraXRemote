@@ -181,8 +181,8 @@ class MainActivity : Activity() {
     private fun buildUi() {
         printerDependentViews.clear()
         val kobraXControlsEnabled = isKobraXPrinterSelected()
-        val pageNames = listOf("Accueil", "Impression", "Caméra", "Slicer", "Réglages", "Info")
-        val visiblePageNames = if (kobraXControlsEnabled) pageNames else listOf("Accueil", "Réglages", "Info")
+        val pageNames = listOf("Accueil", "Impression", "Caméra", "Slicer", "Réglages")
+        val visiblePageNames = if (kobraXControlsEnabled) pageNames else listOf("Accueil", "Réglages")
         val pages = linkedMapOf<String, LinearLayout>()
         pageNames.forEach { name ->
             pages[name] = LinearLayout(this).apply {
@@ -245,7 +245,7 @@ class MainActivity : Activity() {
         }
         visiblePageNames.forEach { name ->
             val button = Button(this).apply {
-                text = when (name) { "Accueil" -> "⌂\nAccueil"; "Impression" -> "▣\nImprimer"; "Caméra" -> "◉\nCaméra"; "Slicer" -> "⌘\nSlicer"; "Réglages" -> "⚙\nRéglages"; else -> "ⓘ\nInfo" }
+                text = when (name) { "Accueil" -> "⌂\nAccueil"; "Impression" -> "▣\nImprimer"; "Caméra" -> "◉\nCaméra"; "Slicer" -> "⌘\nSlicer"; else -> "⚙\nRéglages" }
                 isAllCaps = false
                 textSize = if (tabletMode) 12f else 10f
                 minWidth = 0
@@ -263,31 +263,9 @@ class MainActivity : Activity() {
         })
         setContentView(shell)
 
-        root = pages.getValue("Info")
-        root.addView(label("INFORMATIONS SUR L’APPLICATION", 15f, Color.CYAN, true))
-        root.addView(gap(10))
-        val installedVersion = BuildConfig.VERSION_NAME
-        val installedVersionCode = BuildConfig.VERSION_CODE
-        val versionCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(18, 18, 18, 18)
-            background = roundedBackground(paletteSurface(), 14f, if (darkTheme) Color.rgb(45, 61, 82) else Color.rgb(215, 224, 236))
-        }
-        versionCard.addView(label("Any control", 19f, paletteText(), true))
-        versionCard.addView(label("Version actuellement installée", 12f, paletteMuted()).apply {
-            setPadding(0, 12, 0, 3)
-        })
-        versionCard.addView(label(installedVersion, 25f, paletteAccent(), true))
-        versionCard.addView(label("Code de version : $installedVersionCode", 12f, paletteMuted()).apply {
-            setPadding(0, 5, 0, 0)
-        })
-        root.addView(versionCard)
-        root.addView(gap(12))
-        root.addView(label("Cette version correspond à celle installée sur ce téléphone, et non à la dernière version disponible sur GitHub.", 12f, paletteMuted()))
-        root.addView(gap(10))
-        root.addView(action("Vérifier les mises à jour", true) { checkForUpdates(showUpToDate = true) })
-
         root = pages.getValue("Réglages")
+
+
         root.addView(action(if (darkTheme) "☀ Thème clair" else "🌙 Thème sombre", false) {
             darkTheme = !darkTheme
             prefs.edit().putBoolean("dark_theme", darkTheme).apply()
@@ -373,6 +351,15 @@ class MainActivity : Activity() {
         root.addView(label("MISES À JOUR", 15f, Color.CYAN, true))
         root.addView(label("Recherche les versions stables publiées sur GitHub. Le téléchargement est vérifié par SHA-256 avant de proposer l’installation Android.", 12f, Color.LTGRAY))
         root.addView(action("Vérifier les mises à jour", true) { checkForUpdates(showUpToDate = true) })
+        root.addView(action("ⓘ Informations sur l’application", false) {
+            val installedVersion = BuildConfig.VERSION_NAME
+            val installedVersionCode = BuildConfig.VERSION_CODE
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Any control")
+                .setMessage("Version actuellement installée : $installedVersion\\nCode de version : $installedVersionCode\\n\\nCette version correspond à celle installée sur ce téléphone.")
+                .setPositiveButton("Fermer", null)
+                .show()
+        })
         root.addView(gap(12))
 
         root = pages.getValue("Accueil")
