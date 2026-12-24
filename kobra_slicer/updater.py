@@ -118,22 +118,39 @@ def install_commit(sha):
             os.replace(backup, ADDON_DIR)
             raise
 
-def rebuild():
+def supervisor_request(url, data=None, timeout=30):
     if not SUPERVISOR_TOKEN:
         raise RuntimeError("Jeton Supervisor indisponible.")
+    headers = {
+        "Authorization": "Bearer " + SUPERVISOR_TOKEN,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            raw = response.read()
+            return json.loads(raw.decode("utf-8")) if raw else {}
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace").strip()
+        raise RuntimeError(
+            f"Supervisor HTTP {exc.code} sur {url}: {detail or exc.reason}"
+        ) from exc
+
+def rebuild():
+    # The rebuild endpoint does not accept the special "self" alias.
+    # Resolve the real installed app slug first (repository hash + add-on slug).
+    info = supervisor_request("http://supervisor/addons/self/info")
+    app_info = info.get("data", info) if isinstance(info, dict) else {}
+    app_slug = app_info.get("slug") if isinstance(app_info, dict) else None
+    if not isinstance(app_slug, str) or not re.fullmatch(r"[a-z0-9_-]{1,128}", app_slug):
+        raise RuntimeError("Le Supervisor n'a pas retourné un slug d'add-on valide.")
     body = json.dumps({"force": True}).encode()
-    req = urllib.request.Request(
-        "http://supervisor/addons/self/rebuild",
+    supervisor_request(
+        "http://supervisor/addons/" + urllib.parse.quote(app_slug, safe="_-") + "/rebuild",
         data=body,
-        headers={
-            "Authorization": "Bearer " + SUPERVISOR_TOKEN,
-            "Content-Type": "application/json",
-        },
-        method="POST",
+        timeout=300,
     )
-    with urllib.request.urlopen(req, timeout=30) as response:
-        if response.status not in (200, 201):
-            raise RuntimeError(f"Reconstruction Supervisor refusée : HTTP {response.status}")
 
 def check_once():
     latest = fetch_latest()
