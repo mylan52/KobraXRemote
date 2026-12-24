@@ -5047,7 +5047,7 @@ class MainActivity : Activity() {
         }
         panel.addView(slicerConnectionStatus)
         panel.addView(label("Authentification Home Assistant automatique", 12f, Color.GRAY))
-        panel.addView(label("Profil de qualité", 13f, Color.DKGRAY, true))
+        panel.addView(label("Qualité d’impression", 13f, Color.DKGRAY, true))
         val defaultProcesses = listOf("0.08mm Standard", "0.12mm High Quality", "0.12mm Standard", "0.16mm High Quality", "0.16mm Standard", "0.20mm High Quality", "0.20mm Standard", "0.24mm Standard", "0.28mm Standard")
         val processNames = mutableListOf<String>().apply {
             try { val saved = org.json.JSONArray(prefs.getString("slicer_process_profiles", "[]") ?: "[]"); for (i in 0 until saved.length()) saved.optString(i).takeIf { it.isNotBlank() }?.let { add(it) } } catch (_: Exception) {}
@@ -5059,7 +5059,7 @@ class MainActivity : Activity() {
             setSelection(processNames.indexOf(prefs.getString("slicer_process", "0.20mm Standard")).coerceAtLeast(0))
         }
         panel.addView(process)
-        panel.addView(label("Filament", 13f, Color.DKGRAY, true))
+        panel.addView(label("Matière utilisée (filament)", 13f, Color.DKGRAY, true))
         val defaultFilaments = listOf("Anycubic PLA", "Anycubic PLA+", "Anycubic PLA Matte", "Anycubic PLA Silk", "Anycubic PLA High Speed", "Anycubic PLA Glow", "Anycubic PETG", "Anycubic PVA", "Anycubic TPU 95A", "Anycubic TPU for ACE", "Generic PETG", "Anycubic ABS", "Anycubic ASA")
         val filamentNames = mutableListOf<String>().apply {
             try { val saved = org.json.JSONArray(prefs.getString("slicer_filament_profiles", "[]") ?: "[]"); for (i in 0 until saved.length()) saved.optString(i).takeIf { it.isNotBlank() }?.let { add(it) } } catch (_: Exception) {}
@@ -5159,7 +5159,7 @@ class MainActivity : Activity() {
         panel.addView(label("Remplissage : 15 % par défaut", 12f, Color.DKGRAY))
         val infill = SeekBar(this).apply { max = 100; progress = prefs.getInt("slicer_infill", 15) }
         panel.addView(infill)
-        panel.addView(label("Hauteur de couche (mm)", 13f, Color.DKGRAY, true))
+        panel.addView(label("Épaisseur de couche (mm)", 13f, Color.DKGRAY, true))
         val layerHeights = listOf("Profil par défaut", "0.08", "0.12", "0.16", "0.20", "0.24", "0.28", "0.32")
         val layerHeight = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, layerHeights)

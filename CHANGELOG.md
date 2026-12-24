@@ -1,3 +1,6 @@
+## 1.7.27-alpha
+- Renomme les trois sélecteurs du slicer en « Qualité d’impression », « Matière utilisée (filament) » et « Épaisseur de couche (mm) » pour identifier immédiatement leur rôle.
+
 ## 1.7.26-alpha
 - Déclenche immédiatement un retour visuel au clic sur « Déverrouiller » et « Enregistrer ».
 - Déplace le calcul PBKDF2 du PIN hors du fil d’interface pour éviter le gel apparent pendant la vérification et l’enregistrement.
