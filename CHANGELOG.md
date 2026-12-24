@@ -1,3 +1,23 @@
+## 1.6.2 — 2026-12-24
+
+### Added
+- Add an advanced printer tools panel with per-profile technical sheets. Volume, nozzle, materials, firmware and accessories remain user-entered and are not fabricated from incomplete model catalogue data.
+- Add a profile compatibility checklist for Home Assistant entities, printer technology, slicer configuration and recorded technical specifications.
+- Add authenticated Home Assistant entity discovery for Anycubic, Kobra, Photon, ACE and filament entities. Results are suggestions only and are never assigned automatically.
+- Add print cost estimates using entered filament mass, spool price, energy consumption and electricity tariff, plus a per-printer cost history.
+- Add manual estimated-versus-actual print duration comparisons and a per-printer comparison history.
+- Add local transformation snapshots when a transformed 3D model is prepared for slicing, including scale, rotation, position, mirroring, copies and resulting dimensions.
+- Add a latest observed print report based on locally captured completion events and temperature samples.
+- Add a GitHub release history view with release notes.
+- Expand encrypted backups to include projects, accessories, per-printer technical sheets, costs, duration comparisons, print history, telemetry and 3D transformation history.
+- Add selective category restoration so users can restore only the data they choose. Existing v1 backups remain importable.
+
+### Safety and compatibility notes
+- Printer discovery queries Home Assistant's authenticated entity API; it does not scan the printer's LAN protocol or attempt to retrieve rotating Anycubic credentials.
+- Automatic rollback to an older APK is not offered because Android normally rejects version downgrades; uninstalling first can erase local app data.
+- Multi-plate slicing remains disabled because the current slicer service explicitly validates and accepts only plate index 0. No unsupported multi-plate behaviour is advertised.
+- Print reports and comparisons are based on data captured by the app or entered by the user; missed events and unavailable telemetry cannot be reconstructed.
+
 ## 1.6.1 — 2026-12-24
 
 ### Added
