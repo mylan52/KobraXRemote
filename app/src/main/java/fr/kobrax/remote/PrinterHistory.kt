@@ -122,6 +122,30 @@ object PrinterHistory {
     }
 
     @Synchronized
+    fun formatLastPrintReport(prefs: SharedPreferences): String {
+        val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val printer = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        val completed = (0 until events.length()).mapNotNull { events.optJSONObject(it) }
+            .firstOrNull { it.optString("printer", "Kobra X") == printer && it.optString("type") == "completed" }
+            ?: return "Aucune fin d'impression n'a encore été enregistrée pour $printer. Le rapport sera alimenté à la prochaine transition impression → arrêt observée."
+        val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.FRANCE).format(Date(completed.optLong("at")))
+        val samples = try { JSONArray(prefs.getString(SAMPLES_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val relevant = (0 until samples.length()).mapNotNull { samples.optJSONObject(it) }
+            .filter { it.optString("printer", "Kobra X") == printer && it.optLong("at") <= completed.optLong("at") }.take(20)
+        val nozzle = relevant.mapNotNull { if (it.has("nozzle")) it.optDouble("nozzle").takeIf { v -> v.isFinite() } else null }
+        val bed = relevant.mapNotNull { if (it.has("bed")) it.optDouble("bed").takeIf { v -> v.isFinite() } else null }
+        return buildString {
+            append("Rapport d'impression · ").append(printer).append("\n")
+            append("Dernière fin détectée : ").append(date).append("\n")
+            append("Événement : ").append(completed.optString("detail", "Impression terminée")).append("\n")
+            append("Échantillons de température récents : ").append(relevant.size).append("\n")
+            append("Buse moyenne : ").append(if (nozzle.isEmpty()) "indisponible" else String.format(Locale.FRANCE, "%.1f °C", nozzle.average())).append("\n")
+            append("Plateau moyen : ").append(if (bed.isEmpty()) "indisponible" else String.format(Locale.FRANCE, "%.1f °C", bed.average())).append("\n\n")
+            append("Rapport basé sur les événements et mesures locaux. Il ne reconstitue pas les données manquantes ni la consommation exacte du G-code.")
+        }
+    }
+
+    @Synchronized
     fun formatMonthlyStatistics(prefs: SharedPreferences, months: Int = 12): String {
         val events = try { JSONArray(prefs.getString(EVENTS_KEY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         val activePrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
