@@ -40,7 +40,6 @@ def configured_upload_limit():
 
 MAX_UPLOAD_MB = configured_upload_limit()
 ADDON_VERSION = os.environ.get("KOBRA_ADDON_VERSION", "unknown").strip() or "unknown"
-UPDATE_STATE_FILE = CONFIG / "auto_update_state.json"
 MAX_CERT_REQUEST_BYTES = 1024 * 1024
 SLICE_LOCK = threading.Lock()
 ACTIVE_JOBS_LOCK = threading.Lock()
@@ -171,18 +170,12 @@ def prune_old_jobs():
 @app.get("/health")
 def health():
     status = profile_status()
-    try:
-        update_state = json.loads(UPDATE_STATE_FILE.read_text(encoding="utf-8"))
-        if not isinstance(update_state, dict):
-            update_state = {}
-    except (OSError, UnicodeDecodeError, ValueError):
-        update_state = {}
     return {
         "ok": status["engine"] and status["machine"] and status["process_count"] > 0 and status["filament_count"] > 0,
         "engine": "OrcaSlicer",
         "addon_version": ADDON_VERSION,
-        "update_status": update_state.get("status", "unknown"),
-        "updated_at": update_state.get("updated_at"),
+        "update_status": "supervisor_managed",
+        "updated_at": None,
         "machine_profile": MACHINE,
         "profile_status": status,
     }
