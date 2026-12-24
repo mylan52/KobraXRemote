@@ -12,7 +12,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 58
-        versionName = "1.7.3"
+        versionName = "1.7.3-alpha"
     }
 
     // Debug keeps the historical key for local/debug continuity only.
