@@ -4547,7 +4547,9 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 12, 32, 8) }
         val url = EditText(this).apply {
             hint = "URL du slicer sur le Pi"; setSingleLine(true)
-            setText(prefs.getString("slicer_url", "http://100.119.86.121:8098"))
+            val savedUrl = (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/')
+            val suggestedUrl = suggestedSlicerUrl()
+            setText(if (savedUrl.isBlank() || savedUrl == "http://100.119.86.121:8098") suggestedUrl else savedUrl)
         }
         val token = EditText(this).apply {
             hint = "Jeton API du slicer"; inputType = textPasswordType()
@@ -4901,6 +4903,19 @@ class MainActivity : Activity() {
             address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress ||
                 (a == 100 && b in 64..127)
         } catch (_: Exception) { false }
+    }
+
+    // Déduit l'adresse du slicer depuis l'URL Home Assistant configurée.
+    // Seul l'hôte et le schéma sont repris : le port du service slicer est toujours 8098.
+    private fun suggestedSlicerUrl(): String {
+        return try {
+            val haUri = java.net.URI(host.trim())
+            val scheme = haUri.scheme?.lowercase() ?: return ""
+            val haHost = haUri.host ?: return ""
+            if (scheme !in listOf("http", "https")) return ""
+            val candidate = "$scheme://$haHost:8098"
+            if (isAllowedSlicerUrl(candidate)) candidate else ""
+        } catch (_: Exception) { "" }
     }
 
     // N'envoie jamais le jeton API vers un nom DNS ou une adresse publique.
