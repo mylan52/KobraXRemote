@@ -96,6 +96,7 @@ object MaintenanceTracker {
         val last = prefs.getLong(lastKey, 0L)
         val wasPrinting = prefs.getBoolean(printingKey, false)
         if (completed && last > 0L && wasPrinting && !isPrinting) markPrintCompleted(prefs)
+        if (completed && last > 0L && wasPrinting && !isPrinting) PrinterHistory.recordEvent(prefs, "completed", "Impression terminée · transition observée dans Home Assistant.")
         if (accumulate && last > 0L && wasPrinting && nowMillis > last) {
             val elapsed = nowMillis - last
             if (elapsed <= maxGapMillis) {
