@@ -11,8 +11,8 @@ android {
         applicationId = "fr.kobrax.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 55
-        versionName = "1.7.0"
+        versionCode = 56
+        versionName = "1.7.1"
     }
 
     // Debug keeps the historical key for local/debug continuity only.
