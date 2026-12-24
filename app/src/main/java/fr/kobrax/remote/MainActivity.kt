@@ -2774,7 +2774,7 @@ class MainActivity : Activity() {
             hint = "$min à $max"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setSingleLine(true)
-        })
+        }) as EditText
 
         root.addView(input)
 
