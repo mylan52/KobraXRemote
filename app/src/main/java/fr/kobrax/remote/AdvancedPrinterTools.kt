@@ -28,7 +28,7 @@ object AdvancedPrinterTools {
             "Détecter les entités Home Assistant", "Calculer le coût d'une impression",
             "Comparer temps estimé et temps réel", "Rapports et dernières impressions",
             "Historique des versions de l'application", "Historique des transformations 3D", "Historique des coûts",
-            "Historique des comparaisons de durée", "Détecter les appareils Anycubic sur le réseau local")
+            "Historique des comparaisons de durée", "Détecter les appareils Anycubic sur le réseau local", "Comparer les fiches techniques des imprimantes"
         AlertDialog.Builder(activity).setTitle("Outils avancés · " + (profile?.optString("name").orEmpty().ifBlank { "Imprimante" }))
             .setItems(actions) { _, index ->
                 when (index) {
@@ -43,6 +43,7 @@ object AdvancedPrinterTools {
                     8 -> showCostHistory(activity, prefs)
                     9 -> showTimeComparisonHistory(activity, prefs)
                     10 -> discoverLanDevices()
+                    11 -> compareTechnicalSheets(activity, prefs)
                 }
             }.setNegativeButton("Fermer", null).show()
     }
@@ -106,6 +107,42 @@ object AdvancedPrinterTools {
             }
         }
         dialog.show()
+    }
+
+    private fun compareTechnicalSheets(activity: Activity, prefs: SharedPreferences) {
+        val profiles = try { JSONArray(prefs.getString("printer_profiles", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val rows = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
+        if (rows.size < 2) {
+            AlertDialog.Builder(activity).setTitle("Comparer les fiches techniques")
+                .setMessage("Enregistre au moins deux profils d'imprimante pour les comparer.")
+                .setPositiveButton("Fermer", null).show()
+            return
+        }
+        fun keyFor(name: String, model: AnycubicPrinterModel?) =
+            SPECS_PREFIX + profileKey(JSONObject().put("name", name), model)
+        val report = rows.joinToString("\\n\\n") { profile ->
+            val name = profile.optString("name").ifBlank { "Imprimante" }
+            val model = AnycubicPrinterCatalog.find(profile.optString("model_id")) ?: AnycubicPrinterCatalog.infer(
+                profile.optString("model_name").ifBlank { name }
+            )
+            val saved = try { JSONObject(prefs.getString(keyFor(name, model), "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+            val defaults = AnycubicTechnicalSpecs.forModel(model?.id)
+            fun value(key: String, fallback: String = "") = saved.optString(key).ifBlank { fallback }.ifBlank { "Non renseigné" }
+            buildString {
+                append(name).append(" · ").append(model?.name ?: profile.optString("model_name", "Modèle personnalisé")).append("\\n")
+                append("Technologie : ").append(if ((model?.technology ?: profile.optString("printer_type")) == "resin") "Résine" else "FDM").append("\\n")
+                append("Volume : ").append(value("volume_x", defaults?.x.orEmpty())).append(" × ")
+                    .append(value("volume_y", defaults?.y.orEmpty())).append(" × ")
+                    .append(value("volume_z", defaults?.z.orEmpty())).append(" mm\\n")
+                append(if (model?.technology == "resin") "Résolution XY / couche : " else "Buse : ")
+                    .append(value("nozzle", defaults?.nozzle.orEmpty())).append("\\n")
+                append("Matériaux : ").append(value("materials", defaults?.materials.orEmpty())).append("\\n")
+                append("Vitesse : ").append(value("speed", defaults?.speed.orEmpty()))
+            }
+        }
+        AlertDialog.Builder(activity).setTitle("Comparaison des imprimantes")
+            .setMessage(report + "\\n\\nLes données personnalisées sont prioritaires ; les caractéristiques constructeur absentes restent indiquées comme non renseignées.")
+            .setPositiveButton("Fermer", null).show()
     }
 
     private fun showCompatibility(activity: Activity, prefs: SharedPreferences, model: AnycubicPrinterModel?, profile: JSONObject?) {
