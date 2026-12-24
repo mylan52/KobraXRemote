@@ -4,7 +4,7 @@ mkdir -p /share/kobra_slicer/uploads /share/kobra_slicer/output /share/kobra_sli
 ADDON_VERSION="$(sed -n 's/^version:[[:space:]]*"\([^"]*\)".*/\1/p' /app/addon-config.yaml 2>/dev/null | head -n 1)"
 export KOBRA_ADDON_VERSION="${ADDON_VERSION:-unknown}"
 # Les mises à jour du conteneur sont exclusivement gérées par Home Assistant Supervisor.
-export KOBRA_SLICER_TOKEN="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("api_token", ""))')"
+export KOBRA_HA_API_URL="http://homeassistant:8123/api/"
 export MAX_UPLOAD_MB="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("max_upload_mb", 200))')"
 export KOBRA_PRINTER_HOST="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("printer_host", ""))')"
 export KOBRA_PRINTER_TLS_FINGERPRINT="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("printer_tls_fingerprint", ""))')"
