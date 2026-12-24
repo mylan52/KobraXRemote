@@ -1,7 +1,7 @@
 name: "Kobra X Remote - Slicer"
-version: "0.6.0"
+version: "0.6.1"
 slug: "kobra_x_slicer"
-description: "Module de tranchage OrcaSlicer de Kobra X Remote pour Anycubic Kobra X, avec mises à jour automatiques depuis GitHub."
+description: "Module de tranchage OrcaSlicer de Kobra X Remote pour Anycubic Kobra X. Mises à jour gérées par Home Assistant Supervisor."
 url: "https://github.com/mylan52/KobraXRemote"
 arch:
   - aarch64
@@ -22,7 +22,7 @@ options:
   max_upload_mb: 200
   printer_host: ""
   printer_tls_fingerprint: ""
-  auto_update: true
+  auto_update: false
   github_token: ""
   update_branch: "main"
   update_interval_hours: 24
