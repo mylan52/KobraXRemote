@@ -87,6 +87,8 @@ class MainActivity : Activity() {
         .build()
 
     private lateinit var prefs: android.content.SharedPreferences
+    private var updateProgressDialog: android.app.AlertDialog? = null
+    private var updateProgressText: TextView? = null
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var instanceConnectionText: TextView
@@ -6212,7 +6214,53 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showUpdateDownloadProgress(status: String) {
+        if (isFinishing || isDestroyed) return
+        val density = resources.displayMetrics.density
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((22 * density).toInt(), (18 * density).toInt(), (22 * density).toInt(), (18 * density).toInt())
+        }
+        val spinner = ProgressBar(this).apply {
+            isIndeterminate = true
+        }
+        content.addView(spinner, LinearLayout.LayoutParams(
+            (36 * density).toInt(), (36 * density).toInt()
+        ).apply { marginEnd = (18 * density).toInt() })
+        updateProgressText = TextView(this).apply {
+            text = status
+            textSize = 14f
+            setTextColor(paletteText())
+        }
+        content.addView(updateProgressText, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ))
+        updateProgressDialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Mise à jour en cours")
+            .setView(content)
+            .setCancelable(false)
+            .create()
+        updateProgressDialog?.show()
+    }
+
+    private fun updateDownloadStatus(status: String) {
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) updateProgressText?.text = status
+        }
+    }
+
+    private fun closeUpdateDownloadProgress() {
+        runOnUiThread {
+            updateProgressDialog?.dismiss()
+            updateProgressDialog = null
+            updateProgressText = null
+        }
+    }
+
     private fun downloadAndInstallUpdate(release: JSONObject) {
+        if (updateProgressDialog?.isShowing == true) return
+        showUpdateDownloadProgress("Connexion à GitHub et récupération de la mise à jour…")
         thread(name = "anyremote-update-download") {
             try {
                 val assets = release.optJSONArray("assets") ?: throw IOException("Aucun fichier de publication.")
@@ -6231,6 +6279,7 @@ class MainActivity : Activity() {
                 }
                 val selectedApkUrl = apkUrl ?: throw IOException("APK Any Remote introuvable dans les fichiers de cette version.")
                 val selectedChecksumUrl = checksumUrl ?: throw IOException("Fichier SHA-256 absent : téléchargement refusé par sécurité.")
+                updateDownloadStatus("Téléchargement de l’application… Cela peut prendre quelques instants.")
                 val apkRequest = Request.Builder().url(selectedApkUrl).header("User-Agent", "AnyRemote-Android").build()
                 val apkBytes = updateHttp.newCall(apkRequest).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("Téléchargement APK : HTTP ${response.code}")
@@ -6238,6 +6287,7 @@ class MainActivity : Activity() {
                     if (body.contentLength() > 200L * 1024L * 1024L) throw IOException("APK trop volumineux.")
                     body.bytes()
                 }
+                updateDownloadStatus("Téléchargement terminé. Vérification de l’intégrité (SHA-256)…")
                 val checksumRequest = Request.Builder().url(selectedChecksumUrl).header("User-Agent", "AnyRemote-Android").build()
                 val expectedHash = updateHttp.newCall(checksumRequest).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("Téléchargement SHA-256 : HTTP ${response.code}")
@@ -6248,15 +6298,27 @@ class MainActivity : Activity() {
                 if (!expectedHash.matches(Regex("^[a-f0-9]{64}$")) || actualHash != expectedHash) {
                     throw IOException("Échec de vérification SHA-256. L’APK n’est pas installé.")
                 }
+                updateDownloadStatus("Mise à jour vérifiée. Préparation de l’installateur Android…")
                 val updateDir = File(cacheDir, "updates").apply { mkdirs() }
                 val apkFile = File(updateDir, "anyremote-update.apk")
                 apkFile.writeBytes(apkBytes)
                 runOnUiThread {
-                    message("APK téléchargé et vérifié. Préparation de l’installation…")
+                    closeUpdateDownloadProgress()
+                    message("APK téléchargé et vérifié. Ouverture de l’installation Android…")
                     installDownloadedUpdate(apkFile)
                 }
             } catch (e: Exception) {
-                runOnUiThread { message("Mise à jour impossible : ${e.message ?: "erreur inconnue"}") }
+                runOnUiThread {
+                    closeUpdateDownloadProgress()
+                    message("Mise à jour impossible : ${e.message ?: "erreur inconnue"}")
+                    if (!isFinishing && !isDestroyed) {
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Échec du téléchargement")
+                            .setMessage(e.message ?: "Une erreur inconnue est survenue.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
             }
         }
     }
