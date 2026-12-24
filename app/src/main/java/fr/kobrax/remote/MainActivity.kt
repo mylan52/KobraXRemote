@@ -290,7 +290,7 @@ class MainActivity : Activity() {
                     setMargins(0, 4, 0, 8)
                 }
             })
-            root.addView(action("✎ Modifier", false) {
+            root.addView(action("✎ Modifier la connexion", false) {
                 showHomeAssistantConfigDialog()
             }.apply {
                 minHeight = (40 * resources.displayMetrics.density).toInt()
