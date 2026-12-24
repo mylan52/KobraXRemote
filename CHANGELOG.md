@@ -1,3 +1,8 @@
+## 1.5.8 — 2026-12-24
+
+### Improved
+- Replace the unavailable printer telemetry list with a translucent illustration of the selected printer crossed out in red when Home Assistant reports it unavailable. The dashboard keeps the Home Assistant connection status visible.
+
 ## 1.5.7 — 2026-12-24
 
 ### Improved
