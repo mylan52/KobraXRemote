@@ -5125,7 +5125,7 @@ class MainActivity : Activity() {
                             " · espacement " + String.format(java.util.Locale.FRANCE, "%.1f", supportSpacingValue) + " mm\n"
                     } else "Supports : désactivés\n"
                     val plateSummary = if (plateEntries.size > 1) "Plateau sélectionné : $selectedPlate / ${plateEntries.size}\n" else ""
-                    val info = "Tranchage terminé.\n$plateSummaryProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
+                    val info = "Tranchage terminé.\n${plateSummary}Profil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
                         supportSummary +
                         "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe fichier complet reste disponible pour l’enregistrement ou l’envoi à l’imprimante."
                     val resultPanel = LinearLayout(this).apply {
