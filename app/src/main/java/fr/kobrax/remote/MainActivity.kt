@@ -1838,7 +1838,7 @@ class MainActivity : Activity() {
                 saveInventory(updated)
                 dialog.dismiss()
                 message("Bobine enregistrée.")
-                showFilamentInventory()
+                showFilamentInventory(showStoredInventory)
             } }
             dialog.show()
         }
@@ -1885,7 +1885,7 @@ class MainActivity : Activity() {
                         prefs.edit().putString("filament_usage_sensor_entity", entity)
                             .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
                         message("Capteur de consommation enregistré.")
-                        showFilamentInventory()
+                        showFilamentInventory(showStoredInventory)
                     }
                 }.show()
         })
@@ -1907,7 +1907,7 @@ class MainActivity : Activity() {
                             .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
                         PrinterHistory.recordEvent(prefs, "filament_spool_loaded", "Bobine chargée : ${chosen.optString("name")}.")
                         message("Bobine « ${chosen.optString("name")} » définie comme bobine chargée.")
-                        showFilamentInventory()
+                        showFilamentInventory(showStoredInventory)
                     }.setNegativeButton("Annuler", null).show()
             }
         })
@@ -1915,7 +1915,7 @@ class MainActivity : Activity() {
             prefs.edit().remove(activeSpoolPrefKey)
                 .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
             PrinterHistory.recordEvent(prefs, "filament_spool_unloaded", "Bobine déchargée dans l'application.")
-            showFilamentInventory()
+            showFilamentInventory(showStoredInventory)
         })
         if (items.length() == 0) {
             panel.addView(label("Aucune bobine enregistrée. Ajoute une bobine pour commencer le suivi du stock.", 12f, Color.LTGRAY))
@@ -1943,7 +1943,7 @@ class MainActivity : Activity() {
                                     .remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
                                 PrinterHistory.recordEvent(prefs, "filament_spool_loaded", "Bobine chargée : ${item.optString("name")}.")
                                 message("Bobine « ${item.optString("name")} » définie comme bobine chargée.")
-                                showFilamentInventory()
+                                showFilamentInventory(showStoredInventory)
                             }
                             1 -> addOrEdit(selected)
                             2 -> {
@@ -1959,7 +1959,7 @@ class MainActivity : Activity() {
                                     if (item.optString("id") == activeSpoolId) prefs.edit()
                                         .remove(activeSpoolPrefKey).remove("filament_sync_last_key").remove("filament_sync_last_g").apply()
                                     message("Bobine supprimée.")
-                                    showFilamentInventory()
+                                    showFilamentInventory(showStoredInventory)
                                 }.show()
                         }
                     }.setNegativeButton("Fermer", null).show()
