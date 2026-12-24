@@ -5312,7 +5312,7 @@ class MainActivity : Activity() {
             ).format(java.util.Date(item.optLong("date")))
             (itemIndex + 1).toString() + ". " + item.optString("model") +
                 "\n" + date + "\n" + item.optString("process") + " · " +
-                item.optString("filament") + " · " + item.optInt("infill") + " %"
+                item.optString("filament") + " · " + item.optInt("infill") + " % · plateau " + item.optInt("plate", 1)
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("Historique des tranchages (" + lines.size + ")")
