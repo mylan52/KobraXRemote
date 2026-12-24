@@ -4265,7 +4265,6 @@ class MainActivity : Activity() {
                 }
                 val selectedSlicerUrl = if (model.id == "kobra_x")
                     (prefs.getString("slicer_url", "") ?: "").trim().trimEnd('/') else ""
-                val selectedSlicerToken = ""
                 val profile = JSONObject()
                     .put("name", name)
                     .put("model_id", model.id)
@@ -4341,14 +4340,6 @@ class MainActivity : Activity() {
             }
             if (currentSlicerUrl.isNotBlank() && !isAllowedSlicerUrl(currentSlicerUrl)) {
                 message("L'adresse du slicer est invalide. Utilise une adresse privée sur le port 8098.")
-                return null
-            }
-            if (currentSlicerToken.isNotBlank() && currentSlicerToken.length < 32) {
-                message("Le jeton API du slicer doit contenir au moins 32 caractères.")
-                return null
-            }
-            if (currentSlicerUrl.isNotBlank() != currentSlicerToken.isNotBlank()) {
-                message("Renseigne à la fois l'adresse et le jeton du slicer, ou laisse les deux vides.")
                 return null
             }
             val inferredModel = AnycubicPrinterCatalog.infer(name)
