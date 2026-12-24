@@ -4,8 +4,8 @@ mkdir -p /share/kobra_slicer/uploads /share/kobra_slicer/output /share/kobra_sli
 ADDON_VERSION="$(sed -n 's/^version:[[:space:]]*"\([^"]*\)".*/\1/p' /app/addon-config.yaml 2>/dev/null | head -n 1)"
 export KOBRA_ADDON_VERSION="${ADDON_VERSION:-unknown}"
 # Les mises à jour du conteneur sont exclusivement gérées par Home Assistant Supervisor.
-# En réseau hôte, Core est accessible localement ; conserve la validation du jeton HA utilisateur.
-export KOBRA_HA_API_URL="http://192.168.1.29:8123/api/"
+# Sur HAOS, l’API Core est exposée sur le port HTTP 80 ; conserve la validation du jeton HA utilisateur.
+export KOBRA_HA_API_URL="http://192.168.1.29:80/api/"
 export MAX_UPLOAD_MB="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("max_upload_mb", 200))')"
 export KOBRA_PRINTER_HOST="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("printer_host", ""))')"
 export KOBRA_PRINTER_TLS_FINGERPRINT="$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("printer_tls_fingerprint", ""))')"
