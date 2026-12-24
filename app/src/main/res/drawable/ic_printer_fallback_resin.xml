@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- Translucent UV hood -->
+    <path
+        android:fillColor="#F5C842"
+        android:fillAlpha="0.32"
+        android:strokeColor="#F5C842"
+        android:strokeAlpha="0.75"
+        android:strokeWidth="1.8"
+        android:pathData="M28,16 L68,16 C70.8,16 73,18.2 73,21 L73,62 L23,62 L23,21 C23,18.2 25.2,16 28,16 Z" />
+    <!-- Z-axis rail inside hood -->
+    <path
+        android:fillColor="#8EA3C0"
+        android:pathData="M45,22 L51,22 L51,58 L45,58 Z" />
+    <!-- Build plate -->
+    <path
+        android:fillColor="#DCE6F2"
+        android:pathData="M34,43 L62,43 L62,46 L34,46 Z" />
+    <!-- Mount block -->
+    <path
+        android:fillColor="#5C7190"
+        android:pathData="M42,35 L54,35 L54,43 L42,43 Z" />
+    <!-- Resin vat -->
+    <path
+        android:fillColor="#4A5B75"
+        android:pathData="M27,54 L69,54 L69,62 L27,62 Z" />
+    <!-- Base chassis -->
+    <path
+        android:fillColor="#2F3E54"
+        android:strokeColor="#8EA3C0"
+        android:strokeAlpha="0.5"
+        android:strokeWidth="1.2"
+        android:pathData="M22,62 L74,62 C76.2,62 78,63.8 78,66 L78,80 C78,82.2 76.2,84 74,84 L22,84 C19.8,84 18,82.2 18,80 L18,66 C18,63.8 19.8,62 22,62 Z" />
+    <!-- Front display -->
+    <path
+        android:fillColor="#5BBEFF"
+        android:fillAlpha="0.85"
+        android:pathData="M38,68 L58,68 L58,78 L38,78 Z" />
+    <!-- Feet -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M24,84 L32,84 L32,87 L24,87 Z M64,84 L72,84 L72,87 L64,87 Z" />
+</vector>

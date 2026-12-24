@@ -1,0 +1,25 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Secrets, local credentials and generated printer data
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+secrets.yaml
+kobra_slicer/config/
+*.gcode
+*.stl
+*.3mf
+*.apk
+*.aab
+*.log

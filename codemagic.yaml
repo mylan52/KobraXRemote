@@ -1,0 +1,139 @@
+workflows:
+  android-debug:
+    name: KX REMOTE - Android Debug APK
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+
+    environment:
+      java: 17
+      vars:
+        GRADLE_VERSION: "8.9"
+
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/notifications
+
+    scripts:
+      - name: Install Gradle
+        script: |
+          set -euo pipefail
+          if [ ! -x "$HOME/gradle-$GRADLE_VERSION/bin/gradle" ]; then
+            curl --fail --location --retry 3 "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip" --output "$HOME/gradle-$GRADLE_VERSION-bin.zip"
+            unzip -q "$HOME/gradle-$GRADLE_VERSION-bin.zip" -d "$HOME"
+          fi
+          "$HOME/gradle-$GRADLE_VERSION/bin/gradle" --version
+
+      - name: Accept Android SDK licenses
+        script: |
+          set -euo pipefail
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -x "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          else
+            echo "Android SDK command-line tools not found; checking preinstalled SDK configuration."
+          fi
+
+      - name: Prepare stable APK signing key
+        script: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          if [ "$(uname -s)" = "Darwin" ]; then
+            base64 -D -i app/kxremote-debug.keystore.b64 -o app/kxremote-debug.keystore
+          else
+            base64 --decode app/kxremote-debug.keystore.b64 > app/kxremote-debug.keystore
+          fi
+          test -s app/kxremote-debug.keystore
+          chmod 600 app/kxremote-debug.keystore
+
+      - name: Run lint and build Debug APK
+        script: |
+          set -euo pipefail
+          "$HOME/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --stacktrace lintDebug assembleDebug
+
+      - name: Verify APK
+        script: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          echo "APK generated:"
+          ls -lh "$APK"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$APK"
+          fi
+
+    artifacts:
+      - app/build/outputs/apk/debug/app-debug.apk
+      - app/build/reports/lint-results-debug.html
+      - app/build/reports/lint-results-debug.xml
+
+  android-release:
+    name: Any Remote - Android Release APK
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+
+    environment:
+      java: 17
+      vars:
+        GRADLE_VERSION: "8.9"
+
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/notifications
+
+    scripts:
+      - name: Install Gradle
+        script: |
+          set -euo pipefail
+          if [ ! -x "$HOME/gradle-$GRADLE_VERSION/bin/gradle" ]; then
+            curl --fail --location --retry 3 "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip" --output "$HOME/gradle-$GRADLE_VERSION-bin.zip"
+            unzip -q "$HOME/gradle-$GRADLE_VERSION-bin.zip" -d "$HOME"
+          fi
+          "$HOME/gradle-$GRADLE_VERSION/bin/gradle" --version
+
+      - name: Accept Android SDK licenses
+        script: |
+          set -euo pipefail
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -x "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          else
+            echo "Android SDK command-line tools not found; checking preinstalled SDK configuration."
+          fi
+
+      - name: Prepare private production signing key
+        script: |
+          set -euo pipefail
+          : "${ANYREMOTE_KEYSTORE_BASE64:?Missing secure Codemagic variable ANYREMOTE_KEYSTORE_BASE64}"
+          : "${ANYREMOTE_STORE_PASSWORD:?Missing secure Codemagic variable ANYREMOTE_STORE_PASSWORD}"
+          : "${ANYREMOTE_KEY_ALIAS:?Missing secure Codemagic variable ANYREMOTE_KEY_ALIAS}"
+          : "${ANYREMOTE_KEY_PASSWORD:?Missing secure Codemagic variable ANYREMOTE_KEY_PASSWORD}"
+          if [ "$(uname -s)" = "Darwin" ]; then
+            printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 -D > app/anyremote-release.keystore
+          else
+            printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 --decode > app/anyremote-release.keystore
+          fi
+          test -s app/anyremote-release.keystore
+          chmod 600 app/anyremote-release.keystore
+
+      - name: Run lint and build Release APK
+        script: |
+          set -euo pipefail
+          "$HOME/gradle-$GRADLE_VERSION/bin/gradle" --no-daemon --stacktrace lintRelease assembleRelease
+
+      - name: Verify APK
+        script: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          echo "Release APK generated:"
+          ls -lh "$APK"
+          shasum -a 256 "$APK"
+
+    artifacts:
+      - app/build/outputs/apk/release/app-release.apk
+      - app/build/reports/lint-results-release.html
+      - app/build/reports/lint-results-release.xml

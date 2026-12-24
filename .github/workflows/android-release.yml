@@ -1,0 +1,74 @@
+name: Build Any Remote Release APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: any-remote-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-release:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Prepare private production signing key
+        shell: bash
+        env:
+          ANYREMOTE_KEYSTORE_BASE64: ${{ secrets.ANYREMOTE_KEYSTORE_BASE64 }}
+          ANYREMOTE_STORE_PASSWORD: ${{ secrets.ANYREMOTE_STORE_PASSWORD }}
+          ANYREMOTE_KEY_ALIAS: ${{ secrets.ANYREMOTE_KEY_ALIAS }}
+          ANYREMOTE_KEY_PASSWORD: ${{ secrets.ANYREMOTE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ANYREMOTE_KEYSTORE_BASE64:?Missing GitHub secret ANYREMOTE_KEYSTORE_BASE64}"
+          : "${ANYREMOTE_STORE_PASSWORD:?Missing GitHub secret ANYREMOTE_STORE_PASSWORD}"
+          : "${ANYREMOTE_KEY_ALIAS:?Missing GitHub secret ANYREMOTE_KEY_ALIAS}"
+          : "${ANYREMOTE_KEY_PASSWORD:?Missing GitHub secret ANYREMOTE_KEY_PASSWORD}"
+          printf '%s' "$ANYREMOTE_KEYSTORE_BASE64" | base64 --decode > app/anyremote-release.keystore
+          test -s app/anyremote-release.keystore
+          chmod 600 app/anyremote-release.keystore
+
+      - name: Run lint and build Release APK
+        env:
+          ANYREMOTE_STORE_PASSWORD: ${{ secrets.ANYREMOTE_STORE_PASSWORD }}
+          ANYREMOTE_KEY_ALIAS: ${{ secrets.ANYREMOTE_KEY_ALIAS }}
+          ANYREMOTE_KEY_PASSWORD: ${{ secrets.ANYREMOTE_KEY_PASSWORD }}
+        run: gradle --no-daemon --stacktrace lintRelease assembleRelease
+
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          ls -lh "$APK"
+          sha256sum "$APK"
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnyRemote-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
