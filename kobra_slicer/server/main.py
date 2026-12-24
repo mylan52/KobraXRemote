@@ -547,8 +547,8 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         gcode_files = sorted(
             output_dir.glob("*.gcode"),
             key=lambda path: (
-                int(re.search(r"plate[_-]?(\\d+)", path.stem, re.IGNORECASE).group(1))
-                if re.search(r"plate[_-]?(\\d+)", path.stem, re.IGNORECASE) else 0,
+                int(re.search(r"plate[_-]?(\d+)", path.stem, re.IGNORECASE).group(1))
+                if re.search(r"plate[_-]?(\d+)", path.stem, re.IGNORECASE) else 0,
                 path.name.lower(),
             ),
         )
@@ -557,7 +557,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
             raise HTTPException(500, "OrcaSlicer n'a généré aucun G-code. Consultez le journal.")
         gcodes = []
         for index, gcode_file in enumerate(gcode_files, start=1):
-            match = re.search(r"plate[_-]?(\\d+)", gcode_file.stem, re.IGNORECASE)
+            match = re.search(r"plate[_-]?(\d+)", gcode_file.stem, re.IGNORECASE)
             plate_number = int(match.group(1)) if match else index
             gcodes.append({
                 "plate": plate_number,
