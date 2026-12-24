@@ -33,7 +33,8 @@ object AnycubicTechnicalSpecs {
         put("kobra_4",k4); put("kobra_4_combo",k4)
         val s1 = fdm(250,250,250,320,120,600,modern,"products/kobra-s1-ace-2-pro-combo-3d-printer")
         listOf("kobra_s1","kobra_s1_combo","kobra_s1_ace_2_pro_combo").forEach { put(it,s1) }
-        // Kobra S1 Max : fiche officielle non consolidée, champs laissés vides.
+        val s1max = ManufacturerPrinterSpecs(x="350",y="350",z="350",nozzle="0,4",nozzleTemp="350",bedTemp="120",source="https://store.anycubic.com/collections/3d-printers")
+        put("kobra_s1_max",s1max); put("kobra_s1_max_combo",s1max)
         val k3 = fdm(250,250,260,300,110,600,pla,"products/anycubic-kobra-3")
         put("kobra_3",k3); put("kobra_3_combo",k3)
         val k3v2 = fdm(255,255,260,300,110,600,pla,"products/kobra-x")
@@ -73,6 +74,8 @@ object AnycubicTechnicalSpecs {
         put("photon_mono_2",resin(89,143,165,"35 µm","—","50 mm/h","products/photon-mono-2-3d-printer"))
         put("photon_mono_x2",resin(196,122,200,"48 µm","—","60 mm/h","products/photon-mono-x2-sla-3d-printer"))
         put("photon_mono_m5s",resin(218,123,200,"19 µm","0,01–0,15 mm","105 mm/h (résine rapide)","products/photon-mono-m5s"))
+        put("photon_p1",resin(223,126,230,"16,8 × 24,8 µm","—","25–35 mm/h à 0,05 mm","collections/3d-printers"))
+        put("photon_p1_max",resin(285,214,300,"24,8 × 24,8 µm","—","15–25 mm/h à 0,05 mm","collections/3d-printers"))
         put("photon_mono_x",resin(192,120,245,"50 µm","—","60 mm/h","products/photon-mono-x"))
         put("photon_mono_x_6ks",resin(197,122,245,"34 µm","—","80 mm/h","products/photon-mono-x-6k"))
         put("photon_mono_4k",resin(132,80,165,"35 µm","—","50 mm/h","products/photon-mono-4k"))
