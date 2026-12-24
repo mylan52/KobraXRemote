@@ -1,3 +1,8 @@
+## 1.5.7 — 2026-12-24
+
+### Improved
+- Show an animated progress dialog while downloading and verifying an in-app update, with clear status messages before Android opens the installer.
+
 # Changelog
 
 ## 1.5.6 — 2026-12-24
