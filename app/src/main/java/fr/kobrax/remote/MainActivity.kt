@@ -406,7 +406,7 @@ class MainActivity : Activity() {
             val installedVersionCode = BuildConfig.VERSION_CODE
             android.app.AlertDialog.Builder(this)
                 .setTitle("Any control")
-                .setMessage("Version actuellement installée : $installedVersion\\nCode de version : $installedVersionCode\\n\\nCette version correspond à celle installée sur ce téléphone.")
+                .setMessage("Version actuellement installée : $installedVersion\nCode de version : $installedVersionCode\n\nCette version correspond à celle installée sur ce téléphone.")
                 .setPositiveButton("Fermer", null)
                 .show()
         })
