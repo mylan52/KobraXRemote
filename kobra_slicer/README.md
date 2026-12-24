@@ -32,7 +32,7 @@ Le dépôt conserve un script PowerShell 5.1 `tools/windows/import_anycubic_cert
 1. Installer et ouvrir Anycubic Slicer Next au moins une fois sur le PC Windows où il est déjà configuré.
 2. Vérifier que le PC et le Raspberry Pi sont connectés à Tailscale.
 3. Télécharger le script depuis le dépôt GitHub et l'exécuter dans Windows PowerShell (pas besoin de copier/coller le certificat ou la clé dans une conversation).
-4. Saisir l'adresse IPv4 Tailscale du module (100.64.0.0/10), puis le jeton API configuré dans l'add-on. Le script refuse les noms DNS, les adresses publiques et les IP LAN ordinaires avant de demander le jeton. Le jeton est demandé en saisie sécurisée.
+4. Saisir l'adresse IPv4 Tailscale du module (100.64.0.0/10), puis le jeton longue durée Home Assistant utilisé dans Any Remote. Depuis le SSO (version 0.6.2), l'API du slicer valide directement ce jeton auprès de Home Assistant : l'ancien jeton API propre au slicer ne fonctionne plus. Le script refuse les noms DNS, les adresses publiques et les IP LAN ordinaires avant de demander le jeton. Le jeton est demandé en saisie sécurisée.
 5. Le script extrait localement les blocs PEM de `cloud_mqtt.dll`, les transmet uniquement à l'API authentifiée sur le réseau privé et le serveur vérifie la paire certificat/clé avant de l'installer avec des permissions restrictives.
 
 Le script ne déclenche aucune action sur l'imprimante. Ne jamais publier ni partager le fichier de clé privée. Il n'est pas nécessaire de lancer ce script pour utiliser le tranchage et le téléchargement du G-code. Même après import, les endpoints de statut restent désactivés tant qu'un bootstrap chiffré et authentifié n'a pas été démontré.
