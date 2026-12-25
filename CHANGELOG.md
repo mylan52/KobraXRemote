@@ -1,3 +1,7 @@
+## 1.7.33-alpha
+- Vérifie les mises à jour GitHub à chaque démarrage de l’application, en arrière-plan.
+- La vérification ne bloque pas l’ouverture et reste silencieuse si le téléphone est hors ligne ou si aucune nouvelle version n’est disponible.
+
 ## 1.7.32-alpha
 - Corrige l’état de connexion Home Assistant dans les réglages : « Connecté » n’apparaît qu’après une réponse réelle de l’API.
 - Affiche « Vérification… » pendant le contrôle, « Déconnecté / inaccessible » en cas d’échec et « Non vérifié » en mode hors ligne.

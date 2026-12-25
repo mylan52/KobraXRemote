@@ -7135,10 +7135,9 @@ class MainActivity : Activity() {
 
 
     private fun maybeCheckForUpdates() {
-        val lastCheck = prefs.getLong("updates_last_check", 0L)
-        if (System.currentTimeMillis() - lastCheck >= 24L * 60L * 60L * 1000L) {
-            checkForUpdates(showUpToDate = false)
-        }
+        // Check GitHub on every app launch; the request runs on a background
+        // thread and silently skips when offline, so startup remains responsive.
+        checkForUpdates(showUpToDate = false)
     }
 
     private fun checkForUpdates(showUpToDate: Boolean) {
