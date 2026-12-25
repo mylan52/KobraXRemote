@@ -32,8 +32,9 @@
 8. [Impression et sécurité](#impression-et-sécurité)
 9. [Compilation Android et signature](#compilation-android-et-signature)
 10. [Tests et limites](#tests-et-limites)
-11. [Organisation du dépôt](#organisation-du-dépôt)
-12. [Licence](#licence)
+11. [Aperçu de l’interface](#aperçu-de-linterface)
+12. [Organisation du dépôt](#organisation-du-dépôt)
+13. [Licence](#licence)
 
 ---
 
@@ -82,6 +83,20 @@ Le dépôt contient l'application Android et l'add-on situé dans `kobra_slicer/
 - Protège les routes API avec un jeton Bearer d'au moins 32 caractères aléatoires.
 - Conserve les tâches et fichiers persistants dans `/share/kobra_slicer`.
 - Intègre un mécanisme facultatif de mise à jour depuis le dépôt GitHub public.
+
+## Aperçu de l’interface
+
+Les visuels ci-dessous sont des **reconstitutions illustratives** réalisées à partir du code actuel de l’application Android. Ils présentent les principales rubriques et la navigation ; ce ne sont pas des captures d’écran en direct et les valeurs d’exemple ne correspondent pas à une session réelle de l’imprimante.
+
+| Tableau de bord | Slicer et bibliothèque 3D |
+|---|---|
+| ![Tableau de bord Any Control — aperçu illustratif](docs/screenshots/dashboard.svg) | ![Slicer Any Control — aperçu illustratif](docs/screenshots/slicer.svg) |
+
+| Caméra et surveillance | Réglages et connexion |
+|---|---|
+| ![Caméra Any Control — aperçu illustratif](docs/screenshots/camera.svg) | ![Réglages Any Control — aperçu illustratif](docs/screenshots/settings.svg) |
+
+---
 
 ## Prérequis
 
