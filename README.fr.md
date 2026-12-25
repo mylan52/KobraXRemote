@@ -146,6 +146,7 @@ Consulter le [guide complet de l'add-on](kobra_slicer/README.md) pour les option
 - L'API du slicer écoute par défaut sur le port TCP `8098`.
 - `GET /health` est le point de santé accessible sans authentification.
 - Toutes les routes `/api/*` exigent `Authorization: Bearer <jeton_home_assistant>`. L’add-on valide ce jeton auprès de Home Assistant sans suivre les redirections.
+- Renseigner l’option `ha_api_url` de l’add-on avec l’URL Core de confiance de votre Home Assistant (racine ou `/api/`) ; les installations existantes conservent leur ancienne valeur par défaut. Ne pas inclure d’identifiants dans cette URL.
 - Utiliser un jeton d’accès longue durée Home Assistant (au moins 32 caractères), pas un mot de passe généré pour l’add-on. Ne jamais le committer ni le partager dans des captures d’écran, journaux ou tickets.
 - Garder le point d'accès HTTP du slicer sur un réseau local ou Tailscale de confiance. **Ne pas créer de redirection de port Internet et ne pas exposer publiquement le port 8098.**
 - Les données persistantes de l'add-on sont conservées dans `/share/kobra_slicer`.

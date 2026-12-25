@@ -16,10 +16,12 @@ Installer le dossier comme add-on local :
 2. Dans Home Assistant, ouvrir **Paramètres → Add-ons → Boutique des add-ons**, puis utiliser le menu en haut à droite et **Recharger**.
 3. Ouvrir la section des add-ons locaux, sélectionner **Kobra X Remote - Slicer**, puis installer.
 4. Dans l’application Android, renseigner un jeton d’accès longue durée Home Assistant valide ; le slicer le vérifie auprès de l’API Core. L’ancien jeton propre au slicer n’est plus utilisé.
-5. Démarrer l'add-on. La première construction de l'image peut prendre un certain temps sur le Raspberry Pi 5.
-6. Depuis le téléphone connecté à Tailscale, l'URL de l'API est `http://100.119.86.121:8098` si l'adresse Tailscale du Home Assistant n'a pas changé.
+5. Vérifier l’option `ha_api_url` dans les réglages de l’add-on (adresse Core de Home Assistant, par exemple `http://homeassistant:8123/api/` ou l’adresse LAN privée et le port réellement utilisés). L’ancienne adresse est conservée par défaut pour les installations existantes. Démarrer l'add-on. La première construction de l'image peut prendre un certain temps sur le Raspberry Pi 5.
+6. Depuis le téléphone connecté à Tailscale, renseigner l’adresse Tailscale de **votre** Home Assistant, avec le port `8098`, dans le champ URL du slicer.
 
 Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HTTP et doit rester accessible uniquement depuis le réseau privé/Tailscale de confiance. Le point de santé `GET /health` est sans authentification ; toutes les routes `/api/*` exigent `Authorization: Bearer <jeton_home_assistant>` et le serveur refuse tout jeton de moins de 32 caractères et ne suit pas les redirections lors de la validation.
+
+L’option `ha_api_url` accepte une URL HTTP(S) de confiance vers votre instance Home Assistant (racine ou `/api/`). N’y saisissez ni jeton, ni identifiant, ni mot de passe ; ne redirigez jamais les jetons vers un serveur public non approuvé. Une URL mal formée déclenche une erreur 503 explicite sans requête réseau.
 
 Les fichiers persistants sont conservés dans `/share/kobra_slicer`. Les tâches de tranchage inactives sont automatiquement supprimées après 14 jours sans accès ; consulter, trancher ou télécharger une tâche renouvelle ce délai. Cela évite l'accumulation indéfinie de modèles et de G-code sur le stockage du Raspberry Pi.
 
@@ -61,13 +63,11 @@ Avant toute impression réelle, vérifier dans OrcaSlicer les dimensions, le pla
 
 ## Mises à jour automatiques depuis GitHub
 
-Depuis la version 0.5.3, l'add-on local vérifie la branche configurée (par défaut `main`) toutes les 24 heures, sans nécessiter de jeton puisque le dépôt est public. Lorsqu'un nouveau commit est détecté, il télécharge uniquement le dossier `kobra_slicer`, valide les fichiers essentiels et le slug, remplace les sources locales puis demande au Supervisor de reconstruire et redémarrer cet add-on. Les données de travail restent dans `/share/kobra_slicer`.
+La version actuelle confie les mises à jour du conteneur à Home Assistant Supervisor ; le serveur n’exécute plus l’ancien processus d’auto-mise à jour GitHub. Les données de travail restent dans `/share/kobra_slicer`.
 
-Configuration requise dans les options de l'add-on :
-- `auto_update` : désactivé par défaut dans la configuration du dépôt ; l'activer explicitement si vous souhaitez les mises à jour automatiques.
-- `github_token` : facultatif puisque le dépôt est public. Sans jeton, l'updater utilise l'API GitHub anonyme ; un jeton fine-grained avec accès **Contents: Read-only** peut être ajouté pour augmenter la limite de requêtes.
-- `update_branch` : branche suivie (par défaut `main`).
-- `update_interval_hours` : fréquence de vérification (24 heures par défaut).
+Options conservées pour compatibilité avec les installations anciennes (l’auto-updater n’est pas démarré par le script actuel) :
+- `auto_update` : option historique désactivée par défaut ; elle ne déclenche pas l’ancien auto-updater dans la version actuelle.
+- `github_token`, `update_branch` et `update_interval_hours` : options historiques non utilisées par le démarrage actuel.
 - `max_upload_mb` : taille maximale d'un modèle (200 Mo par défaut, plage autorisée de 1 à 2000 Mo). La fréquence de mise à jour est limitée à 1–168 heures.
 
-L'add-on doit disposer de l'accès local `addons:rw` et du rôle Supervisor `manager` pour remplacer ses propres sources locales et demander sa reconstruction. Ne jamais exposer le port 8098 sur Internet. Le jeton GitHub, s'il est configuré, reste dans les options protégées de l'add-on et n'est jamais transmis à l'application Android.
+Ne jamais exposer le port 8098 sur Internet. Le jeton GitHub n’est pas requis pour le fonctionnement courant du slicer.

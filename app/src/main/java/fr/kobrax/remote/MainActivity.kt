@@ -53,7 +53,7 @@ class MainActivity : Activity() {
             "Accueil" to "Home", "Impression" to "Printing", "Caméra" to "Camera", "Réglages" to "Settings",
             "Imprimer" to "Print", "Réglages" to "Settings", "Contrôle local · Home Assistant + Tailscale" to "Local control · Home Assistant + Tailscale",
             "TABLEAU DE BORD" to "DASHBOARD", "MES IMPRIMANTES" to "MY PRINTERS",
-            "Vérifier les mises à jour" to "Check for updates", "Mise à jour vérifiée" to "Update verified", "ⓘ Informations sur l’application" to "ⓘ App information",
+            "Vérifier les mises à jour" to "Check for updates", "Mise à jour vérifiée" to "Update verified", "Vérification en cours…" to "Checking for updates…", "ⓘ Informations sur l’application" to "ⓘ App information",
             "MISES À JOUR" to "UPDATES", "Prêt" to "Ready", "Connecté" to "Connected",
             "Home Assistant" to "Home Assistant", "Modifier la connexion" to "Edit connection",
             "✎ Modifier la connexion" to "✎ Edit connection", "Tester / actualiser" to "Test / refresh",
@@ -141,6 +141,7 @@ class MainActivity : Activity() {
     private var updateProgressText: TextView? = null
     private var updateCheckButton: Button? = null
     private val updateCheckCacheMs = 30L * 60L * 1000L
+    private val updateCheckGate = UpdateCheckGate()
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var printerUnavailableView: LinearLayout
@@ -7157,7 +7158,9 @@ class MainActivity : Activity() {
     }
 
     private fun updateCheckButtonLabel(): String {
-        return if (updateCheckIsFresh()) {
+        return if (updateCheckGate.inProgress) {
+            tr("Vérification en cours…")
+        } else if (updateCheckIsFresh()) {
             tr("Mise à jour vérifiée") + " · v" + BuildConfig.VERSION_NAME
         } else {
             tr("Vérifier les mises à jour")
@@ -7184,6 +7187,11 @@ class MainActivity : Activity() {
             if (showUpToDate) showUpdateStatus("Vérification des mises à jour", "Vérification impossible en mode hors ligne.")
             return
         }
+        if (updateCheckGate.inProgress) {
+            updateCheckGate.start(showUpToDate)
+            if (showUpToDate) Toast.makeText(this, tr("Vérification en cours…"), Toast.LENGTH_SHORT).show()
+            return
+        }
         if (updateCheckIsFresh()) {
             refreshUpdateCheckButton()
             if (showUpToDate) {
@@ -7197,8 +7205,10 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (showUpToDate) runOnUiThread {
-            Toast.makeText(this, "Recherche de la dernière version sur GitHub…", Toast.LENGTH_SHORT).show()
+        if (!updateCheckGate.start(showUpToDate)) return
+        refreshUpdateCheckButton()
+        if (showUpToDate) {
+            Toast.makeText(this, tr("Vérification en cours…"), Toast.LENGTH_SHORT).show()
         }
         thread(name = "anyremote-update-check") {
             try {
@@ -7216,9 +7226,11 @@ class MainActivity : Activity() {
                             .remove("updates_last_build")
                             .remove("updates_last_version")
                             .apply()
-                        runOnUiThread { refreshUpdateCheckButton() }
                         runOnUiThread {
-                            if (showUpToDate) showUpdateStatus("Vérification des mises à jour", "Aucune version stable n’a encore été publiée sur GitHub.")
+                            val showResult = updateCheckGate.finish()
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            refreshUpdateCheckButton()
+                            if (showResult) showUpdateStatus("Vérification des mises à jour", "Aucune version stable n’a encore été publiée sur GitHub.")
                         }
                         return@thread
                     }
@@ -7238,10 +7250,12 @@ class MainActivity : Activity() {
                         .putString("updates_last_result", if (isUpToDate) "up_to_date" else "update_available")
                         .apply()
                     runOnUiThread {
+                        val showResult = updateCheckGate.finish()
+                        if (isFinishing || isDestroyed) return@runOnUiThread
                         refreshUpdateCheckButton()
                         if (isUpToDate) {
                             scheduleUpdateCheckButtonReset()
-                            if (showUpToDate) showUpdateStatus("Application à jour", "Any Control est à jour (version ${BuildConfig.VERSION_NAME}).\n\nVérification effectuée à l’instant. Ce résultat sera conservé pendant 30 minutes.")
+                            if (showResult) showUpdateStatus("Application à jour", "Any Control est à jour (version ${BuildConfig.VERSION_NAME}).\n\nVérification effectuée à l’instant. Ce résultat sera conservé pendant 30 minutes.")
                         } else {
                             showUpdateAvailable(release, remoteVersion)
                         }
@@ -7249,7 +7263,10 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    if (showUpToDate) showUpdateStatus("Échec de la vérification", e.message ?: "Erreur réseau.")
+                    val showResult = updateCheckGate.finish()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    refreshUpdateCheckButton()
+                    if (showResult) showUpdateStatus("Échec de la vérification", e.message ?: "Erreur réseau.")
                 }
             }
         }
