@@ -261,6 +261,7 @@ def health():
         "updated_at": None,
         "machine_profile": MACHINE,
         "profile_status": status,
+        "capabilities": {"arrangement_option": True, "selective_plate": True},
     }
 
 
@@ -568,6 +569,9 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
     nozzle_temperature = options.get("nozzle_temperature")
     bed_temperature = options.get("bed_temperature")
     supports = options.get("supports", False)
+    arrange = options.get("arrange", True)
+    if not isinstance(arrange, bool):
+        raise HTTPException(400, "L’option de disposition doit être booléenne.")
     support_type = options.get("support_type", "normal(auto)")
     support_style = options.get("support_style", "default")
     support_on_bed = options.get("support_on_build_plate_only", False)
@@ -647,8 +651,8 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
             "--load-filaments", str(filament_file),
             "--load-defaultfila",
             "--allow-newer-file",
-            "--arrange", "1",
-            "--ensure-on-bed",
+            "--arrange", "1" if arrange else "0",
+            *(["--ensure-on-bed"] if arrange else []),
             f"--sparse-infill-density={infill}%",
             f"--enable-support={1 if supports else 0}",
             f"--support-type={support_type}",
@@ -741,7 +745,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
         seen_plates = set()
         for index, gcode_file in enumerate(gcode_files, start=1):
             match = re.search(r"plate[_-]?(\d+)", gcode_file.stem, re.IGNORECASE)
-            plate_number = int(match.group(1)) if match else index
+            plate_number = int(match.group(1)) if match else (plate if plate and len(gcode_files) == 1 else index)
             if (gcode_file.is_symlink() or not gcode_file.is_file()
                     or gcode_file.stat().st_size == 0 or not 1 <= plate_number <= 99
                     or plate_number in seen_plates):
@@ -753,6 +757,9 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
                 "filename": gcode_file.name,
                 "size": gcode_file.stat().st_size,
             })
+        if plate and seen_plates != {plate}:
+            write_job_metadata(folder, {"id": job_id, "status": "error", "error": "unexpected_plate"})
+            raise HTTPException(500, "OrcaSlicer n’a pas produit exclusivement le plateau demandé.")
         gcode = gcode_files[0]
         stats = {}
         stats_file = next(iter(output_dir.glob("*statistics*.json")), None)
@@ -765,6 +772,7 @@ def slice_model(job_id: str, options: dict, authorization: Optional[str] = Heade
             "id": job_id, "status": "sliced", "filename": gcode.name,
             "gcode": gcode.name, "size": gcode.stat().st_size,
             "gcodes": gcodes, "plate_count": len(gcodes),
+            "requested_plate": plate, "arrange": arrange,
             "process": process_name, "filament": filament_name,
             "infill": infill, "layer_height": layer_height, "infill_pattern": infill_pattern,
             "wall_loops": wall_loops, "top_shell_layers": top_layers, "bottom_shell_layers": bottom_layers,

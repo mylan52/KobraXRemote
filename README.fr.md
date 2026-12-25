@@ -235,3 +235,9 @@ Ce dépôt est distribué sous la licence **PolyForm Noncommercial 1.0.0**. L'ut
 L'utilisation commerciale n'est pas accordée par cette licence. Consulter le fichier [LICENSE](LICENSE) ou le texte officiel : https://polyformproject.org/licenses/noncommercial/1.0.0.
 
 Copyright (c) 2026 mylan52.
+
+### Projets 3MF et historique des G-code (candidat de développement)
+
+- L’aperçu local résout les assemblages imbriqués et les références vers les fichiers de modèle internes du 3MF. Les transformations et les unités du fichier sont prises en compte. Il s’agit d’un aperçu géométrique de l’ensemble du build, pas d’une simulation de supports, de couleur ou de volumes négatifs.
+- Le bouton **Trancher le projet 3MF original** transmet le fichier sans export intermédiaire. Choisis la disposition originale (sans réorganisation forcée), ou l’arrangement automatique, puis tous les plateaux ou un numéro précis. Les réglages de tranchage Any Control restent appliqués. La conservation de disposition et la sélection ciblée nécessitent un add-on qui expose les nouvelles capacités dans `/health`.
+- Après le tranchage, affiche le parcours G-code directement ou enregistre le plateau. L’historique permet de récupérer un plateau sans retrancher, depuis le cache ou le même slicer. Les tâches peuvent expirer après 14 jours d’inactivité. Les anciennes entrées sans serveur vérifiable restent consultables mais ne sont pas téléchargées automatiquement.

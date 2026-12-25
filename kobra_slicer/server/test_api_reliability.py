@@ -213,6 +213,37 @@ class SliceLifecycleTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.content, outputs["plate_10.gcode"])
 
+    def test_arrangement_and_selected_plate_are_passed_to_engine(self):
+        def engine(command, **kwargs):
+            self.assertEqual(command[command.index("--arrange") + 1], "0")
+            self.assertNotIn("--ensure-on-bed", command)
+            self.assertEqual(command[command.index("--slice") + 1], "2")
+            return self.simulate({"custom-name.gcode": b"; selected plate"})(command, **kwargs)
+        with mock.patch.object(main.subprocess, "run", side_effect=engine):
+            result = main.slice_model(self.job_id, {"arrange": False, "plate": 2}, AUTH["Authorization"])
+        self.assertEqual(result["requested_plate"], 2)
+        self.assertFalse(result["arrange"])
+        self.assertEqual(result["gcodes"][0]["plate"], 2)
+        with TestClient(main.app) as client:
+            response = client.get(f"/api/jobs/{self.job_id}/gcode?plate=2", headers=AUTH)
+            self.assertEqual(response.content, b"; selected plate")
+            self.assertEqual(client.get(f"/api/jobs/{self.job_id}/gcode?plate=1", headers=AUTH).status_code, 404)
+
+    def test_wrong_plate_output_is_not_accepted(self):
+        for outputs in ({"plate_1.gcode": b"; wrong"}, {"plate_2.gcode": b"; correct", "plate_3.gcode": b"; extra"}):
+            with self.subTest(outputs=outputs), mock.patch.object(main.subprocess, "run", side_effect=self.simulate(outputs)):
+                with self.assertRaises(main.HTTPException) as error:
+                    main.slice_model(self.job_id, {"plate": 2}, AUTH["Authorization"])
+                self.assertEqual(error.exception.status_code, 500)
+                self.assertEqual(main.read_job_metadata(self.job)["error"], "unexpected_plate")
+
+    def test_arrangement_type_is_strict(self):
+        with mock.patch.object(main.subprocess, "run") as engine:
+            with self.assertRaises(main.HTTPException) as error:
+                main.slice_model(self.job_id, {"arrange": "false"}, AUTH["Authorization"])
+            self.assertEqual(error.exception.status_code, 400)
+            engine.assert_not_called()
+
     def test_empty_or_ambiguous_gcode_does_not_mark_job_sliced(self):
         for outputs in ({"plate_1.gcode": b""},
                         {"plate_1.gcode": b"; fixture", "other_plate_1.gcode": b"; duplicate"}):

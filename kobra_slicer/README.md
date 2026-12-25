@@ -71,3 +71,7 @@ Options conservées pour compatibilité avec les installations anciennes (l’au
 - `max_upload_mb` : taille maximale d'un modèle (200 Mo par défaut, plage autorisée de 1 à 2000 Mo). La fréquence de mise à jour est limitée à 1–168 heures.
 
 Ne jamais exposer le port 8098 sur Internet. Le jeton GitHub n’est pas requis pour le fonctionnement courant du slicer.
+
+### Disposition et sélection d’un plateau
+
+Le JSON de `POST /api/jobs/{job_id}/slice` accepte `arrange` (booléen, par défaut `true`) et `plate` (0 pour tous, 1–99 pour un plateau). Avec `arrange: false`, le moteur reçoit `--arrange 0` sans repositionnement Z forcé. Une sélection précise échoue si les fichiers G-code ne correspondent pas exclusivement au numéro demandé. La réponse confirme `arrange` et `requested_plate`; `GET /health` expose `capabilities.arrangement_option` et `capabilities.selective_plate`. Les profils Any Control restent appliqués au projet.

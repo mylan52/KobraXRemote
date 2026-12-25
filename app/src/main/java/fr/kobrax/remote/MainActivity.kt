@@ -4174,7 +4174,7 @@ class MainActivity : Activity() {
 
         if (requestCode == 42 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { uri ->
-                ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                ModelPreviewDialog(this, uri) { scaledFile, options -> sliceModel(uri, scaledFile, options) }.show()
             }
             return
         }
@@ -4353,7 +4353,7 @@ class MainActivity : Activity() {
         requestSensitiveCommandAccess { sendGcodeFileUnlocked(file, deleteWhenFinished) }
     }
 
-    private fun sendGcodeFileUnlocked(file: File, deleteWhenFinished: Boolean = false) {
+    private fun sendGcodeFileUnlocked(file: File, deleteWhenFinished: Boolean = false, expectedConnection: RefreshConnection? = null) {
         if (isOfflineMode()) {
             if (deleteWhenFinished) file.delete()
             message("Mode hors ligne activé : aucun G-code envoyé.")
@@ -4369,9 +4369,18 @@ class MainActivity : Activity() {
                     .addFormDataPart("select", "true")
                     .addFormDataPart("print", "true")
                     .build()
-                val response = http.newCall(request("/api/files/local", "POST", multipart)).execute()
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IOException("Envoi refusé (HTTP ${response.code}) : $raw")
+                val uploadRequest = if (expectedConnection != null) {
+                    if (currentRefreshConnection() != expectedConnection || !printerIsConnected ||
+                        expectedConnection.offline || !isAllowedHomeAssistantUrl(expectedConnection.host) ||
+                        expectedConnection.token.isBlank()) throw IOException("Connexion ou profil modifié : envoi annulé.")
+                    Request.Builder().url(expectedConnection.host + "/api/files/local")
+                        .header("Authorization", "Bearer ${expectedConnection.token}")
+                        .header("Accept", "application/json").post(multipart).build()
+                } else request("/api/files/local", "POST", multipart)
+                http.newCall(uploadRequest).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw IOException("Envoi refusé (HTTP ${response.code}) : $raw")
+                }
                 PrinterHistory.recordEvent(prefs, "gcode_sent", "G-code envoyé à Home Assistant : " + file.name + ".")
                 runOnUiThread {
                     message("G-code envoyé à Home Assistant. La demande de démarrage a été transmise ; vérifie l’écran de la Kobra X et surveille la première couche.")
@@ -5594,13 +5603,17 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
+    private fun slicerBase(): String =
+        (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
+
+    private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request =
+        slicerRequestFor(slicerBase(), prefs.getString("token", "").orEmpty(), path, method, body)
+
+    private fun slicerRequestFor(base: String, token: String, path: String, method: String = "GET", body: RequestBody? = null): Request {
         ensureNetworkAllowed()
-        val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
         if (!isAllowedSlicerUrl(base)) {
             throw IOException("URL du slicer non autorisée : réseau privé/Tailscale requis sur le port 8098.")
         }
-        val token = prefs.getString("token", "") ?: ""
         return Request.Builder().url(base + path).header("Authorization", "Bearer $token")
             .header("Accept", "application/json").method(method, body).build()
     }
@@ -5675,7 +5688,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun sliceModel(uri: android.net.Uri, scaledFile: File? = null) {
+    private fun sliceModel(uri: android.net.Uri, scaledFile: File? = null, projectOptions: SliceProjectOptions = SliceProjectOptions()) {
+        val sliceConnection = currentRefreshConnection()
+        val sliceBase = slicerBase()
+        fun sameConnection(): Boolean = currentRefreshConnection() == sliceConnection && slicerBase() == sliceBase && !sliceConnection.offline
+        fun jobRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
+            if (!sameConnection()) throw IOException("Connexion ou profil modifié pendant le tranchage. Relance depuis le profil souhaité.")
+            return slicerRequestFor(sliceBase, sliceConnection.token, path, method, body)
+        }
         message("Envoi du modèle au Raspberry Pi…")
         val progressText = TextView(this).apply {
             text = "Connexion au slicer et préparation de l'envoi…"
@@ -5709,21 +5729,33 @@ class MainActivity : Activity() {
                 if (originalExt !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
                 val preparedExtension = scaledFile?.extension?.lowercase()?.takeIf { it in listOf("stl", "3mf") } ?: "stl"
                 val uploadName = if (scaledFile != null) name.substringBeforeLast('.', name) + "_prepare." + preparedExtension else name
-                temp = File(cacheDir, "slicer_upload_$uploadName")
+                if (!projectOptions.arrange || projectOptions.plate != 0) {
+                    val capabilities = slicerHttp.newCall(jobRequest("/health")).execute().use { response ->
+                        if (!response.isSuccessful) throw IOException("Le service slicer ne répond pas (HTTP ${response.code}).")
+                        JSONObject(response.body?.string().orEmpty()).optJSONObject("capabilities")
+                    }
+                    if ((!projectOptions.arrange && capabilities?.optBoolean("arrangement_option") != true) ||
+                        (projectOptions.plate != 0 && capabilities?.optBoolean("selective_plate") != true)) {
+                        throw IOException("Cette option nécessite la mise à jour de l’add-on slicer. Mets-le à jour ou choisis la réorganisation automatique et tous les plateaux.")
+                    }
+                }
+                temp = File.createTempFile("slicer_upload_", ".$preparedExtension", cacheDir)
                 if (scaledFile != null) {
-                    scaledFile.inputStream().use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
+                    scaledFile.inputStream().use { input -> temp!!.outputStream().use { output -> SliceFileStore.copyBounded(input, output, SliceFileStore.MAX_MODEL_BYTES) } }
                     scaledFile.delete()
                 } else {
-                    contentResolver.openInputStream(uri)?.use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
+                    contentResolver.openInputStream(uri)?.use { input -> temp!!.outputStream().use { output -> SliceFileStore.copyBounded(input, output, SliceFileStore.MAX_MODEL_BYTES) } }
                         ?: throw IOException("Impossible de lire le fichier.")
                 }
                 if (temp!!.length() == 0L || temp!!.length() > 200L * 1024 * 1024) throw IOException("Fichier vide ou supérieur à 200 Mo.")
                 val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
                     .addFormDataPart("file", uploadName, temp!!.asRequestBody("application/octet-stream".toMediaType())).build()
-                val uploadResponse = slicerHttp.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
-                val uploadText = uploadResponse.body?.string().orEmpty()
-                if (!uploadResponse.isSuccessful) throw IOException("Import refusé (${uploadResponse.code}) : $uploadText")
-                val jobId = JSONObject(uploadText).getString("job_id")
+                val jobId = slicerHttp.newCall(jobRequest("/api/models", "POST", multipart)).execute().use { response ->
+                    val uploadText = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw IOException("Import refusé (${response.code}) : $uploadText")
+                    JSONObject(uploadText).getString("job_id")
+                }
+                if (!jobId.matches(Regex("[a-f0-9]{16}"))) throw IOException("Identifiant de tâche slicer invalide.")
                 runOnUiThread {
                     progressText.text = "Modèle reçu. OrcaSlicer prépare le G-code sur le Raspberry Pi 5…"
                     message("Modèle reçu. Tranchage en cours sur le Pi 5…")
@@ -5746,7 +5778,8 @@ class MainActivity : Activity() {
                 val supportOnBedValue = prefs.getBoolean("slicer_support_on_bed", false)
                 val supportSpacingValue = prefs.getInt("slicer_support_spacing_tenths", 25) / 10.0
                 val options = JSONObject().put("process", processName).put("filament", filamentName)
-                    .put("infill", infillValue).put("plate", 0)
+                    .put("infill", infillValue).put("plate", projectOptions.plate)
+                    .put("arrange", projectOptions.arrange)
                     .put("nozzle_temperature", if (nozzleTemperatureValue == "Profil par défaut" || nozzleTemperatureValue == "Auto – température définie par le filament") JSONObject.NULL else nozzleTemperatureValue.toInt())
                     .put("bed_temperature", if (bedTemperatureValue == "Profil par défaut" || bedTemperatureValue == "Auto – température définie par le filament") JSONObject.NULL else bedTemperatureValue.toInt())
                     .put("layer_height", if (layerHeightValue == "Profil par défaut" || layerHeightValue == "Auto – épaisseur définie par le profil de qualité") JSONObject.NULL else layerHeightValue.toDouble())
@@ -5762,13 +5795,35 @@ class MainActivity : Activity() {
                     .put("speed_percent", prefs.getInt("slicer_speed_percent", 100))
                 val sliceBody = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                 runOnUiThread { progressText.text = "Tranchage en cours… Cette opération peut prendre plusieurs minutes." }
-                val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute()
-                val sliceText = sliceResponse.body?.string().orEmpty()
-                if (!sliceResponse.isSuccessful) throw IOException("Tranchage refusé (${sliceResponse.code}) : $sliceText")
-                val result = JSONObject(sliceText)
+                val result = slicerHttp.newCall(jobRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute().use { response ->
+                    val sliceText = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw IOException("Tranchage refusé (${response.code}) : $sliceText")
+                    JSONObject(sliceText)
+                }
+                if (!sameConnection()) throw IOException("Profil ou connexion modifié pendant le tranchage.")
+                if (!projectOptions.arrange && result.opt("arrange") != false)
+                    throw IOException("Le slicer n’a pas confirmé la conservation de la disposition.")
+                if (projectOptions.plate != 0 && result.optInt("requested_plate", -1) != projectOptions.plate)
+                    throw IOException("Le slicer n’a pas confirmé le plateau demandé.")
                 val plateEntries = result.optJSONArray("gcodes")?.let { array ->
                     (0 until array.length()).mapNotNull { array.optJSONObject(it) }
                 }.orEmpty()
+                val plateNumbers = plateEntries.map { it.optInt("plate", -1) }
+                if (plateNumbers.any { it !in 1..99 } || plateNumbers.distinct().size != plateNumbers.size)
+                    throw IOException("Le slicer a retourné des numéros de plateaux invalides.")
+                if (projectOptions.plate != 0 && plateNumbers != listOf(projectOptions.plate))
+                    throw IOException("Le G-code reçu ne correspond pas au plateau demandé.")
+                // Record every available plate before prompting. Cancelling the chooser
+                // no longer loses access to the completed server-side slicing job.
+                runOnUiThread {
+                    if (sameConnection()) {
+                        for (entry in plateEntries.asReversed()) {
+                            val size = entry.optLong("size", -1L)
+                            if (size in 1..SliceFileStore.MAX_GCODE_BYTES)
+                                saveSliceHistory(name, processName, filamentName, infillValue, jobId, entry.optInt("plate"), sliceBase, size)
+                        }
+                    }
+                }
                 var selectedPlate = if (plateEntries.size > 1) {
                     val selected = java.util.concurrent.atomic.AtomicInteger(-1)
                     val selectionDone = java.util.concurrent.CountDownLatch(1)
@@ -5779,15 +5834,19 @@ class MainActivity : Activity() {
                             "Plateau $plateNumber · $sizeKb Ko"
                         }
                         android.app.AlertDialog.Builder(this)
-                            .setTitle("Choisir le plateau")
-                            .setMessage("${plateEntries.size} plateaux ont été tranchés. Choisis celui dont tu veux préparer le G-code.")
+                            .setTitle("Choisir le plateau (${plateEntries.size} disponibles)")
                             .setItems(labels.toTypedArray()) { _, which ->
                                 selected.set(plateEntries[which].optInt("plate", which + 1))
                                 selectionDone.countDown()
                             }
                             .setNegativeButton("Annuler") { _, _ -> selectionDone.countDown() }
-                            .setCancelable(false)
-                            .show()
+                            .setOnCancelListener { selectionDone.countDown() }
+                            .show().also { chooser ->
+                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                    if (chooser.isShowing) chooser.dismiss()
+                                    selectionDone.countDown()
+                                }, 5 * 60 * 1000L)
+                            }
                     }
                     if (!selectionDone.await(5, java.util.concurrent.TimeUnit.MINUTES) || selected.get() < 1) {
                         throw IOException("Sélection du plateau annulée ou expirée.")
@@ -5797,14 +5856,13 @@ class MainActivity : Activity() {
                     plateEntries.firstOrNull()?.optInt("plate", 1) ?: 1
                 }
                 runOnUiThread { progressText.text = "Tranchage terminé. Récupération du fichier G-code…" }
-                val gcodeResponse = slicerHttp.newCall(
-                    slicerRequest("/api/jobs/$jobId/gcode?plate=$selectedPlate")
-                ).execute()
-                if (!gcodeResponse.isSuccessful) throw IOException("Téléchargement G-code impossible (${gcodeResponse.code}).")
-                var gcodeFile = File(cacheDir, "AnyRemote_${jobId}_plate$selectedPlate.gcode")
-                gcodeResponse.body?.byteStream()?.use { input -> gcodeFile.outputStream().use { output -> input.copyTo(output) } }
-                    ?: throw IOException("Réponse G-code vide.")
-                if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
+                fun downloadPlate(plate: Int): File {
+                    val expected = plateEntries.firstOrNull { it.optInt("plate") == plate }?.optLong("size", -1L)
+                        ?.takeIf { it > 0L }
+                    return downloadSliceGcode(sliceBase, jobId, plate, expected, jobRequest("/api/jobs/$jobId/gcode?plate=$plate"))
+                }
+                var gcodeFile = downloadPlate(selectedPlate)
+                if (!sameConnection()) throw IOException("Connexion ou profil modifié pendant le téléchargement.")
                 var currentMetrics = readSlicedGcodeMetrics(gcodeFile)
                 val filamentPricePerKg = prefs.getFloat("filament_price_per_kg", 25f).toDouble().coerceAtLeast(0.0)
                 fun metricsSummary(metrics: SlicedGcodeMetrics): String {
@@ -5813,15 +5871,16 @@ class MainActivity : Activity() {
                     } ?: "indisponible (poids G-code absent)"
                     return "Durée estimée : ${metrics.durationText}\nFilament estimé : ${metrics.filamentText}\nCoût filament estimé : $cost\n"
                 }
-                saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate)
                 runOnUiThread {
                     if (progressDialog.isShowing) progressDialog.dismiss()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate, sliceBase, gcodeFile.length())
                     val supportSummary = if (supportEnabled) {
                         "Supports : activés · $supportTypeValue · $supportStyleValue · angle $supportAngleValue°" +
                             (if (supportOnBedValue) " · plateau uniquement" else "") +
                             " · espacement " + String.format(java.util.Locale.FRANCE, "%.1f", supportSpacingValue) + " mm\n"
                     } else "Supports : désactivés\n"
-                    val plateSummary = if (plateEntries.size > 1) "Plateau sélectionné : $selectedPlate / ${plateEntries.size}\n" else ""
+                    val plateSummary = if (plateEntries.isNotEmpty()) "Plateau sélectionné : $selectedPlate (${plateEntries.size} disponible(s))\n" else ""
                     val info = "Tranchage terminé.\n${plateSummary}Profil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
                         metricsSummary(currentMetrics) + supportSummary +
                         "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé avec le prix au kilo enregistré dans les réglages slicer. L'électricité et l'usure ne sont pas incluses."
@@ -5837,19 +5896,50 @@ class MainActivity : Activity() {
                         .setTitle("G-code prêt")
                         .setView(resultPanel)
                         .create()
-                    resultPanel.addView(action("Envoyer et démarrer", true) {
+                    var switchingPlate = false
+                    val sendButton = action("Envoyer et démarrer", true) {
+                        if (switchingPlate || !sameConnection() || !printerIsConnected || verifiedRefreshConnection != sliceConnection || !isKobraXPrinterSelected()) {
+                            message("Imprimante ou profil indisponible : envoi bloqué.")
+                            return@action
+                        }
+                        val confirmedFile = gcodeFile
+                        val confirmedPlate = selectedPlate
                         android.app.AlertDialog.Builder(this)
                             .setTitle("Confirmer le lancement")
-                            .setMessage("Le G-code sera envoyé à Home Assistant avec une demande de démarrage. Vérifie que le plateau est libre, que le fichier correspond bien à la Kobra X et que l’imprimante est prête.")
+                            .setMessage("Plateau $confirmedPlate · ${sliceConnection.profileName}\nLe G-code sera envoyé à Home Assistant avec une demande de démarrage. Vérifie que le plateau est libre, que le fichier correspond bien à la Kobra X et que l’imprimante est prête.")
                             .setNegativeButton("Annuler", null)
                             .setPositiveButton("Confirmer l’envoi") { _, _ ->
-                                resultDialog.dismiss()
-                                sendGcodeFile(gcodeFile)
+                                requestSensitiveCommandAccess {
+                                    if (!sameConnection() || !printerIsConnected || verifiedRefreshConnection != sliceConnection || !isKobraXPrinterSelected() ||
+                                        switchingPlate || selectedPlate != confirmedPlate) {
+                                        message("Connexion, imprimante ou plateau modifié : envoi annulé.")
+                                    } else {
+                                        resultDialog.dismiss()
+                                        sendGcodeFileUnlocked(confirmedFile, expectedConnection = sliceConnection)
+                                    }
+                                }
                             }
                             .show()
-                    })
+                    }
+                    sendButton.isEnabled = sameConnection() && printerIsConnected && verifiedRefreshConnection == sliceConnection && isKobraXPrinterSelected()
+                    resultPanel.addView(sendButton)
+                    val previewButton = action("Aperçu du G-code", false) {
+                        if (!switchingPlate) previewLocalGcode(gcodeFile)
+                    }
+                    val saveButton = action("Enregistrer", false) {
+                        if (!switchingPlate) saveGcodeToDevice(gcodeFile)
+                    }
+                    var switchButton: Button? = null
+                    fun setSwitching(value: Boolean) {
+                        switchingPlate = value
+                        switchButton?.isEnabled = !value
+                        previewButton.isEnabled = !value
+                        saveButton.isEnabled = !value
+                        sendButton.isEnabled = !value && sameConnection() && printerIsConnected && verifiedRefreshConnection == sliceConnection && isKobraXPrinterSelected()
+                    }
                     if (plateEntries.size > 1) {
-                        resultPanel.addView(action("Choisir un autre plateau", false) {
+                        switchButton = action("Choisir un autre plateau", false) {
+                            if (switchingPlate) return@action
                             val labels = plateEntries.map { entry ->
                                 val number = entry.optInt("plate", 1)
                                 val sizeKb = entry.optLong("size", 0L) / 1024L
@@ -5860,40 +5950,48 @@ class MainActivity : Activity() {
                                 .setItems(labels.toTypedArray()) { _, index ->
                                     val nextPlate = plateEntries[index].optInt("plate", index + 1)
                                     if (nextPlate == selectedPlate) return@setItems
+                                    setSwitching(true)
+                                    infoView.text = "Téléchargement du plateau $nextPlate…\nLe plateau $selectedPlate reste le dernier fichier validé."
                                     message("Téléchargement du G-code du plateau $nextPlate…")
                                     thread {
                                         try {
-                                            val response = slicerHttp.newCall(
-                                                slicerRequest("/api/jobs/$jobId/gcode?plate=$nextPlate")
-                                            ).execute()
-                                            if (!response.isSuccessful) throw IOException("Téléchargement du plateau $nextPlate refusé (${response.code}).")
-                                            val nextFile = File(cacheDir, "AnyRemote_${jobId}_plate$nextPlate.gcode")
-                                            response.body?.byteStream()?.use { input ->
-                                                nextFile.outputStream().use { output -> input.copyTo(output) }
-                                            } ?: throw IOException("Réponse G-code vide.")
-                                            if (nextFile.length() == 0L) throw IOException("G-code vide.")
+                                            val nextFile = downloadPlate(nextPlate)
+                                            if (!sameConnection()) throw IOException("Connexion ou profil modifié.")
                                             val nextMetrics = readSlicedGcodeMetrics(nextFile)
                                             runOnUiThread {
+                                                if (!resultDialog.isShowing) return@runOnUiThread
+                                                if (!sameConnection()) {
+                                                    setSwitching(false)
+                                                    infoView.text = "Profil modifié : relance le tranchage."
+                                                    return@runOnUiThread
+                                                }
                                                 gcodeFile = nextFile
                                                 currentMetrics = nextMetrics
                                                 selectedPlate = nextPlate
-                                                saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate)
-                                                infoView.text = "Tranchage terminé.\nPlateau sélectionné : $selectedPlate / ${plateEntries.size}\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
+                                                saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate, sliceBase, gcodeFile.length())
+                                                infoView.text = "Tranchage terminé.\nPlateau sélectionné : $selectedPlate (${plateEntries.size} disponible(s))\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
                                                     metricsSummary(currentMetrics) + supportSummary + "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé avec le prix au kilo enregistré dans les réglages slicer. L'électricité et l'usure ne sont pas incluses."
+                                                setSwitching(false)
                                                 message("G-code du plateau $selectedPlate prêt.")
                                             }
                                         } catch (e: Exception) {
-                                            runOnUiThread { message("Erreur de téléchargement du plateau : ${e.message}") }
+                                            runOnUiThread {
+                                                if (!resultDialog.isShowing) return@runOnUiThread
+                                                setSwitching(false)
+                                                infoView.text = "Échec du téléchargement du plateau $nextPlate.\nPlateau conservé : $selectedPlate.\n" +
+                                                    metricsSummary(currentMetrics) + "Fichier G-code : ${gcodeFile.length() / 1024} Ko"
+                                                message("Erreur de téléchargement du plateau : ${e.message}")
+                                            }
                                         }
                                     }
                                 }
                                 .setNegativeButton("Fermer", null)
                                 .show()
-                        })
+                        }
+                        switchButton?.let { resultPanel.addView(it) }
                     }
-                    resultPanel.addView(action("Enregistrer", false) {
-                        saveGcodeToDevice(gcodeFile)
-                    })
+                    resultPanel.addView(previewButton)
+                    resultPanel.addView(saveButton)
                     resultPanel.addView(action("Fermer", false) {
                         resultDialog.dismiss()
                     })
@@ -5911,7 +6009,39 @@ class MainActivity : Activity() {
                         .show()
                     message("Erreur slicer : $details")
                 }
-            } finally { temp?.delete() }
+            } finally { temp?.delete(); scaledFile?.delete() }
+        }
+    }
+
+    private fun downloadSliceGcode(base: String, jobId: String, plate: Int, expectedSize: Long?, req: Request): File {
+        val destination = SliceFileStore.file(cacheDir, base, jobId, plate)
+        return slicerHttp.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) {
+                val detail = if (response.code == 404) "G-code ou tâche expiré(e)." else "HTTP ${response.code}."
+                throw IOException("Téléchargement impossible : $detail")
+            }
+            val body = response.body ?: throw IOException("Réponse G-code vide.")
+            val length = body.contentLength().takeIf { it >= 0L }
+            if (expectedSize != null && length != null && expectedSize != length)
+                throw IOException("Taille du G-code différente de celle annoncée.")
+            body.byteStream().use { SliceFileStore.install(it, destination, expectedSize ?: length) }
+        }
+    }
+
+    private fun previewLocalGcode(file: File) {
+        message("Lecture locale du parcours G-code…")
+        thread {
+            try {
+                if (!SliceFileStore.valid(file, null)) throw IOException("Fichier absent ou invalide.")
+                val preview = file.inputStream().use { GcodePreviewDialog.parse(it) }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (preview.segments.isEmpty()) message("Aucun déplacement exploitable dans ce G-code.")
+                    else GcodePreviewDialog(this, preview).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Aperçu impossible : ${e.message}") }
+            }
         }
     }
 
@@ -5972,7 +6102,9 @@ class MainActivity : Activity() {
         filament: String,
         infill: Int,
         jobId: String,
-        plate: Int = 1
+        plate: Int,
+        base: String,
+        size: Long
     ) {
         try {
             val history = try {
@@ -5987,10 +6119,15 @@ class MainActivity : Activity() {
                 .put("filament", filament.take(80))
                 .put("infill", infill)
                 .put("plate", plate)
-                .put("job_id", jobId.take(100))
+                .put("job_id", jobId)
+                .put("slicer_base", base)
+                .put("size", size)
                 .put("date", System.currentTimeMillis()))
-            for (i in 0 until minOf(history.length(), 19)) {
+            for (i in 0 until history.length()) {
+                if (updated.length() >= 20) break
                 val item = history.optJSONObject(i) ?: continue
+                if (item.optString("slicer_base") == base && item.optString("job_id") == jobId &&
+                    item.optInt("plate", 1) == plate) continue
                 updated.put(item)
             }
             prefs.edit().putString("slice_history", updated.toString()).apply()
@@ -6013,8 +6150,8 @@ class MainActivity : Activity() {
                 .show()
             return
         }
-        val lines = (0 until history.length()).mapNotNull { itemIndex ->
-            val item = history.optJSONObject(itemIndex) ?: return@mapNotNull null
+        val entries = (0 until history.length()).mapNotNull { history.optJSONObject(it) }
+        val lines = entries.mapIndexed { itemIndex, item ->
             val date = java.text.DateFormat.getDateTimeInstance(
                 java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, java.util.Locale.FRANCE
             ).format(java.util.Date(item.optLong("date")))
@@ -6024,7 +6161,7 @@ class MainActivity : Activity() {
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("Historique des tranchages (" + lines.size + ")")
-            .setItems(lines.toTypedArray(), null)
+            .setItems(lines.toTypedArray()) { _, index -> showSliceHistoryEntry(entries[index]) }
             .setNeutralButton("Effacer") { _, _ ->
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Effacer l'historique ?")
@@ -6037,6 +6174,63 @@ class MainActivity : Activity() {
             }
             .setPositiveButton("Fermer", null)
             .show()
+    }
+
+    private fun showSliceHistoryEntry(item: JSONObject) {
+        val jobId = item.optString("job_id")
+        val plate = item.optInt("plate", 1)
+        val base = item.optString("slicer_base")
+        val size = item.optLong("size", -1L).takeIf { it > 0L }
+        if (base.isBlank() || size == null || !isAllowedSlicerUrl(base)) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle(item.optString("model", "Tranchage"))
+                .setMessage("Ancienne entrée sans référence de serveur vérifiable. Tu peux conserver l’historique, mais il faut retrancher le modèle pour récupérer son G-code.")
+                .setPositiveButton("Fermer", null).show()
+            return
+        }
+        val cached = try { SliceFileStore.file(cacheDir, base, jobId, plate) } catch (e: IOException) {
+            message(e.message ?: "Référence de tranchage invalide."); return
+        }
+        fun showReady(file: File) {
+            if (isFinishing || isDestroyed) return
+            android.app.AlertDialog.Builder(this)
+                .setTitle(item.optString("model", "G-code"))
+                .setMessage("Plateau $plate · ${file.length() / 1024} Ko\nG-code disponible. Aucune commande ne sera envoyée à l’imprimante.")
+                .setNeutralButton("Aperçu") { _, _ -> previewLocalGcode(file) }
+                .setPositiveButton("Enregistrer") { _, _ -> saveGcodeToDevice(file) }
+                .setNegativeButton("Fermer", null).show()
+        }
+        if (SliceFileStore.valid(cached, size)) {
+            showReady(cached)
+            return
+        }
+        if (slicerBase() != base || isOfflineMode()) {
+            message("G-code absent du cache : reconnecte-toi au slicer d’origine pour le récupérer.")
+            return
+        }
+        val connection = currentRefreshConnection()
+        val progress = android.app.AlertDialog.Builder(this)
+            .setTitle("Récupération du G-code")
+            .setMessage("Téléchargement du plateau $plate…")
+            .setCancelable(false).show()
+        thread {
+            try {
+                if (slicerBase() != base || currentRefreshConnection() != connection)
+                    throw IOException("Connexion modifiée.")
+                val file = downloadSliceGcode(base, jobId, plate, size,
+                    slicerRequestFor(base, connection.token, "/api/jobs/$jobId/gcode?plate=$plate"))
+                runOnUiThread {
+                    progress.dismiss()
+                    if (slicerBase() == base && currentRefreshConnection() == connection) showReady(file)
+                    else message("Connexion modifiée : ouvre de nouveau l’historique.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    progress.dismiss()
+                    message("Récupération impossible : ${e.message} Les tâches du slicer peuvent expirer après 14 jours d’inactivité.")
+                }
+            }
+        }
     }
 
     private fun pickGcodeForAnalysis() {
@@ -6428,7 +6622,7 @@ class MainActivity : Activity() {
                 if (file.isFile) {
                     recordModelHistory(file)
                     val uri = android.net.Uri.fromFile(file)
-                    ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                    ModelPreviewDialog(this, uri) { scaledFile, options -> sliceModel(uri, scaledFile, options) }.show()
                 } else {
                     message("Ce fichier n'est plus disponible dans la bibliothèque.")
                 }
@@ -6705,7 +6899,7 @@ class MainActivity : Activity() {
                     } else {
                         recordModelHistory(file)
                         val uri = android.net.Uri.fromFile(file)
-                        ModelPreviewDialog(this@MainActivity, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                        ModelPreviewDialog(this@MainActivity, uri) { scaledFile, options -> sliceModel(uri, scaledFile, options) }.show()
                     }
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 controls.addView(action("Supprimer", false) {

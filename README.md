@@ -235,3 +235,9 @@ This repository is licensed under the **PolyForm Noncommercial License 1.0.0**. 
 Commercial use is not granted by this license. For the full terms, see [LICENSE](LICENSE) or https://polyformproject.org/licenses/noncommercial/1.0.0.
 
 Copyright (c) 2026 mylan52.
+
+### 3MF projects and G-code history (development candidate)
+
+- Local preview resolves nested assemblies and referenced internal model files, including file units and transforms. It is a geometry-only view of the full build, not a simulation of supports, colors or negative volumes.
+- **Slice original 3MF project** sends the original file without an intermediate export. Choose original placement (no forced rearrangement) or automatic arrangement, then all plates or a specific plate number. The Any Control slicing settings still apply. Placement preservation and targeted plate selection require an add-on exposing the new capabilities in `/health`.
+- Open a G-code toolpath preview directly after slicing or save its plate. History can recover a plate from cache or the same slicer without re-slicing. Jobs may expire after 14 days of inactivity. Old entries without verifiable server identity remain visible but are not downloaded automatically.
