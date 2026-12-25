@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Foreground, read-only Home Assistant polling. This service never calls printer-control endpoints.
+ * Foreground Home Assistant polling. Printer commands are limited to the explicit, opt-in post-print cooldown.
  */
 class PrinterMonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -78,7 +78,7 @@ class PrinterMonitorService : Service() {
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Kobra X · surveillance active")
-            .setContentText("Surveillance Home Assistant en lecture seule.")
+            .setContentText("Surveillance Home Assistant et automatisations facultatives.")
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 29) {
@@ -446,7 +446,22 @@ class PrinterMonitorService : Service() {
                     previous.contains("busy") || previous.contains("paused") || previous.contains("pause")
                 val isPrintingNow = normalized.contains("printing") || normalized.contains("impression") || normalized.contains("busy")
                 val isJobActive = isPrintingNow || normalized.contains("paused") || normalized.contains("pause")
+                if (!isJobActive && finishedState(normalized) && prefs.getBoolean("idle_alert_enabled", false)) {
+                    val idleSince = prefs.getLong("printer_idle_since", 0L).let { if (it == 0L) System.currentTimeMillis().also { stamp -> prefs.edit().putLong("printer_idle_since", stamp).apply() } else it }
+                    val idleMinutes = prefs.getInt("idle_alert_minutes", 120).coerceIn(30, 1440)
+                    if (System.currentTimeMillis() - idleSince >= idleMinutes * 60_000L && !prefs.getBoolean("printer_idle_alerted", false)) {
+                        showAlert("Imprimante inactive", "L'imprimante est restée inactive pendant au moins $idleMinutes minutes.", "alert_idle")
+                        PrinterHistory.recordEvent(prefs, "idle", "Imprimante inactive depuis au moins $idleMinutes minutes.")
+                        prefs.edit().putBoolean("printer_idle_alerted", true).apply()
+                    }
+                } else if (isJobActive) {
+                    prefs.edit().putLong("printer_idle_since", 0L).putBoolean("printer_idle_alerted", false).apply()
+                }
                 val previousJobKey = prefs.getString("monitor_service_filament_job", "") ?: ""
+                if (isPrintingNow && !wasPrinting) {
+                    prefs.edit().putLong("monitor_print_started_at", System.currentTimeMillis()).apply()
+                    if (prefs.getBoolean("camera_event_capture_enabled", false)) captureCameraEvent(host, token, "debut")
+                }
                 if (isPrintingNow) {
                     val jobEntity = (prefs.getString("filament_job_entity", "sensor.anycubic_kobra_x_file_name")
                         ?: "sensor.anycubic_kobra_x_file_name").trim()
@@ -502,6 +517,11 @@ class PrinterMonitorService : Service() {
                     MaintenanceTracker.markPrintCompleted(prefs)
                     showAlert("Impression terminée", "La Kobra X est revenue à l'état : $current.", "alert_completed")
                     PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $current.")
+                    if (prefs.getBoolean("camera_event_capture_enabled", false)) captureCameraEvent(host, token, "fin")
+                    if (prefs.getBoolean("auto_cooldown_enabled", false) &&
+                        (prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X").contains("Kobra X", true)) {
+                        coolDownPrinter(host, token)
+                    }
                 }
                 checkMaintenanceAlerts()
                 val anomaly = normalized.contains("error") || normalized.contains("failed") ||
@@ -595,6 +615,7 @@ class PrinterMonitorService : Service() {
                 // Do not write telemetry or refresh the widget after the service has been stopped.
                 if (!polling) return@thread
                 PrinterHistory.recordSample(prefs, progress, nozzle, bed)
+                checkThermalAlerts(host, token, nozzle, bed, isPrintingNow)
                 KobraStatusWidget.updateWidgets(this, "État : $current · $progress %", progress)
                 updateForeground("État : $current · $progress %")
             } catch (e: Exception) {
@@ -611,6 +632,92 @@ class PrinterMonitorService : Service() {
                 pollInFlight = false
                 if (polling) handler.postDelayed(pollTask, POLL_INTERVAL)
             }
+        }
+    }
+
+
+    private fun finishedState(normalized: String): Boolean =
+        normalized.contains("idle") || normalized.contains("finished") ||
+            normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
+
+    private fun checkThermalAlerts(host: String, token: String, nozzle: Float?, bed: Float?, isPrinting: Boolean) {
+        if (!isPrinting) return
+        val now = System.currentTimeMillis()
+        val printStartedAt = prefs.getLong("monitor_print_started_at", now)
+        if (now - printStartedAt < 3 * 60_000L) return
+        val threshold = prefs.getInt("thermal_anomaly_threshold", 15).coerceIn(5, 35).toFloat()
+        fun checkAnomaly(label: String, actual: Float?, targetEntity: String, key: String) {
+            if (!prefs.getBoolean("thermal_anomaly_enabled", false) || actual == null) return
+            val target = try { state(targetEntity, host, token).toFloatOrNull() } catch (_: Exception) { null } ?: return
+            if (target < 35f) return
+            val outside = kotlin.math.abs(actual - target) >= threshold
+            val last = prefs.getLong("thermal_anomaly_last_$key", 0L)
+            if (outside && now - last >= 10 * 60_000L) {
+                showAlert("Température anormale · $label", "Température mesurée : ${actual.toInt()} °C ; consigne : ${target.toInt()} °C. Vérifie l'imprimante et son capteur.", "alert_thermal")
+                PrinterHistory.recordEvent(prefs, "thermal_anomaly", "$label : ${actual.toInt()} °C pour une consigne de ${target.toInt()} °C.")
+                prefs.edit().putLong("thermal_anomaly_last_$key", now).apply()
+            }
+        }
+        checkAnomaly("buse", nozzle, "number.anycubic_kobra_x_nozzle_target_temperature", "nozzle")
+        checkAnomaly("plateau", bed, "number.anycubic_kobra_x_bed_target_temperature", "bed")
+        if (prefs.getBoolean("thermal_stability_enabled", false)) {
+            fun checkStability(label: String, value: Float?, key: String) {
+                if (value == null) return
+                val previous = prefs.getFloat("thermal_previous_$key", value)
+                val previousAt = prefs.getLong("thermal_previous_at_$key", now)
+                if (now - previousAt in 45_000L..90_000L && kotlin.math.abs(value - previous) >= 18f) {
+                    val lastAlert = prefs.getLong("thermal_stability_alert_$key", 0L)
+                    if (now - lastAlert >= 10 * 60_000L) {
+                        showAlert("Variation thermique rapide · $label", "Variation d'au moins 18 °C en environ une minute. Vérifie le capteur et l'imprimante.", "alert_thermal")
+                        PrinterHistory.recordEvent(prefs, "thermal_stability", "Variation rapide de température détectée sur $label.")
+                        prefs.edit().putLong("thermal_stability_alert_$key", now).apply()
+                    }
+                }
+                prefs.edit().putFloat("thermal_previous_$key", value).putLong("thermal_previous_at_$key", now).apply()
+            }
+            checkStability("buse", nozzle, "nozzle")
+            checkStability("plateau", bed, "bed")
+        }
+    }
+
+    private fun captureCameraEvent(host: String, token: String, event: String) {
+        try {
+            val entity = (prefs.getString("camera_entity", "camera.anycubic_kobra_x_camera") ?: "").trim()
+            if (!entity.matches(Regex("^camera\\.[a-zA-Z0-9_]+$"))) return
+            val request = Request.Builder().url("$host/api/camera_proxy/$entity")
+                .header("Authorization", "Bearer $token").header("Accept", "image/*").get().build()
+            val bytes = client.newCall(request).execute().use { response ->
+                val data = response.body?.bytes() ?: ByteArray(0)
+                if (!response.isSuccessful || data.isEmpty() || data.size > 12 * 1024 * 1024) return
+                data
+            }
+            val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES) ?: filesDir
+            if (!directory.exists() && !directory.mkdirs()) return
+            val file = java.io.File(directory, "KobraX_event_${event}_${System.currentTimeMillis()}.jpg")
+            file.writeBytes(bytes)
+            PrinterHistory.recordEvent(prefs, "camera_capture", "Photo automatique enregistrée : ${file.name}.")
+        } catch (_: Exception) {
+            PrinterHistory.recordEvent(prefs, "camera_capture_failed", "La capture caméra automatique a échoué.")
+        }
+    }
+
+    private fun coolDownPrinter(host: String, token: String) {
+        try {
+            fun setTarget(entity: String) {
+                val body = JSONObject().put("entity_id", entity).put("value", 0)
+                    .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder().url("$host/api/services/number/set_value")
+                    .header("Authorization", "Bearer $token").post(body).build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("Home Assistant ${response.code}")
+                }
+            }
+            setTarget("number.anycubic_kobra_x_nozzle_target_temperature")
+            setTarget("number.anycubic_kobra_x_bed_target_temperature")
+            PrinterHistory.recordEvent(prefs, "auto_cooldown", "Consignes de buse et de plateau ramenées à 0 °C après la fin de l'impression.")
+        } catch (e: Exception) {
+            PrinterHistory.recordEvent(prefs, "auto_cooldown_failed", "Refroidissement automatique non confirmé : ${e.message}")
+            showAlert("Refroidissement automatique non confirmé", "Home Assistant n'a pas confirmé la mise à 0 des consignes. Vérifie manuellement.", "alert_thermal")
         }
     }
 

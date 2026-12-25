@@ -1,3 +1,10 @@
+## 1.7.30-alpha
+- Ajoute des réglages d'interface : taille des widgets du tableau de bord, mode compact, couleurs d'accentuation et onglet de démarrage.
+- Ajoute une recherche de fonctions et des préréglages de préchauffage PLA, PLA+, PETG, ABS et TPU avec confirmation et authentification des commandes.
+- Ajoute le zoom natif de la caméra et un filtre d'affichage nocturne.
+- Ajoute des options de surveillance : alertes thermiques, stabilité thermique, capture photo aux événements, détection d'inactivité et refroidissement automatique facultatif.
+- Le refroidissement automatique est désactivé par défaut et limité au profil Kobra X.
+
 ## 1.7.29-alpha
 - Clarifie les choix automatiques : « Auto – température définie par le filament » pour la buse et le plateau, et « Auto – épaisseur définie par le profil de qualité » pour la hauteur de couche.
 - Préserve la reconnaissance de l'ancien choix « Profil par défaut » dans les préférences déjà enregistrées.

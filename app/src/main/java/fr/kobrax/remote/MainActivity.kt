@@ -574,6 +574,9 @@ class MainActivity : Activity() {
                     }
                 })
                 root.addView(action("Personnaliser les notifications", false) { showAlertPreferences() })
+        root.addView(action("Nouvelles options et automatisations", true) { showEnhancementSettings() })
+        root.addView(action("Rechercher une fonction", false) { showFeatureSearch() })
+        root.addView(action("Préchauffage intelligent", false) { showSmartPreheat() })
                 root.addView(action("Plage silencieuse des notifications", false) { showQuietHoursPreferences() })
                 root.addView(action(
                     if (monitorActive) "Désactiver les alertes automatiques" else "Activer les alertes automatiques",
@@ -847,7 +850,8 @@ class MainActivity : Activity() {
             refresh()
         })
         root = pages.getValue("Accueil")
-        showPage("Accueil")
+        val startupPage = prefs.getString("startup_page", "Accueil") ?: "Accueil"
+        showPage(if (startupPage in visiblePageNames) startupPage else "Accueil")
     }
 
     private fun showCustomProfileComparison() {
@@ -6940,6 +6944,11 @@ class MainActivity : Activity() {
                         settings.domStorageEnabled = true
                         settings.loadsImagesAutomatically = true
                         settings.mediaPlaybackRequiresUserGesture = false
+                        settings.setSupportZoom(true)
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
 
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(
@@ -6984,6 +6993,7 @@ class MainActivity : Activity() {
                                     width: 100%;
                                     height: 100%;
                                     object-fit: contain;
+                                    filter: ${if (prefs.getBoolean("camera_night_mode", false)) "brightness(0.78) contrast(1.12)" else "none"};
                                 }
                             </style>
                         </head>
@@ -7299,9 +7309,159 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun showEnhancementSettings() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 8, 22, 4) }
+        fun section(text: String) {
+            panel.addView(TextView(this).apply {
+                this.text = text; textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(paletteAccent()); setPadding(0, 12, 0, 4)
+            })
+        }
+        fun toggle(title: String, key: String, default: Boolean = false) {
+            panel.addView(CheckBox(this).apply {
+                text = title; setTextColor(paletteText()); isChecked = prefs.getBoolean(key, default)
+                setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(key, checked).apply() }
+            })
+        }
+        section("TABLEAU DE BORD")
+        toggle("Mode compact (cartes et espacements réduits)", "dashboard_compact")
+        panel.addView(TextView(this).apply { text = "Taille des widgets"; setTextColor(paletteText()); textSize = 14f })
+        val sizes = listOf("Petit", "Normal", "Grand")
+        val sizeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, sizes)
+            setSelection(sizes.indexOf(prefs.getString("dashboard_widget_scale", "Normal")).coerceAtLeast(0))
+        }
+        panel.addView(sizeSpinner)
+        section("APPARENCE")
+        panel.addView(TextView(this).apply { text = "Couleur d'accentuation"; setTextColor(paletteText()); textSize = 14f })
+        val colors = linkedMapOf("Bleu" to "#5BBEFF", "Violet" to "#A78BFA", "Vert" to "#42C98A", "Orange" to "#FF9F43", "Rose" to "#F472B6", "Cyan" to "#22D3EE")
+        val colorSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, colors.keys.toList())
+            setSelection(colors.values.indexOf(prefs.getString("ui_accent_color", "#5BBEFF")).coerceAtLeast(0))
+        }
+        panel.addView(colorSpinner)
+        section("DÉMARRAGE")
+        val pageNames = listOf("Accueil", "Impression", "Caméra", "Slicer", "Réglages")
+        val pageSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, pageNames)
+            setSelection(pageNames.indexOf(prefs.getString("startup_page", "Accueil")).coerceAtLeast(0))
+        }
+        panel.addView(pageSpinner)
+        section("SURVEILLANCE AUTOMATIQUE")
+        toggle("Alerter en cas de température anormale", "thermal_anomaly_enabled")
+        toggle("Détecter les variations thermiques rapides", "thermal_stability_enabled")
+        toggle("Capturer une photo au début et à la fin d'une impression", "camera_event_capture_enabled")
+        toggle("Alerter si l'imprimante reste inactive", "idle_alert_enabled")
+        toggle("Refroidir automatiquement buse et plateau à la fin d'une impression", "auto_cooldown_enabled")
+        toggle("Mode nuit caméra (affichage assombri)", "camera_night_mode")
+        panel.addView(TextView(this).apply { text = "Écart à la consigne avant alerte (°C)"; setTextColor(paletteText()); textSize = 13f })
+        val threshold = SeekBar(this).apply { max = 30; progress = (prefs.getInt("thermal_anomaly_threshold", 15) - 5).coerceIn(0, 25) }
+        panel.addView(threshold)
+        panel.addView(TextView(this).apply { text = "Alerte d'inactivité après (minutes)"; setTextColor(paletteText()); textSize = 13f })
+        val idleOptions = listOf("30", "60", "90", "120", "180", "240")
+        val idleSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, idleOptions)
+            setSelection(idleOptions.indexOf(prefs.getInt("idle_alert_minutes", 120).toString()).coerceAtLeast(0))
+        }
+        panel.addView(idleSpinner)
+        android.app.AlertDialog.Builder(this).setTitle("Nouvelles options Any Control")
+            .setView(ScrollView(this).apply { addView(panel) })
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                prefs.edit()
+                    .putString("dashboard_widget_scale", sizes[sizeSpinner.selectedItemPosition])
+                    .putString("ui_accent_color", colors.values.elementAt(colorSpinner.selectedItemPosition))
+                    .putString("startup_page", pageNames[pageSpinner.selectedItemPosition])
+                    .putInt("thermal_anomaly_threshold", threshold.progress + 5)
+                    .putInt("idle_alert_minutes", idleOptions[idleSpinner.selectedItemPosition].toInt())
+                    .apply()
+                buildUi()
+                message("Options enregistrées. Les réglages de surveillance s'appliquent au prochain cycle.")
+            }.show()
+    }
+
+    private fun showFeatureSearch() {
+        val entries = listOf(
+            "Tableau de bord et widgets" to "Accueil",
+            "Commandes d'impression" to "Impression",
+            "Caméra, zoom et captures" to "Caméra",
+            "Slicer et modèles 3D" to "Slicer",
+            "Apparence et surveillance" to "Réglages",
+            "Préchauffage intelligent" to "preheat",
+            "Historique et statistiques" to "history",
+            "Galerie des captures" to "gallery"
+        )
+        val input = EditText(this).apply { hint = "Rechercher une fonction…"; setSingleLine(true) }
+        val list = ListView(this)
+        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, entries.map { it.first })
+        list.adapter = adapter
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(16, 8, 16, 8)
+            addView(input); addView(list, LinearLayout.LayoutParams(-1, (300 * resources.displayMetrics.density).toInt()))
+        }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Recherche Any Control")
+            .setView(panel).setNegativeButton("Fermer", null).create()
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                adapter.clear()
+                adapter.addAll(entries.filter { it.first.contains(s.toString(), true) }.map { it.first })
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        list.setOnItemClickListener { _, _, position, _ ->
+            val selected = adapter.getItem(position) ?: return@setOnItemClickListener
+            dialog.dismiss()
+            when (entries.firstOrNull { it.first == selected }?.second) {
+                "preheat" -> showSmartPreheat()
+                "history" -> showPrinterHistory()
+                "gallery" -> showCameraGallery()
+                else -> {
+                    val destination = entries.firstOrNull { it.first == selected }?.second ?: "Accueil"
+                    val previousStartPage = prefs.getString("startup_page", "Accueil")
+                    prefs.edit().putString("startup_page", destination).apply()
+                    buildUi()
+                    prefs.edit().putString("startup_page", previousStartPage).apply()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showSmartPreheat() {
+        if (!requirePrinterConnection()) return
+        val presets = arrayOf(
+            "PLA · buse 200 °C / plateau 60 °C", "PLA+ · buse 210 °C / plateau 60 °C",
+            "PETG · buse 240 °C / plateau 80 °C", "ABS · buse 250 °C / plateau 100 °C",
+            "TPU · buse 220 °C / plateau 50 °C"
+        )
+        val nozzle = intArrayOf(200, 210, 240, 250, 220)
+        val bed = intArrayOf(60, 60, 80, 100, 50)
+        android.app.AlertDialog.Builder(this).setTitle("Préchauffage selon le filament")
+            .setMessage("Choisis une matière. Vérifie les recommandations du fabricant de ta bobine.")
+            .setItems(presets) { _, which ->
+                android.app.AlertDialog.Builder(this).setTitle("Confirmer le préchauffage")
+                    .setMessage("Régler la buse à ${nozzle[which]} °C et le plateau à ${bed[which]} °C ?")
+                    .setNegativeButton("Annuler", null)
+                    .setPositiveButton("Préchauffer") { _, _ ->
+                        requestSensitiveCommandAccess {
+                            dispatchService("number", "set_value", JSONObject().put("entity_id", "number.anycubic_kobra_x_nozzle_target_temperature").put("value", nozzle[which]))
+                            dispatchService("number", "set_value", JSONObject().put("entity_id", "number.anycubic_kobra_x_bed_target_temperature").put("value", bed[which]))
+                        }
+                    }.show()
+            }.show()
+    }
+
     private fun paletteText(): Int = if (darkTheme) Color.rgb(239, 244, 252) else Color.rgb(25, 34, 48)
     private fun paletteMuted(): Int = if (darkTheme) Color.rgb(155, 169, 190) else Color.rgb(100, 113, 132)
-    private fun paletteAccent(): Int = if (darkTheme) Color.rgb(91, 190, 255) else Color.rgb(0, 112, 184)
+    private fun paletteAccent(): Int {
+        val configured = prefs.getString("ui_accent_color", "")?.trim().orEmpty()
+        if (configured.matches(Regex("^#[0-9A-Fa-f]{6}$"))) {
+            return try { Color.parseColor(configured) } catch (_: Exception) { if (darkTheme) Color.rgb(91, 190, 255) else Color.rgb(0, 112, 184) }
+        }
+        return if (darkTheme) Color.rgb(91, 190, 255) else Color.rgb(0, 112, 184)
+    }
     private fun paletteSurface(): Int = if (darkTheme) Color.rgb(23, 32, 47) else Color.rgb(255, 255, 255)
     private fun paletteRaised(): Int = if (darkTheme) Color.rgb(31, 43, 61) else Color.rgb(232, 238, 246)
 
@@ -7346,11 +7506,17 @@ class MainActivity : Activity() {
     private fun dashboardCard(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = roundedBackground(paletteSurface(), 20f, if (darkTheme) Color.rgb(39, 54, 75) else Color.rgb(222, 230, 240))
-        val inset = (8 * resources.displayMetrics.density).toInt()
+        val compact = prefs.getBoolean("dashboard_compact", false)
+        val density = resources.displayMetrics.density
+        val widgetScale = prefs.getString("dashboard_widget_scale", "Normal") ?: "Normal"
+        val insetDp = when (widgetScale) { "Petit" -> 5; "Grand" -> 11; else -> 8 }
+        val inset = ((if (compact) (insetDp - 2).coerceAtLeast(3) else insetDp) * density).toInt()
         setPadding(inset, inset, inset, inset)
-        elevation = 2f * resources.displayMetrics.density
+        minimumHeight = if (widgetScale == "Grand") (if (compact) 64f else 80f).let { (it * density).toInt() } else 0
+        elevation = 2f * density
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            setMargins(0, 4, 0, 8)
+            val margin = (if (compact) 2f else when (widgetScale) { "Petit" -> 3f; "Grand" -> 6f; else -> 4f }) * density
+            setMargins(0, margin.toInt(), 0, (margin * 2).toInt())
         }
     }
 
