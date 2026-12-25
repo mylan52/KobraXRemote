@@ -80,7 +80,7 @@ Le dépôt contient l'application Android et l'add-on situé dans `kobra_slicer/
 - Importe les fichiers STL et 3MF et expose les profils de processus et de filament disponibles.
 - Tranche les projets et renvoie l'état des tâches, les statistiques et les fichiers G-code.
 - Prend en charge les projets 3MF multi-plateaux ; chaque plateau reste un fichier G-code distinct.
-- Protège les routes API avec un jeton Bearer d'au moins 32 caractères aléatoires.
+- Protège les routes API en validant le jeton Bearer Home Assistant auprès de l’API Core.
 - Conserve les tâches et fichiers persistants dans `/share/kobra_slicer`.
 - Intègre un mécanisme facultatif de mise à jour depuis le dépôt GitHub public.
 
@@ -104,7 +104,7 @@ Les visuels ci-dessous sont des **reconstitutions illustratives** réalisées à
 
 - Un appareil Android compatible.
 - Une instance Home Assistant accessible.
-- Pour le tranchage, une instance active de l'add-on `kobra_slicer` et son jeton API.
+- Pour le tranchage, une instance active de l'add-on `kobra_slicer` et un jeton d’accès longue durée Home Assistant valide.
 - Une connexion réseau privée de confiance. Tailscale convient à l'accès distant sans exposer publiquement le port du slicer.
 
 ### Add-on slicer
@@ -123,7 +123,7 @@ Les visuels ci-dessous sont des **reconstitutions illustratives** réalisées à
 3. Ajouter l'adresse :
    `https://github.com/mylan52/KobraXRemote`
 4. Recharger la boutique, rechercher **Kobra X Remote - Slicer**, puis l'installer.
-5. Configurer un jeton API robuste avant de démarrer l'add-on.
+5. Démarrer l’add-on et configurer l’application Android avec un jeton longue durée Home Assistant valide.
 
 [Ajouter ce dépôt à Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmylan52%2FKobraXRemote)
 
@@ -135,9 +135,9 @@ Ensuite :
 
 1. Ouvrir **Paramètres → Add-ons → Boutique des add-ons**, puis recharger la boutique.
 2. Rechercher l'add-on local **Kobra X Remote - Slicer**.
-3. Configurer son jeton API et ses options.
+3. Configurer les options de l’add-on.
 4. Installer et démarrer l'add-on.
-5. Renseigner dans l'application Android l'URL du slicer et le même jeton.
+5. Renseigner dans l’application Android l’URL du slicer et le jeton longue durée Home Assistant.
 
 Consulter le [guide complet de l'add-on](kobra_slicer/README.md) pour les options exactes, les routes API, le fonctionnement des mises à jour et les informations relatives au certificat.
 
@@ -145,8 +145,8 @@ Consulter le [guide complet de l'add-on](kobra_slicer/README.md) pour les option
 
 - L'API du slicer écoute par défaut sur le port TCP `8098`.
 - `GET /health` est le point de santé accessible sans authentification.
-- Toutes les routes `/api/*` exigent `Authorization: Bearer <api_token>`.
-- Utiliser un jeton aléatoire d'au moins 32 caractères. Ne jamais le committer ni le partager dans des captures d'écran, journaux ou tickets.
+- Toutes les routes `/api/*` exigent `Authorization: Bearer <jeton_home_assistant>`. L’add-on valide ce jeton auprès de Home Assistant sans suivre les redirections.
+- Utiliser un jeton d’accès longue durée Home Assistant (au moins 32 caractères), pas un mot de passe généré pour l’add-on. Ne jamais le committer ni le partager dans des captures d’écran, journaux ou tickets.
 - Garder le point d'accès HTTP du slicer sur un réseau local ou Tailscale de confiance. **Ne pas créer de redirection de port Internet et ne pas exposer publiquement le port 8098.**
 - Les données persistantes de l'add-on sont conservées dans `/share/kobra_slicer`.
 - Le script Windows facultatif d'import du certificat n'est pas nécessaire au tranchage et n'active pas la télémétrie LAN directe.

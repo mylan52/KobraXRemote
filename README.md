@@ -80,7 +80,7 @@ The repository contains the Android application and the `kobra_slicer/` add-on. 
 - Imports STL and 3MF files and exposes available process and filament profiles.
 - Slices projects and reports job status, statistics and G-code files.
 - Supports multi-plate 3MF slicing; each plate remains a separate G-code file.
-- Protects API routes with a Bearer token of at least 32 random characters.
+- Protects API routes by validating a Home Assistant bearer token against the Home Assistant Core API.
 - Stores persistent jobs and files under `/share/kobra_slicer`.
 - Includes an optional updater for the public GitHub repository.
 
@@ -104,7 +104,7 @@ The following visuals are **illustrative reconstructions** based on the Android 
 
 - Android device compatible with the app.
 - A reachable Home Assistant instance.
-- For slicing, a running instance of the `kobra_slicer` add-on and its API token.
+- For slicing, a running instance of the `kobra_slicer` add-on and a valid Home Assistant long-lived access token.
 - A trusted private network connection. Tailscale is suitable for remote access without exposing the slicer port publicly.
 
 ### Slicer add-on
@@ -123,7 +123,7 @@ The following visuals are **illustrative reconstructions** based on the Android 
 3. Add:
    `https://github.com/mylan52/KobraXRemote`
 4. Reload the store, find **Kobra X Remote - Slicer**, then install it.
-5. Configure a strong API token before starting the add-on.
+5. Start the add-on and configure the Android app with a valid Home Assistant long-lived access token.
 
 [Add this repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmylan52%2FKobraXRemote)
 
@@ -135,9 +135,9 @@ Then:
 
 1. Open **Settings → Add-ons → Add-on Store** and reload the store.
 2. Find the local **Kobra X Remote - Slicer** add-on.
-3. Configure its API token and options.
+3. Configure the add-on options.
 4. Install and start it.
-5. Configure the Android app with the slicer URL and the matching token.
+5. Configure the Android app with the slicer URL and the Home Assistant long-lived access token.
 
 See the [complete add-on guide](kobra_slicer/README.md) for the exact options, API endpoints, update behavior and certificate notes.
 
@@ -145,8 +145,8 @@ See the [complete add-on guide](kobra_slicer/README.md) for the exact options, A
 
 - The slicer API listens on TCP port `8098` by default.
 - `GET /health` is the unauthenticated health endpoint.
-- All `/api/*` routes require `Authorization: Bearer <api_token>`.
-- Use a randomly generated token at least 32 characters long. Do not commit it or share it in screenshots, logs or issue reports.
+- All `/api/*` routes require `Authorization: Bearer <home_assistant_token>`. The add-on validates this token against Home Assistant without following redirects.
+- Use a long-lived Home Assistant access token (at least 32 characters), not a randomly generated add-on password. Do not commit it or share it in screenshots, logs or issue reports.
 - Keep the HTTP slicer endpoint on a trusted LAN or Tailscale network. **Do not create an Internet port-forward or expose port 8098 publicly.**
 - The add-on stores persistent data in `/share/kobra_slicer`.
 - The optional Windows certificate-import script is not required for slicing and does not enable direct LAN telemetry.

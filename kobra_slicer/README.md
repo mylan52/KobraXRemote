@@ -15,15 +15,15 @@ Installer le dossier comme add-on local :
 1. Copier le dossier complet `kobra_slicer` dans le dossier `/addons/` de Home Assistant, de façon à obtenir `/addons/kobra_slicer/config.yaml`, `Dockerfile`, `build.yaml`, `run.sh` et `server/main.py`.
 2. Dans Home Assistant, ouvrir **Paramètres → Add-ons → Boutique des add-ons**, puis utiliser le menu en haut à droite et **Recharger**.
 3. Ouvrir la section des add-ons locaux, sélectionner **Kobra X Remote - Slicer**, puis installer.
-4. Dans la configuration, définir un jeton API aléatoire d'au moins 32 caractères et conserver exactement le même jeton dans l'application Android.
+4. Dans l’application Android, renseigner un jeton d’accès longue durée Home Assistant valide ; le slicer le vérifie auprès de l’API Core. L’ancien jeton propre au slicer n’est plus utilisé.
 5. Démarrer l'add-on. La première construction de l'image peut prendre un certain temps sur le Raspberry Pi 5.
 6. Depuis le téléphone connecté à Tailscale, l'URL de l'API est `http://100.119.86.121:8098` si l'adresse Tailscale du Home Assistant n'a pas changé.
 
-Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HTTP et doit rester accessible uniquement depuis le réseau privé/Tailscale de confiance. Le point de santé `GET /health` est sans authentification ; toutes les routes `/api/*` exigent `Authorization: Bearer <api_token>` et le serveur refuse tout jeton de moins de 32 caractères.
+Ne pas créer de redirection de port sur la box Internet. Le port 8098 est en HTTP et doit rester accessible uniquement depuis le réseau privé/Tailscale de confiance. Le point de santé `GET /health` est sans authentification ; toutes les routes `/api/*` exigent `Authorization: Bearer <jeton_home_assistant>` et le serveur refuse tout jeton de moins de 32 caractères et ne suit pas les redirections lors de la validation.
 
 Les fichiers persistants sont conservés dans `/share/kobra_slicer`. Les tâches de tranchage inactives sont automatiquement supprimées après 14 jours sans accès ; consulter, trancher ou télécharger une tâche renouvelle ce délai. Cela évite l'accumulation indéfinie de modèles et de G-code sur le stockage du Raspberry Pi.
 
-L'application Android peut enregistrer jusqu'à 12 profils de connexion chiffrés. Pour plusieurs imprimantes, chaque profil doit pointer vers un service slicer distinct et son propre jeton API. Le champ `printer_host` est réservé à une future télémétrie sécurisée ; il reste facultatif et n'est pas utilisé tant que les endpoints LAN Anycubic sont désactivés. Le module actuel ne gère qu'une instance d'add-on par imprimante.
+L'application Android peut enregistrer jusqu'à 12 profils de connexion chiffrés. Pour plusieurs imprimantes, chaque profil doit pointer vers le service slicer approprié et un jeton valide pour l’instance Home Assistant correspondante. Le champ `printer_host` est réservé à une future télémétrie sécurisée ; il reste facultatif et n'est pas utilisé tant que les endpoints LAN Anycubic sont désactivés. Le module actuel ne gère qu'une instance d'add-on par imprimante.
 
 ## Certificat client Anycubic — préparation facultative
 
@@ -43,7 +43,7 @@ Le script ne déclenche aucune action sur l'imprimante. Ne jamais publier ni par
 - `GET /api/profiles` : profils de couche et filaments disponibles (Bearer requis).
 - `GET /api/printer/status` : volontairement désactivé (HTTP 503). Le bootstrap des identifiants MQTT utilise actuellement HTTP non chiffré ; la présence d'un certificat MQTT ne protège pas cet échange initial. Aucun identifiant n'est demandé à l'imprimante.
 - `GET /api/printer/identify` : volontairement désactivé (HTTP 503). L'endpoint Anycubic `/info` transmet un jeton LAN tournant en HTTP non chiffré ; aucune requête n'est donc envoyée tant qu'un mécanisme de bootstrap authentifié/chiffré n'a pas été vérifié.
-- `POST /api/models` : import multipart STL/3MF (Bearer requis).
+- `POST /api/models` : import multipart STL/3MF non vide (Bearer requis). Les fichiers vides reçoivent HTTP 422.
 - `POST /api/jobs/{id}/slice` : tranchage (Bearer requis). `plate=0` demande à OrcaSlicer de trancher tous les plateaux du projet 3MF ; une valeur positive cible un plateau précis.
 - `GET /api/jobs/{id}` : état, statistiques et liste des G-code par plateau (Bearer requis).
 - `GET /api/jobs/{id}/gcode?plate={n}` : téléchargement du G-code du plateau `n` (Bearer requis). Sans paramètre, conserve la compatibilité et renvoie le premier G-code.

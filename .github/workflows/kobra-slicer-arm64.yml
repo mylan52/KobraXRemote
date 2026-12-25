@@ -161,9 +161,33 @@ jobs:
           test "$(find /opt/orca-profiles/Anycubic/filament -maxdepth 1 -name '*@Anycubic Kobra X 0.4 nozzle.json' | wc -l)" -ge 9
           timeout 90s xvfb-run -a /usr/local/bin/orca-slicer --help > /tmp/orca-help.txt 2>&1
           grep -q -- '--load-settings' /tmp/orca-help.txt
-          export KOBRA_SLICER_TOKEN='ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+          # Isolated Home Assistant API double: exercise the real bearer validation
+          # without contacting a user's Home Assistant instance or printer.
+          export KOBRA_HA_API_URL='http://127.0.0.1:8123/api/'
           export MAX_UPLOAD_MB=20
           python3 -m unittest -v test_printer_lan test_certificate_import
+          python3 - <<'PY' > /tmp/ha-stub.log 2>&1 &
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          class Handler(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path != "/api/":
+                      self.send_response(404)
+                  elif self.headers.get("Authorization") == "Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+                      self.send_response(200)
+                  else:
+                      self.send_response(401)
+                  self.end_headers()
+              def log_message(self, fmt, *args):
+                  pass
+          HTTPServer(("127.0.0.1", 8123), Handler).serve_forever()
+          PY
+          HA_PID=$!
+          trap 'kill "$HA_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' "$KOBRA_HA_API_URL"; then break; fi
+            sleep 1
+          done
+          curl -fsS -H 'Authorization: Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ' "$KOBRA_HA_API_URL"
           python3 - <<'PY'
           import main
           from fastapi import HTTPException
@@ -174,37 +198,31 @@ jobs:
           except HTTPException as exc:
               assert exc.status_code == 503
               assert "jeton LAN tournant" in str(exc.detail)
-          with mock.patch.object(main, "TOKEN", "too-short"):
+          for token in ("too-short", "incorrect-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
               try:
-                  main.authorize("Bearer too-short")
-                  raise AssertionError("short API token was accepted")
-              except HTTPException as exc:
-                  assert exc.status_code == 503
-          with mock.patch.object(main, "TOKEN", "ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
-              try:
-                  main.authorize("Bearer incorrect-token")
+                  main.authorize("Bearer " + token)
                   raise AssertionError("invalid API token was accepted")
               except HTTPException as exc:
                   assert exc.status_code == 401
-              with mock.patch.object(main.monitor, "connect_readonly") as connect:
-                  try:
-                      main.printer_status("Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-                      raise AssertionError("printer status endpoint was enabled")
-                  except HTTPException as exc:
-                      assert exc.status_code == 503
-                      assert "HTTP non chiffré" in str(exc.detail)
-                  connect.assert_not_called()
-                  try:
-                      main.printer_identify("Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-                      raise AssertionError("printer identify endpoint was enabled")
-                  except HTTPException as exc:
-                      assert exc.status_code == 503
-                      assert "jeton LAN tournant" in str(exc.detail)
+          with mock.patch.object(main.monitor, "connect_readonly") as connect:
+              try:
+                  main.printer_status("Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                  raise AssertionError("printer status endpoint was enabled")
+              except HTTPException as exc:
+                  assert exc.status_code == 503
+                  assert "HTTP non chiffré" in str(exc.detail)
+              connect.assert_not_called()
+              try:
+                  main.printer_identify("Bearer ci-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                  raise AssertionError("printer identify endpoint was enabled")
+              except HTTPException as exc:
+                  assert exc.status_code == 503
+                  assert "jeton LAN tournant" in str(exc.detail)
           print("Both LAN endpoints fail closed without contacting the printer.")
           PY
           uvicorn main:app --host 127.0.0.1 --port 8098 > /tmp/kobra-api.log 2>&1 &
           SERVER_PID=$!
-          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          trap 'kill "$SERVER_PID" "$HA_PID" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8098/health > /tmp/health.json; then break; fi
             sleep 1

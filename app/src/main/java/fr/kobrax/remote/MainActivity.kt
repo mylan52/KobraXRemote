@@ -7146,13 +7146,19 @@ class MainActivity : Activity() {
 
     private fun updateCheckIsFresh(): Boolean {
         val checkedAt = prefs.getLong("updates_last_check", 0L)
-        return prefs.getString("updates_last_result", "") == "up_to_date" &&
-            checkedAt > 0L && System.currentTimeMillis() - checkedAt in 0..updateCheckCacheMs
+        return UpdateCheckCache.isFresh(
+            prefs.getString("updates_last_result", ""),
+            prefs.getInt("updates_last_build", -1),
+            BuildConfig.VERSION_CODE,
+            checkedAt,
+            System.currentTimeMillis(),
+            updateCheckCacheMs
+        )
     }
 
     private fun updateCheckButtonLabel(): String {
         return if (updateCheckIsFresh()) {
-            tr("Mise à jour vérifiée") + " · v" + (prefs.getString("updates_last_version", BuildConfig.VERSION_NAME) ?: BuildConfig.VERSION_NAME)
+            tr("Mise à jour vérifiée") + " · v" + BuildConfig.VERSION_NAME
         } else {
             tr("Vérifier les mises à jour")
         }
@@ -7186,7 +7192,7 @@ class MainActivity : Activity() {
                 val verifiedVersion = prefs.getString("updates_last_version", BuildConfig.VERSION_NAME) ?: BuildConfig.VERSION_NAME
                 showUpdateStatus(
                     "Vérification récente",
-                    "La recherche des mises à jour a déjà été effectuée il y a $minutesAgo min.\n\nLa dernière version disponible sur GitHub a été vérifiée : Any Control est à jour (version $verifiedVersion).\n\nUne nouvelle vérification automatique sera effectuée après 30 minutes."
+                    "La recherche des mises à jour a déjà été effectuée il y a $minutesAgo min.\n\nLa dernière version disponible sur GitHub a été vérifiée : Any Control est à jour (version installée ${BuildConfig.VERSION_NAME}, dernière version GitHub $verifiedVersion).\n\nUne nouvelle vérification sera possible après 30 minutes."
                 )
             }
             return
@@ -7207,6 +7213,7 @@ class MainActivity : Activity() {
                         prefs.edit()
                             .putLong("updates_last_check", System.currentTimeMillis())
                             .putString("updates_last_result", "no_release")
+                            .remove("updates_last_build")
                             .remove("updates_last_version")
                             .apply()
                         runOnUiThread { refreshUpdateCheckButton() }
@@ -7226,6 +7233,7 @@ class MainActivity : Activity() {
                     val isUpToDate = compareVersions(remoteVersion, BuildConfig.VERSION_NAME) <= 0
                     prefs.edit()
                         .putLong("updates_last_check", checkedAt)
+                        .putInt("updates_last_build", BuildConfig.VERSION_CODE)
                         .putString("updates_last_version", remoteVersion)
                         .putString("updates_last_result", if (isUpToDate) "up_to_date" else "update_available")
                         .apply()

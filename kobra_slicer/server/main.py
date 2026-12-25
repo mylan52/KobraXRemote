@@ -20,6 +20,7 @@ from typing import Optional
 
 from fastapi import FastAPI, UploadFile, File, Header, HTTPException, Request
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from printer_lan import PrinterLanError, monitor
 
 ROOT = Path(os.environ.get("KOBRA_DATA_DIR", "/share/kobra_slicer"))
@@ -83,6 +84,15 @@ for directory in (JOBS, CONFIG):
 app = FastAPI(title="Kobra X Slicer API", version="0.2.0")
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward authenticated requests to a redirected destination."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+HA_HTTP = urllib.request.build_opener(NoRedirect())
+
+
 def authorize(value: Optional[str]):
     """Validate the user's Home Assistant bearer token against the HA Core API.
     The token is never persisted or logged by the slicer.
@@ -98,7 +108,7 @@ def authorize(value: Optional[str]):
         method="GET",
     )
     try:
-        with urllib.request.urlopen(request, timeout=4) as response:
+        with HA_HTTP.open(request, timeout=4) as response:
             if response.status != 200:
                 raise HTTPException(401, "Jeton Home Assistant refusé.")
     except urllib.error.HTTPError as exc:
@@ -184,7 +194,9 @@ def prune_old_jobs():
         folders.sort(key=lambda item: item[0], reverse=True)
         for modified, folder in folders:
             if now - modified > JOB_RETENTION_SECONDS:
-                shutil.rmtree(folder, ignore_errors=True)
+                with ACTIVE_JOBS_LOCK:
+                    if folder.name not in ACTIVE_JOBS:
+                        shutil.rmtree(folder, ignore_errors=True)
     finally:
         SLICE_LOCK.release()
 
@@ -239,7 +251,7 @@ def ha_connectivity():
             method="GET",
         )
         try:
-            with urllib.request.urlopen(supervisor_request, timeout=4) as response:
+            with HA_HTTP.open(supervisor_request, timeout=4) as response:
                 supervisor_status = response.status
         except urllib.error.HTTPError as exc:
             supervisor_status = exc.code
@@ -335,7 +347,7 @@ def printer_identify(authorization: Optional[str] = Header(None)):
 @app.post("/api/printer/certificate")
 async def install_printer_certificate(request: Request, authorization: Optional[str] = Header(None)):
     """Install the locally extracted Anycubic client identity after validating its certificate/key pair."""
-    authorize(authorization)
+    await run_in_threadpool(authorize, authorization)
     content_length = request.headers.get("content-length")
     if content_length:
         try:
@@ -457,12 +469,12 @@ def profiles(authorization: Optional[str] = Header(None)):
 
 @app.post("/api/models")
 async def upload_model(file: UploadFile = File(...), authorization: Optional[str] = Header(None)):
-    authorize(authorization)
+    await run_in_threadpool(authorize, authorization)
     filename = Path(file.filename or "model.stl").name
     suffix = Path(filename).suffix.lower()
     if suffix not in (".stl", ".3mf"):
         raise HTTPException(415, "Formats acceptés : STL et 3MF.")
-    prune_old_jobs()
+    await run_in_threadpool(prune_old_jobs)
     job_id = uuid.uuid4().hex[:16]
     folder = JOBS / job_id
     folder.mkdir(parents=True, exist_ok=False)
@@ -475,10 +487,12 @@ async def upload_model(file: UploadFile = File(...), authorization: Optional[str
                 if size > MAX_UPLOAD_MB * 1024 * 1024:
                     raise HTTPException(413, f"Fichier supérieur à {MAX_UPLOAD_MB} Mo.")
                 output.write(chunk)
+        if size == 0:
+            raise HTTPException(422, "Le fichier STL ou 3MF est vide.")
         (folder / "job.json").write_text(json.dumps({
             "id": job_id, "filename": filename, "size": size, "status": "uploaded"
         }))
-    except Exception:
+    except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
     return {"job_id": job_id, "filename": filename, "size": size, "status": "uploaded"}

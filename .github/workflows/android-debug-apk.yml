@@ -2,6 +2,17 @@ name: Android debug APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle*"
+      - "settings.gradle*"
+      - "gradle.properties"
+      - "gradlew"
+      - ".github/workflows/android-debug-apk.yml"
   push:
     branches:
       - main
@@ -49,7 +60,7 @@ jobs:
           chmod 600 app/kxremote-debug.keystore
 
       - name: Build debug APK
-        run: gradle --no-daemon --stacktrace lintDebug assembleDebug
+        run: gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
