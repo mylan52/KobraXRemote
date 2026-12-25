@@ -143,6 +143,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var printerUnavailableView: LinearLayout
     private lateinit var instanceConnectionText: TextView
+    private lateinit var homeAssistantSettingsStatusText: TextView
     private lateinit var printerConnectionText: TextView
     private lateinit var filamentSensorEntityInput: EditText
     private lateinit var progress: ProgressBar
@@ -371,20 +372,27 @@ class MainActivity : Activity() {
             setText(prefs.getString("token", ""))
         }
 
+        root.addView(label("Home Assistant", 13f, Color.DKGRAY, true))
+        homeAssistantSettingsStatusText = label(
+            if (hasSavedHomeAssistantConnection) "Vérification…" else "Non configuré",
+            18f,
+            paletteMuted(),
+            true
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(12, 12, 12, 12)
+            letterSpacing = 0.03f
+            background = roundedBackground(paletteRaised(), 12f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 4, 0, 8)
+            }
+        }
+        root.addView(homeAssistantSettingsStatusText)
+
         if (hasSavedHomeAssistantConnection) {
-            root.addView(label("Home Assistant", 13f, Color.DKGRAY, true))
-            root.addView(label("Connecté", 18f, Color.rgb(35, 155, 90), true).apply {
-                gravity = Gravity.CENTER
-                setPadding(12, 12, 12, 12)
-                letterSpacing = 0.03f
-                background = roundedBackground(paletteRaised(), 12f)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    setMargins(0, 4, 0, 8)
-                }
-            })
             root.addView(action("✎ Modifier la connexion", false) {
                 showHomeAssistantConfigDialog()
             }.apply {
@@ -3607,12 +3615,24 @@ class MainActivity : Activity() {
         progress.visibility = if (show) View.GONE else View.VISIBLE
     }
 
+    private fun updateHomeAssistantSettingsStatus(text: String, color: Int) {
+        val update = {
+            if (::homeAssistantSettingsStatusText.isInitialized) {
+                homeAssistantSettingsStatusText.text = text
+                homeAssistantSettingsStatusText.setTextColor(color)
+            }
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update()
+        else runOnUiThread { update() }
+    }
+
     private fun refresh() {
         if (!isKobraXPrinterSelected() && !isOfflineMode()) {
             updatePrinterConnection(false)
             if (!::statusText.isInitialized || refreshInFlight) return
             refreshInFlight = true
             statusText.text = "Lecture du profil Home Assistant…"
+            updateHomeAssistantSettingsStatus("Vérification…", paletteMuted())
             if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : vérification…"
             if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : vérification…"
             thread {
@@ -3643,6 +3663,7 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         instanceConnectionText.text = "Home Assistant : connecté"
                         instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
+                        updateHomeAssistantSettingsStatus("Connecté", Color.rgb(46, 190, 110))
                         val printerState = values["État"].orEmpty().lowercase(java.util.Locale.ROOT)
                         val available = printerState.isNotBlank() && printerState !in setOf("unknown", "unavailable", "none", "offline")
                         printerConnectionText.text = if (available) "Imprimante : connectée · ${values["État"]}" else "Imprimante : entités non configurées / indisponibles"
@@ -3658,6 +3679,7 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         instanceConnectionText.text = "Home Assistant : déconnecté / inaccessible"
                         instanceConnectionText.setTextColor(Color.rgb(235, 80, 80))
+                        updateHomeAssistantSettingsStatus("Déconnecté / inaccessible", Color.rgb(235, 80, 80))
                         printerConnectionText.text = "Imprimante : non vérifiable"
                         printerConnectionText.setTextColor(paletteMuted())
                         statusText.text = "ERREUR DE CONNEXION À HOME ASSISTANT\n\nVérifie que Tailscale est bien activé sur ton téléphone et que la connexion est établie. Si Tailscale est déjà actif, vérifie aussi l'adresse Home Assistant et le réseau.\n\nDétail : ${e.message ?: "connexion impossible"}"
@@ -3672,6 +3694,7 @@ class MainActivity : Activity() {
         if (isOfflineMode()) {
             updatePrinterConnection(false)
             if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
+            updateHomeAssistantSettingsStatus("Non vérifié (mode hors ligne)", paletteMuted())
             if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : non vérifié (mode hors ligne)"
             if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : non vérifiée"
             return
@@ -3680,6 +3703,7 @@ class MainActivity : Activity() {
         refreshInFlight = true
 
         statusText.text = "Récupération des données…"
+        updateHomeAssistantSettingsStatus("Vérification…", paletteMuted())
         if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : vérification…"
         if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : vérification…"
 
@@ -3778,6 +3802,7 @@ class MainActivity : Activity() {
                         printerState !in setOf("—", "unknown", "unavailable", "none", "offline", "disconnected")
                     instanceConnectionText.text = "Home Assistant : connecté"
                     instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
+                    updateHomeAssistantSettingsStatus("Connecté", Color.rgb(46, 190, 110))
                     printerConnectionText.text = if (printerAvailable) {
                         "Imprimante : connectée · " + (result["État"] ?: "")
                     } else {
@@ -3807,6 +3832,7 @@ class MainActivity : Activity() {
                     if (haReachable) {
                         instanceConnectionText.text = "Home Assistant : connecté"
                         instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
+                        updateHomeAssistantSettingsStatus("Connecté", Color.rgb(46, 190, 110))
                         printerConnectionText.text = "Imprimante : état non vérifiable (entités HA indisponibles)"
                         printerConnectionText.setTextColor(Color.rgb(235, 166, 55))
                         updatePrinterConnection(false)
@@ -3815,6 +3841,7 @@ class MainActivity : Activity() {
                     } else {
                         instanceConnectionText.text = "Home Assistant : déconnecté / inaccessible"
                         instanceConnectionText.setTextColor(Color.rgb(235, 80, 80))
+                        updateHomeAssistantSettingsStatus("Déconnecté / inaccessible", Color.rgb(235, 80, 80))
                         printerConnectionText.text = "Imprimante : non vérifiable (instance inaccessible)"
                         printerConnectionText.setTextColor(paletteMuted())
                         updatePrinterConnection(false)

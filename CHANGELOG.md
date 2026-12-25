@@ -1,3 +1,8 @@
+## 1.7.32-alpha
+- Corrige l’état de connexion Home Assistant dans les réglages : « Connecté » n’apparaît qu’après une réponse réelle de l’API.
+- Affiche « Vérification… » pendant le contrôle, « Déconnecté / inaccessible » en cas d’échec et « Non vérifié » en mode hors ligne.
+- Met à jour cet indicateur après chaque actualisation, y compris lorsque Home Assistant répond mais que les entités de l’imprimante sont indisponibles.
+
 ## 1.7.31-alpha
 - Supprime le texte « maintenir pour déplacer » des en-têtes de chaque tuile du tableau de bord.
 - Ajoute un bouton d’aide « ⓘ » en haut à droite de l’application ; il explique comment maintenir puis faire glisser une tuile et rappelle où personnaliser l’affichage des sections.
