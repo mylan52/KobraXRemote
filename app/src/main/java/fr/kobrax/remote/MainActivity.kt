@@ -165,13 +165,14 @@ class MainActivity : Activity() {
     private var monitorActive = false
     private var nfcAdapter: NfcAdapter? = null
     @Volatile private var nfcReaderActive = false
-    @Volatile private var refreshInFlight = false
+    private val latestRefresh = LatestRefresh<RefreshConnection>()
+    private var verifiedRefreshConnection: RefreshConnection? = null
     @Volatile private var sensitiveUnlockUntil = 0L
     private var pendingDiagnosticsReport: String? = null
     private var pendingHistoryExport: String? = null
     private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
-    private var host = "http://100.119.86.121:80"
+    @Volatile private var host = "http://100.119.86.121:80"
 
     private val ids = linkedMapOf(
         "État" to "sensor.anycubic_kobra_x_status",
@@ -234,6 +235,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
+        if (verifiedRefreshConnection != currentRefreshConnection()) printerIsConnected = false
         printerDependentViews.clear()
         val kobraXControlsEnabled = isKobraXPrinterSelected()
         val pageNames = listOf("Accueil", "Impression", "Caméra", "Slicer", "Réglages")
@@ -3176,17 +3178,18 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        latestRefresh.invalidate()
         pendingProfileBackupPassword?.fill(0.toChar())
         pendingProfileBackupPassword = null
         super.onDestroy()
     }
 
     private fun saveConfig() {
-        host = hostInput.text.toString().trim().trimEnd('/')
+        val newHost = hostInput.text.toString().trim().trimEnd('/')
 
         val token = tokenInput.text.toString().trim()
 
-        if (!isAllowedHomeAssistantUrl(host)) {
+        if (!isAllowedHomeAssistantUrl(newHost)) {
             message("Adresse Home Assistant refusée : HTTPS pour un domaine public, HTTP uniquement sur le réseau privé/Tailscale, sans chemin ni identifiants.")
             return
         }
@@ -3196,8 +3199,9 @@ class MainActivity : Activity() {
             return
         }
 
+        host = newHost
         prefs.edit()
-            .putString("host", host)
+            .putString("host", newHost)
             .putString("token", token)
             .apply()
 
@@ -3205,6 +3209,7 @@ class MainActivity : Activity() {
         syncActivePrinterProfileConnection(host, token)
 
         buildUi()
+        refresh()
         message("Configuration enregistrée. Les identifiants sont maintenant masqués ; utilise « Modifier » pour les changer.")
 
     }
@@ -3536,6 +3541,7 @@ class MainActivity : Activity() {
             message("Mode hors ligne désactivé. Les connexions réseau peuvent reprendre.")
         }
         buildUi()
+        refresh()
     }
 
     private fun request(
@@ -3570,47 +3576,55 @@ class MainActivity : Activity() {
         return builder.build()
     }
 
-    private fun syncFilamentStockFromRefresh(result: Map<String, String>) {
-        val selectedPrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
-        if (selectedPrinter.contains("Kobra X", ignoreCase = true)) return
-        if (monitorActive || isOfflineMode()) return
+    private fun prepareFilamentStockFromRefresh(
+        result: Map<String, String>, id: Long, connection: RefreshConnection
+    ): (() -> Unit)? {
+        val printerName = connection.profileName.ifBlank { "Kobra X" }
+        if (printerName.contains("Kobra X", ignoreCase = true) || monitorActive || connection.offline) return null
         val status = result["État"]?.lowercase().orEmpty()
         val isPrinting = status.contains("printing") || status.contains("impression") || status.contains("busy")
-        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
         if (!isPrinting) {
-            FilamentStockSync.applySample(prefs, 0.0, false, printerName, "", false)
-            prefs.edit().putBoolean("filament_sync_refresh_was_printing", false)
-                .remove("filament_sync_refresh_last_job").apply()
-            return
+            return {
+                if (!monitorActive) {
+                    FilamentStockSync.applySample(prefs, 0.0, false, printerName, "", false)
+                    prefs.edit().putBoolean("filament_sync_refresh_was_printing", false)
+                        .remove("filament_sync_refresh_last_job").apply()
+                }
+            }
         }
         val entity = (prefs.getString("filament_usage_sensor_entity", "sensor.anycubic_kobra_x_filament_used")
             ?: "sensor.anycubic_kobra_x_filament_used").trim()
-        if (!entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) return
-        try {
-            val response = http.newCall(request("/api/states/$entity")).execute()
+        if (!entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) return null
+        return try {
+            val response = http.newCall(refreshRequest(id, connection, "/api/states/$entity")).execute()
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) return
+            if (!response.isSuccessful) return null
             val payload = JSONObject(raw)
             val stateValue = payload.optString("state", "")
             val unit = payload.optJSONObject("attributes")?.optString("unit_of_measurement", "g") ?: "g"
-            val grams = FilamentStockSync.parseGrams(stateValue, unit) ?: return
+            val grams = FilamentStockSync.parseGrams(stateValue, unit) ?: return null
             val jobKey = result["Fichier"]?.take(180)?.takeIf { it.isNotBlank() } ?: "job-inconnu"
-            val previousJob = prefs.getString("filament_sync_refresh_last_job", "") ?: ""
-            val wasPrinting = prefs.getBoolean("filament_sync_refresh_was_printing", false)
-            val newPrintDetected = !wasPrinting || (previousJob.isNotBlank() && previousJob != jobKey)
-            val sync = FilamentStockSync.applySample(prefs, grams, true, printerName, jobKey, newPrintDetected)
-            prefs.edit().putBoolean("filament_sync_refresh_was_printing", true)
-                .putString("filament_sync_refresh_last_job", jobKey).apply()
-            if (sync.deductedGrams > 0.0001) {
-                PrinterHistory.recordEvent(
-                    prefs, "filament_consumption",
-                    String.format(java.util.Locale.FRANCE,
-                        "%.2f g consommés ; %.1f g restants sur la bobine active. %s",
-                        sync.deductedGrams, sync.remainingGrams ?: 0.0, sync.message)
-                )
+            val applySample: () -> Unit = {
+                if (!monitorActive) {
+                    val previousJob = prefs.getString("filament_sync_refresh_last_job", "") ?: ""
+                    val wasPrinting = prefs.getBoolean("filament_sync_refresh_was_printing", false)
+                    val newPrintDetected = !wasPrinting || (previousJob.isNotBlank() && previousJob != jobKey)
+                    val sync = FilamentStockSync.applySample(prefs, grams, true, printerName, jobKey, newPrintDetected)
+                    prefs.edit().putBoolean("filament_sync_refresh_was_printing", true)
+                        .putString("filament_sync_refresh_last_job", jobKey).apply()
+                    if (sync.deductedGrams > 0.0001) {
+                        PrinterHistory.recordEvent(
+                            prefs, "filament_consumption",
+                            String.format(java.util.Locale.FRANCE,
+                                "%.2f g consommés ; %.1f g restants sur la bobine active. %s",
+                                sync.deductedGrams, sync.remainingGrams ?: 0.0, sync.message)
+                        )
+                    }
+                }
             }
+            applySample
         } catch (_: Exception) {
-            // Le stock reste intact si le capteur de consommation n'est pas disponible.
+            null
         }
     }
 
@@ -3632,22 +3646,64 @@ class MainActivity : Activity() {
         else runOnUiThread { update() }
     }
 
+    private fun currentRefreshConnection(): RefreshConnection {
+        val profile = activePrinterProfile()
+        return RefreshConnection(
+            host,
+            prefs.getString("token", "").orEmpty(),
+            prefs.getString("active_printer_profile", "").orEmpty(),
+            selectedPrinterModel()?.id,
+            profile?.optJSONObject("entities")?.toString() ?: "{}",
+            isOfflineMode()
+        )
+    }
+
+    private fun refreshStillCurrent(id: Long, connection: RefreshConnection): Boolean =
+        latestRefresh.isCurrent(id) && currentRefreshConnection() == connection && !connection.offline
+
+    private fun refreshRequest(id: Long, connection: RefreshConnection, path: String): Request {
+        if (!refreshStillCurrent(id, connection)) throw IOException("Actualisation remplacée.")
+        if (connection.token.isBlank()) throw IOException("Jeton Home Assistant manquant.")
+        if (!isAllowedHomeAssistantUrl(connection.host)) throw IOException("Adresse Home Assistant invalide ou non autorisée.")
+        return Request.Builder().url(connection.host + path)
+            .header("Authorization", "Bearer ${connection.token}")
+            .header("Accept", "application/json")
+            .get().build()
+    }
+
+    private fun finishRefresh(id: Long, connection: RefreshConnection): Boolean =
+        latestRefresh.finish(id) && !isFinishing && !isDestroyed &&
+            currentRefreshConnection() == connection && !connection.offline
+
     private fun refresh() {
-        if (!isKobraXPrinterSelected() && !isOfflineMode()) {
+        val connection = currentRefreshConnection()
+        if (connection.offline) {
+            latestRefresh.invalidate()
             updatePrinterConnection(false)
-            if (!::statusText.isInitialized || refreshInFlight) return
-            refreshInFlight = true
+            if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
+            updateHomeAssistantSettingsStatus("Non vérifié (mode hors ligne)", paletteMuted())
+            if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : non vérifié (mode hors ligne)"
+            if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : non vérifiée"
+            return
+        }
+        if (!::statusText.isInitialized) return
+        val refreshId = latestRefresh.begin(connection) ?: return
+        // Never allow printer-specific actions until the current profile has responded.
+        updatePrinterConnection(false)
+        showPrinterUnavailableVisual(false)
+        statusText.setTextColor(Color.WHITE)
+        progress.progress = 0
+        if (connection.modelId != "kobra_x") {
             statusText.text = "Lecture du profil Home Assistant…"
             updateHomeAssistantSettingsStatus("Vérification…", paletteMuted())
             if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : vérification…"
             if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : vérification…"
             thread {
                 try {
-                    val apiResponse = http.newCall(request("/api/")).execute()
+                    val apiResponse = http.newCall(refreshRequest(refreshId, connection, "/api/")).execute()
                     val apiBody = apiResponse.body?.string().orEmpty()
                     if (!apiResponse.isSuccessful) throw IOException("API Home Assistant " + apiResponse.code + " : " + apiBody)
-                    val profile = activePrinterProfile()
-                    val entities = profile?.optJSONObject("entities") ?: JSONObject()
+                    val entities = JSONObject(connection.entitiesJson)
                     val values = linkedMapOf<String, String>()
                     val fields = linkedMapOf(
                         "État" to "status",
@@ -3661,53 +3717,46 @@ class MainActivity : Activity() {
                         val entity = entities.optString(key).trim()
                         if (!entity.matches(Regex("^[a-z_]+\\.[a-zA-Z0-9_]+$"))) continue
                         try {
-                            val response = http.newCall(request("/api/states/$entity")).execute()
+                            val response = http.newCall(refreshRequest(refreshId, connection, "/api/states/$entity")).execute()
                             val raw = response.body?.string().orEmpty()
                             if (response.isSuccessful) values[label] = JSONObject(raw).optString("state", "—")
                         } catch (_: Exception) {}
                     }
                     runOnUiThread {
+                        if (!finishRefresh(refreshId, connection)) return@runOnUiThread
                         instanceConnectionText.text = "Home Assistant : connecté"
                         instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
                         updateHomeAssistantSettingsStatus("Connecté", Color.rgb(46, 190, 110))
                         val printerState = values["État"].orEmpty().lowercase(java.util.Locale.ROOT)
-                        val available = printerState.isNotBlank() && printerState !in setOf("unknown", "unavailable", "none", "offline")
+                        val available = printerState.isNotBlank() && printerState !in setOf("—", "unknown", "unavailable", "none", "offline", "disconnected")
                         printerConnectionText.text = if (available) "Imprimante : connectée · ${values["État"]}" else "Imprimante : entités non configurées / indisponibles"
                         printerConnectionText.setTextColor(if (available) Color.rgb(46, 190, 110) else Color.rgb(235, 166, 55))
                         updatePrinterConnection(available)
                         showPrinterUnavailableVisual(!available)
+                        statusText.setTextColor(Color.WHITE)
                         progress.progress = values["Progression"]?.toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                         statusText.text = if (values.isEmpty()) "Aucune entité de télémétrie configurée. Appuie sur « Configurer les entités Home Assistant »." else values.entries.joinToString("\n") { "${it.key} : ${it.value}" }
-                        refreshInFlight = false
                         prefs.edit().putBoolean("monitor_last_connected", true).apply()
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
+                        if (!finishRefresh(refreshId, connection)) return@runOnUiThread
                         instanceConnectionText.text = "Home Assistant : déconnecté / inaccessible"
                         instanceConnectionText.setTextColor(Color.rgb(235, 80, 80))
                         updateHomeAssistantSettingsStatus("Déconnecté / inaccessible", Color.rgb(235, 80, 80))
                         printerConnectionText.text = "Imprimante : non vérifiable"
                         printerConnectionText.setTextColor(paletteMuted())
+                        updatePrinterConnection(false)
+                        showPrinterUnavailableVisual(false)
+                        progress.progress = 0
                         statusText.text = "ERREUR DE CONNEXION À HOME ASSISTANT\n\nVérifie que Tailscale est bien activé sur ton téléphone et que la connexion est établie. Si Tailscale est déjà actif, vérifie aussi l'adresse Home Assistant et le réseau.\n\nDétail : ${e.message ?: "connexion impossible"}"
                         statusText.setTextColor(Color.rgb(235, 105, 105))
-                        refreshInFlight = false
                         prefs.edit().putBoolean("monitor_last_connected", false).apply()
                     }
                 }
             }
             return
         }
-        if (isOfflineMode()) {
-            updatePrinterConnection(false)
-            if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
-            updateHomeAssistantSettingsStatus("Non vérifié (mode hors ligne)", paletteMuted())
-            if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : non vérifié (mode hors ligne)"
-            if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : non vérifiée"
-            return
-        }
-        if (!::statusText.isInitialized || refreshInFlight) return
-        refreshInFlight = true
-
         statusText.text = "Récupération des données…"
         updateHomeAssistantSettingsStatus("Vérification…", paletteMuted())
         if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : vérification…"
@@ -3716,7 +3765,7 @@ class MainActivity : Activity() {
         thread {
             var haReachable = false
             try {
-                val apiResponse = http.newCall(request("/api/")).execute()
+                val apiResponse = http.newCall(refreshRequest(refreshId, connection, "/api/")).execute()
                 val apiBody = apiResponse.body?.string().orEmpty()
                 if (!apiResponse.isSuccessful) throw IOException("API Home Assistant " + apiResponse.code + " : " + apiBody)
                 haReachable = true
@@ -3724,7 +3773,7 @@ class MainActivity : Activity() {
 
                 for ((name, entity) in ids) {
                     val response = http.newCall(
-                        request("/api/states/$entity")
+                        refreshRequest(refreshId, connection, "/api/states/$entity")
                     ).execute()
 
                     val raw = response.body?.string().orEmpty()
@@ -3742,50 +3791,49 @@ class MainActivity : Activity() {
                 val maintenanceFinished = maintenanceState.contains("idle") ||
                     maintenanceState.contains("finished") || maintenanceState.contains("complete") ||
                     maintenanceState.contains("terminé") || maintenanceState.contains("ready")
+                if (!refreshStillCurrent(refreshId, connection)) throw IOException("Actualisation remplacée.")
+                var maintenanceSample: (() -> Unit)? = null
                 val maintenanceEntity = MaintenanceTracker.hoursEntity(prefs)
                 val jobTimeEntity = MaintenanceTracker.jobTimeEntity(prefs)
                 if (maintenanceEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
-                        val sensorResponse = http.newCall(request("/api/states/$maintenanceEntity")).execute()
+                        val sensorResponse = http.newCall(refreshRequest(refreshId, connection, "/api/states/$maintenanceEntity")).execute()
                         val sensorRaw = sensorResponse.body?.string().orEmpty()
                         if (sensorResponse.isSuccessful) {
                             val sensor = JSONObject(sensorRaw)
                             val unit = sensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
-                            MaintenanceTracker.syncHoursFromEntity(prefs, sensor.optString("state", ""), unit)
+                            val stateValue = sensor.optString("state", "")
+                            maintenanceSample = { MaintenanceTracker.syncHoursFromEntity(prefs, stateValue, unit) }
                         }
                     } catch (_: Exception) {
                         // Le compteur cumulatif configuré reste prioritaire ; aucune source parallèle n'est ajoutée.
                     }
                 } else if (jobTimeEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
-                        val sensorResponse = http.newCall(request("/api/states/$jobTimeEntity")).execute()
+                        val sensorResponse = http.newCall(refreshRequest(refreshId, connection, "/api/states/$jobTimeEntity")).execute()
                         val sensorRaw = sensorResponse.body?.string().orEmpty()
                         if (sensorResponse.isSuccessful) {
                             val sensor = JSONObject(sensorRaw)
                             val unit = sensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
-                            MaintenanceTracker.recordJobElapsedTimeSample(
-                                prefs, sensor.optString("state", ""), unit, maintenancePrinting,
-                                completed = maintenanceFinished,
-                                jobKey = result["Fichier"] ?: ""
-                            )
+                            val stateValue = sensor.optString("state", "")
+                            maintenanceSample = {
+                                MaintenanceTracker.recordJobElapsedTimeSample(
+                                    prefs, stateValue, unit, maintenancePrinting,
+                                    completed = maintenanceFinished,
+                                    jobKey = result["Fichier"] ?: ""
+                                )
+                            }
                         }
                     } catch (_: Exception) {
                         // Ne pas mélanger le capteur par impression avec le comptage estimé.
                     }
                 }
-                MaintenanceTracker.recordPrintObservation(
-                    prefs,
-                    maintenancePrinting,
-                    System.currentTimeMillis(),
-                    accumulate = maintenanceEntity.isBlank() && jobTimeEntity.isBlank(),
-                    completed = maintenanceFinished
-                )
                 result["Fin estimée"] = estimatedFinishLabel(result["Temps restant"] ?: "")
-                syncFilamentStockFromRefresh(result)
+                val stockSample = prepareFilamentStockFromRefresh(result, refreshId, connection)
                 val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
                 if (filamentEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
-                        val sensorResponse = http.newCall(request("/api/states/$filamentEntity")).execute()
+                        val sensorResponse = http.newCall(refreshRequest(refreshId, connection, "/api/states/$filamentEntity")).execute()
                         val sensorRaw = sensorResponse.body?.string().orEmpty()
                         result["Filament"] = if (sensorResponse.isSuccessful) JSONObject(sensorRaw).optString("state", "—") else "Indisponible"
                     } catch (_: Exception) {
@@ -3794,9 +3842,22 @@ class MainActivity : Activity() {
                 }
 
                 runOnUiThread {
+                    if (!finishRefresh(refreshId, connection)) return@runOnUiThread
+                    runCatching {
+                        maintenanceSample?.invoke()
+                        MaintenanceTracker.recordPrintObservation(
+                            prefs,
+                            maintenancePrinting,
+                            System.currentTimeMillis(),
+                            accumulate = maintenanceEntity.isBlank() && jobTimeEntity.isBlank(),
+                            completed = maintenanceFinished
+                        )
+                    }
+                    runCatching { stockSample?.invoke() }
                     val percentage =
                         result["Progression"]?.toFloatOrNull()?.toInt() ?: 0
 
+                    statusText.setTextColor(Color.WHITE)
                     progress.progress = percentage.coerceIn(0, 100)
                     // Background monitoring owns periodic telemetry while active; avoid duplicate samples.
                     if (!monitorActive) {
@@ -3835,6 +3896,7 @@ class MainActivity : Activity() {
 
             } catch (e: Exception) {
                 runOnUiThread {
+                    if (!finishRefresh(refreshId, connection)) return@runOnUiThread
                     if (haReachable) {
                         instanceConnectionText.text = "Home Assistant : connecté"
                         instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
@@ -3842,6 +3904,9 @@ class MainActivity : Activity() {
                         printerConnectionText.text = "Imprimante : état non vérifiable (entités HA indisponibles)"
                         printerConnectionText.setTextColor(Color.rgb(235, 166, 55))
                         updatePrinterConnection(false)
+                        showPrinterUnavailableVisual(true)
+                        progress.progress = 0
+                        statusText.text = "Télémétrie de l’imprimante indisponible."
                         prefs.edit().putBoolean("monitor_last_connected", true).apply()
                         message("Home Assistant est connecté, mais la télémétrie de l'imprimante est indisponible : " + e.message)
                     } else {
@@ -3851,6 +3916,8 @@ class MainActivity : Activity() {
                         printerConnectionText.text = "Imprimante : non vérifiable (instance inaccessible)"
                         printerConnectionText.setTextColor(paletteMuted())
                         updatePrinterConnection(false)
+                        showPrinterUnavailableVisual(false)
+                        progress.progress = 0
                         val wasConnected = prefs.getBoolean("monitor_last_connected", false)
                         // Background monitoring owns connection notifications to avoid duplicate alerts.
                         if (wasConnected && !monitorActive) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
@@ -3861,8 +3928,6 @@ class MainActivity : Activity() {
                         message("Connexion impossible à Home Assistant. Vérifie que Tailscale est activé sur ton téléphone.")
                     }
                 }
-            } finally {
-                refreshInFlight = false
             }
         }
     }
@@ -7723,6 +7788,7 @@ class MainActivity : Activity() {
 
     private fun updatePrinterConnection(connected: Boolean) {
         printerIsConnected = connected && !isOfflineMode()
+        verifiedRefreshConnection = if (printerIsConnected) currentRefreshConnection() else null
         val update = {
             printerDependentViews.forEach { view ->
                 view.isEnabled = printerIsConnected
@@ -7734,7 +7800,7 @@ class MainActivity : Activity() {
     }
 
     private fun requirePrinterConnection(): Boolean {
-        if (printerIsConnected && !isOfflineMode()) return true
+        if (printerIsConnected && !isOfflineMode() && verifiedRefreshConnection == currentRefreshConnection()) return true
         message("Imprimante déconnectée ou non vérifiée. Connecte-la puis appuie sur « Tester / actualiser ».")
         return false
     }

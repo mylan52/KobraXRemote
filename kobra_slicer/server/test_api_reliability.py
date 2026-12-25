@@ -1,6 +1,7 @@
 """API regression coverage with synthetic data; never contacts a real printer or HA."""
 import io
 import subprocess
+import stat
 import os
 import tempfile
 import time
@@ -234,6 +235,16 @@ class SliceLifecycleTests(unittest.TestCase):
         self.assertNotIn(self.job_id, main.ACTIVE_JOBS)
         self.assertEqual(self.process_file.read_bytes(), original_process)
         self.assertEqual(self.filament_file.read_bytes(), original_filament)
+
+    def test_atomic_metadata_preserves_default_and_existing_permissions(self):
+        metadata = self.job / "job.json"
+        reference = self.job / "legacy.txt"
+        reference.write_text("fixture")
+        self.assertEqual(stat.S_IMODE(metadata.stat().st_mode),
+                         stat.S_IMODE(reference.stat().st_mode))
+        metadata.chmod(0o600)
+        main.write_job_metadata(self.job, {"status": "sliced"})
+        self.assertEqual(stat.S_IMODE(metadata.stat().st_mode), 0o600)
 
     def test_atomic_metadata_replacement_failure_retains_complete_old_document(self):
         old = main.read_job_metadata(self.job)

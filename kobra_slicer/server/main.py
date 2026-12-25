@@ -8,6 +8,7 @@ import re
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import tempfile
 import threading
@@ -180,16 +181,27 @@ def slice_guard(job_id: str):
 
 def write_job_metadata(folder: Path, metadata: dict):
     """Readers see either the old or the complete new JSON, never a partial file."""
-    temporary = None
+    destination = folder / "job.json"
+    previous_mode = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder,
-                                         prefix=".job-", suffix=".tmp", delete=False) as output:
-            temporary = Path(output.name)
+        previous_stat = destination.lstat()
+        if stat.S_ISREG(previous_stat.st_mode):
+            previous_mode = stat.S_IMODE(previous_stat.st_mode)
+    except FileNotFoundError:
+        pass
+    temporary = folder / (".job-" + uuid.uuid4().hex + ".tmp")
+    # Match the historical write_text permissions for new metadata (subject to umask).
+    # If metadata already exists, preserve its mode rather than unexpectedly widening it.
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                 previous_mode if previous_mode is not None else 0o666)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            if previous_mode is not None:
+                os.fchmod(output.fileno(), previous_mode)
             json.dump(metadata, output)
-        os.replace(temporary, folder / "job.json")
+        os.replace(temporary, destination)
     finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)
 
 
 def prepare_slice_output(folder: Path) -> Path:
