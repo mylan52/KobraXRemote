@@ -146,6 +146,7 @@ See the [complete add-on guide](kobra_slicer/README.md) for the exact options, A
 - The slicer API listens on TCP port `8098` by default.
 - `GET /health` is the unauthenticated health endpoint.
 - All `/api/*` routes require `Authorization: Bearer <home_assistant_token>`. The add-on validates this token against Home Assistant without following redirects.
+- Set the add-on’s `ha_api_url` option to your trusted Home Assistant Core URL (base URL or `/api/`); existing installations keep their previous default. Do not include credentials in that URL.
 - Use a long-lived Home Assistant access token (at least 32 characters), not a randomly generated add-on password. Do not commit it or share it in screenshots, logs or issue reports.
 - Keep the HTTP slicer endpoint on a trusted LAN or Tailscale network. **Do not create an Internet port-forward or expose port 8098 publicly.**
 - The add-on stores persistent data in `/share/kobra_slicer`.
