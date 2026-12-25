@@ -64,7 +64,7 @@ Avant toute impression réelle, vérifier dans OrcaSlicer les dimensions, le pla
 Depuis la version 0.5.3, l'add-on local vérifie la branche configurée (par défaut `main`) toutes les 24 heures, sans nécessiter de jeton puisque le dépôt est public. Lorsqu'un nouveau commit est détecté, il télécharge uniquement le dossier `kobra_slicer`, valide les fichiers essentiels et le slug, remplace les sources locales puis demande au Supervisor de reconstruire et redémarrer cet add-on. Les données de travail restent dans `/share/kobra_slicer`.
 
 Configuration requise dans les options de l'add-on :
-- `auto_update` : activé par défaut.
+- `auto_update` : désactivé par défaut dans la configuration du dépôt ; l'activer explicitement si vous souhaitez les mises à jour automatiques.
 - `github_token` : facultatif puisque le dépôt est public. Sans jeton, l'updater utilise l'API GitHub anonyme ; un jeton fine-grained avec accès **Contents: Read-only** peut être ajouté pour augmenter la limite de requêtes.
 - `update_branch` : branche suivie (par défaut `main`).
 - `update_interval_hours` : fréquence de vérification (24 heures par défaut).
