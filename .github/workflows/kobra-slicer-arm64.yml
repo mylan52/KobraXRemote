@@ -2,6 +2,8 @@ name: Validate Kobra X Remote Slicer ARM64 runtime and API end-to-end
 
 on:
   workflow_dispatch:
+  push:
+    branches: [dot/validation-arm64-2026-12-25]
 
 permissions:
   contents: read
