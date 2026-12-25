@@ -1013,6 +1013,7 @@ class MainActivity : Activity() {
                             if (selected[0]) {
                                 edit.putString("printer_profiles", profiles.toString())
                                     .putString("active_printer_profile", backup.optString("active_printer_profile"))
+                                    .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
                                     .putString("host", backup.optString("host"))
                                     .putString("token", backup.optString("token"))
                                     .putString("slicer_url", backup.optString("slicer_url"))
@@ -1069,7 +1070,7 @@ class MainActivity : Activity() {
             host = newHost
             hostInput.setText(newHost)
             tokenInput.setText(newToken)
-            prefs.edit().putString("host", newHost).putString("token", newToken).apply()
+            prefs.edit().putString("host", newHost).putString("token", newToken).putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString()).apply()
             syncActivePrinterProfileConnection(newHost, newToken)
             dialog.dismiss()
             refresh()
@@ -3203,6 +3204,7 @@ class MainActivity : Activity() {
         prefs.edit()
             .putString("host", newHost)
             .putString("token", token)
+            .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
             .apply()
 
         tokenInput.setText(token)
@@ -3531,6 +3533,7 @@ class MainActivity : Activity() {
     private fun toggleOfflineMode() {
         val enable = !isOfflineMode()
         prefs.edit().putBoolean("offline_mode", enable)
+            .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
             .putBoolean("monitor_enabled", if (enable) false else monitorActive).apply()
         if (enable) {
             monitorActive = false
@@ -4516,6 +4519,7 @@ class MainActivity : Activity() {
             .putString("slicer_url", selectedSlicerUrl)
             .remove("slicer_token")
             .putString("active_printer_profile", selectedName)
+            .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
             .apply()
         if (selectedPrinterModel()?.id != "kobra_x") {
             monitorActive = false
@@ -4727,6 +4731,7 @@ class MainActivity : Activity() {
                         host = "http://100.119.86.121:80"
                         prefs.edit()
                             .remove("active_printer_profile")
+                            .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
                             .putString("host", host)
                             .putString("token", "")
                             .putString("slicer_url", "")
@@ -5050,6 +5055,7 @@ class MainActivity : Activity() {
                         .putString("token", profile.optString("ha_token"))
                         .putString("slicer_url", profile.optString("slicer_url"))
                                     .putString("active_printer_profile", profile.optString("name"))
+                        .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
                         .apply()
                     addDialog.dismiss()
                     dialog.dismiss()

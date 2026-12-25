@@ -42,6 +42,7 @@ class PrinterMonitorService : Service() {
         .build()
     @Volatile private var polling = false
     @Volatile private var pollInFlight = false
+    private var baselineScope: MonitorScope? = null
     private val cameraAiInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private lateinit var prefs: android.content.SharedPreferences
 
@@ -123,7 +124,23 @@ class PrinterMonitorService : Service() {
         } catch (_: Exception) { false }
     }
 
-    private fun state(entity: String, host: String, token: String): String {
+    private fun currentMonitorScope(): MonitorScope = MonitorScope(
+        prefs.getString("host", "").orEmpty().trim().trimEnd('/'),
+        prefs.getString("token", "").orEmpty(),
+        prefs.getString("active_printer_profile", "Kobra X").orEmpty().ifBlank { "Kobra X" },
+        prefs.getString("monitor_connection_epoch", "").orEmpty()
+    )
+
+    private fun isCurrentMonitorScope(scope: MonitorScope): Boolean =
+        polling && prefs.getBoolean("monitor_enabled", false) &&
+            !prefs.getBoolean("offline_mode", false) && currentMonitorScope() == scope
+
+    private fun requireCurrentMonitorScope(scope: MonitorScope) {
+        if (!isCurrentMonitorScope(scope)) throw IOException("Surveillance remplacée ou arrêtée.")
+    }
+
+    private fun state(entity: String, host: String, token: String, scope: MonitorScope): String {
+        requireCurrentMonitorScope(scope)
         val request = Request.Builder()
             .url("$host/api/states/$entity")
             .header("Authorization", "Bearer $token")
@@ -133,11 +150,13 @@ class PrinterMonitorService : Service() {
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IOException("Home Assistant ${response.code}")
+            requireCurrentMonitorScope(scope)
             return JSONObject(raw).optString("state", "—")
         }
     }
 
-    private fun stateObject(entity: String, host: String, token: String): JSONObject {
+    private fun stateObject(entity: String, host: String, token: String, scope: MonitorScope): JSONObject {
+        requireCurrentMonitorScope(scope)
         val request = Request.Builder()
             .url("$host/api/states/$entity")
             .header("Authorization", "Bearer $token")
@@ -147,12 +166,14 @@ class PrinterMonitorService : Service() {
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IOException("Home Assistant ${response.code}")
+            requireCurrentMonitorScope(scope)
             return JSONObject(raw)
         }
     }
 
-    private fun syncAceSlotInventory(host: String, token: String) {
-        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+    private fun syncAceSlotInventory(host: String, token: String, scope: MonitorScope) {
+        requireCurrentMonitorScope(scope)
+        val printerName = scope.profile
         if (!printerName.contains("Kobra X", ignoreCase = true)) return
         val cache = try {
             JSONObject(prefs.getString("ace_slot_cache", "{}") ?: "{}")
@@ -165,7 +186,7 @@ class PrinterMonitorService : Service() {
             var remaining = cached.optDouble("remaining_g", -1.0)
 
             try {
-                val sensor = stateObject("sensor.multi_color_unit_slot_$slot", host, token)
+                val sensor = stateObject("sensor.multi_color_unit_slot_$slot", host, token, scope)
                 val attributes = sensor.optJSONObject("attributes")
                 val detectedMaterial = attributes?.optString("material", "").orEmpty().trim()
                 val detectedColor = attributes?.optString("color", "").orEmpty().trim()
@@ -176,7 +197,7 @@ class PrinterMonitorService : Service() {
             }
 
             try {
-                val weight = stateObject("input_number.bobine_ace_emplacement_${slot}_restant", host, token)
+                val weight = stateObject("input_number.bobine_ace_emplacement_${slot}_restant", host, token, scope)
                     .optString("state", "").replace(',', '.').toDoubleOrNull()
                 if (weight != null && weight.isFinite() && weight >= 0.0) remaining = weight
             } catch (_: Exception) {
@@ -189,16 +210,18 @@ class PrinterMonitorService : Service() {
                 .put("color", color)
                 .put("remaining_g", remaining))
         }
-        prefs.edit().putString("ace_slot_cache", cache.toString()).apply()
+        if (isCurrentMonitorScope(scope)) prefs.edit().putString("ace_slot_cache", cache.toString()).apply()
     }
     private fun syncLoadedFilament(
         host: String,
         token: String,
+        scope: MonitorScope,
         isPrinting: Boolean,
         newPrintDetected: Boolean,
         jobKey: String
     ) {
-        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+        requireCurrentMonitorScope(scope)
+        val printerName = scope.profile
         if (printerName.contains("Kobra X", ignoreCase = true)) return
         if (!isPrinting) {
             FilamentStockSync.applySample(prefs, 0.0, false, printerName, jobKey, false)
@@ -208,10 +231,11 @@ class PrinterMonitorService : Service() {
             ?: "sensor.anycubic_kobra_x_filament_used").trim()
         if (!entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) return
         try {
-            val payload = stateObject(entity, host, token)
+            val payload = stateObject(entity, host, token, scope)
             val stateValue = payload.optString("state", "")
             val unit = payload.optJSONObject("attributes")?.optString("unit_of_measurement", "g") ?: "g"
             val grams = FilamentStockSync.parseGrams(stateValue, unit) ?: return
+            requireCurrentMonitorScope(scope)
             val result = FilamentStockSync.applySample(
                 prefs, grams, true, printerName, jobKey, newPrintDetected
             )
@@ -228,9 +252,9 @@ class PrinterMonitorService : Service() {
         }
     }
 
-    private fun checkCameraImageChange(host: String, token: String, now: Long) {
-        if (!polling || !prefs.getBoolean("camera_change_alert_enabled", false)) return
-        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+    private fun checkCameraImageChange(host: String, token: String, scope: MonitorScope, now: Long) {
+        if (!isCurrentMonitorScope(scope) || !prefs.getBoolean("camera_change_alert_enabled", false)) return
+        val printerName = scope.profile
         if (prefs.getString("camera_change_reference_printer", "") != printerName) {
             prefs.edit().remove("camera_change_reference").putString("camera_change_reference_printer", printerName)
                 .putLong("camera_change_last_sample", 0L).apply()
@@ -269,7 +293,7 @@ class PrinterMonitorService : Service() {
             val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return
             val small = android.graphics.Bitmap.createScaledBitmap(bitmap, 16, 12, true)
             if (small !== bitmap) bitmap.recycle()
-            if (!polling) { small.recycle(); return }
+            if (!isCurrentMonitorScope(scope)) { small.recycle(); return }
             val pixels = IntArray(16 * 12)
             small.getPixels(pixels, 0, 16, 0, 0, 16, 12)
             small.recycle()
@@ -279,6 +303,7 @@ class PrinterMonitorService : Service() {
                     android.graphics.Color.green(color) * 59 +
                     android.graphics.Color.blue(color) * 11) / 100).coerceIn(0, 255)).toByte()
             }
+            if (!isCurrentMonitorScope(scope)) return
             val previous = try {
                 android.util.Base64.decode(prefs.getString("camera_change_reference", ""), android.util.Base64.NO_WRAP)
             } catch (_: Exception) { ByteArray(0) }
@@ -320,9 +345,9 @@ class PrinterMonitorService : Service() {
         } catch (_: Exception) { false }
     }
 
-    private fun checkCameraWithLocalAi(host: String, token: String, now: Long) {
-        if (!polling || !prefs.getBoolean("camera_ai_monitor_enabled", false)) return
-        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+    private fun checkCameraWithLocalAi(host: String, token: String, scope: MonitorScope, now: Long) {
+        if (!isCurrentMonitorScope(scope) || !prefs.getBoolean("camera_ai_monitor_enabled", false)) return
+        val printerName = scope.profile
         if (prefs.getString("camera_ai_reference_printer", "") != printerName) {
             prefs.edit().putString("camera_ai_reference_printer", printerName).putLong("camera_ai_last_check", 0L).apply()
         }
@@ -359,7 +384,7 @@ class PrinterMonitorService : Service() {
                 }
                 output.toByteArray().takeIf { it.isNotEmpty() } ?: return
             }
-            if (!polling) return
+            if (!isCurrentMonitorScope(scope)) return
             val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
             val source = android.graphics.BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options) ?: return
             val ratio = minOf(1f, 768f / maxOf(source.width, source.height).toFloat())
@@ -380,13 +405,14 @@ class PrinterMonitorService : Service() {
             val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val aiRequest = Request.Builder().url("$aiBase/api/generate").post(body)
                 .header("Accept", "application/json").build()
+            requireCurrentMonitorScope(scope)
             val raw = localAiClient.newCall(aiRequest).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw IOException("Ollama HTTP ${response.code}")
                 text
             }
             val answer = JSONObject(raw).optString("response")
-            if (!polling) return
+            if (!isCurrentMonitorScope(scope)) return
             val assessment = JSONObject(answer)
             val confidence = assessment.optInt("confidence", 0).coerceIn(0, 100)
             if (assessment.optString("status").equals("anomaly", true) && confidence >= 60) {
@@ -410,8 +436,25 @@ class PrinterMonitorService : Service() {
     private fun pollHomeAssistant() {
         if (!polling || pollInFlight) return
         pollInFlight = true
-        val host = (prefs.getString("host", "") ?: "").trim().trimEnd('/')
-        val token = prefs.getString("token", "") ?: ""
+        val scope = currentMonitorScope()
+        val host = scope.host
+        val token = scope.token
+        if (!isCurrentMonitorScope(scope)) { pollInFlight = false; stopSelf(); return }
+        if (baselineScope != scope) {
+            baselineScope = scope
+            prefs.edit().putBoolean("monitor_service_has_baseline", false)
+                .remove("monitor_service_last_state").remove("monitor_service_filament_job")
+                .putBoolean("monitor_service_seen_connection", false)
+                .putBoolean("monitor_service_connected", false)
+                .remove("monitor_service_filament").remove("monitor_print_started_at")
+                .remove("thermal_previous_nozzle").remove("thermal_previous_at_nozzle")
+                .remove("thermal_previous_bed").remove("thermal_previous_at_bed")
+                .putLong("printer_idle_since", 0L).putBoolean("printer_idle_alerted", false)
+                .putInt("monitor_progress_last", -1).putBoolean("monitor_stall_alerted", false)
+                .putBoolean("monitor_first_layer_alerted", false)
+                .remove("camera_change_reference").putLong("camera_change_last_sample", 0L)
+                .apply()
+        }
         if (host.isBlank() || token.isBlank() || !isAllowedHomeAssistantUrl(host)) {
             showAlert("Surveillance interrompue", "La configuration Home Assistant est absente ou l'adresse n'est pas autorisée.")
             prefs.edit().putBoolean("monitor_enabled", false).apply()
@@ -421,8 +464,8 @@ class PrinterMonitorService : Service() {
         }
         thread {
             try {
-                val current = state("sensor.anycubic_kobra_x_status", host, token)
-                if (!polling) return@thread
+                val current = state("sensor.anycubic_kobra_x_status", host, token, scope)
+                if (!isCurrentMonitorScope(scope)) return@thread
                 val normalizedStatus = current.trim().lowercase()
                 if (normalizedStatus in setOf("unavailable", "unknown", "none", "offline", "disconnected", "—", "")) {
                     // HA API is reachable, but the printer status entity is unavailable.
@@ -437,8 +480,8 @@ class PrinterMonitorService : Service() {
                     updateForeground("Imprimante éteinte ou hors ligne")
                     return@thread
                 }
-                syncAceSlotInventory(host, token)
-                if (!polling) return@thread
+                syncAceSlotInventory(host, token, scope)
+                if (!isCurrentMonitorScope(scope)) return@thread
                 val previous = prefs.getString("monitor_service_last_state", "")?.lowercase().orEmpty()
                 val hasBaseline = prefs.getBoolean("monitor_service_has_baseline", false)
                 val normalized = current.lowercase()
@@ -460,25 +503,27 @@ class PrinterMonitorService : Service() {
                 val previousJobKey = prefs.getString("monitor_service_filament_job", "") ?: ""
                 if (isPrintingNow && !wasPrinting) {
                     prefs.edit().putLong("monitor_print_started_at", System.currentTimeMillis()).apply()
-                    if (prefs.getBoolean("camera_event_capture_enabled", false)) captureCameraEvent(host, token, "debut")
+                    if (prefs.getBoolean("camera_event_capture_enabled", false)) captureCameraEvent(host, token, scope, "debut")
                 }
                 if (isPrintingNow) {
                     val jobEntity = (prefs.getString("filament_job_entity", "sensor.anycubic_kobra_x_file_name")
                         ?: "sensor.anycubic_kobra_x_file_name").trim()
                     val jobKey = try {
-                        if (jobEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) state(jobEntity, host, token).take(180)
+                        if (jobEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) state(jobEntity, host, token, scope).take(180)
                         else "job-inconnu"
                     } catch (_: Exception) { "job-inconnu" }
                     val previousJob = prefs.getString("monitor_service_filament_job", "") ?: ""
                     val newPrintDetected = hasBaseline && (!wasPrinting || (previousJob.isNotBlank() && jobKey != previousJob))
-                    syncLoadedFilament(host, token, true, newPrintDetected, jobKey)
+                    syncLoadedFilament(host, token, scope, true, newPrintDetected, jobKey)
+                    if (!isCurrentMonitorScope(scope)) return@thread
                     prefs.edit().putString("monitor_service_filament_job", jobKey).apply()
                 } else if (!isJobActive) {
-                    syncLoadedFilament(host, token, false, false, "")
+                    syncLoadedFilament(host, token, scope, false, false, "")
+                    if (!isCurrentMonitorScope(scope)) return@thread
                     prefs.edit().remove("monitor_service_filament_job").apply()
                 }
-                val finished = normalized.contains("idle") || normalized.contains("finished") ||
-                    normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
+                if (!isCurrentMonitorScope(scope)) return@thread
+                val finished = !isJobActive && finishedState(normalized)
                 val maintenanceHoursEntity = MaintenanceTracker.hoursEntity(prefs)
                 val jobTimeEntity = MaintenanceTracker.jobTimeEntity(prefs)
                 val maintenanceNow = System.currentTimeMillis()
@@ -487,7 +532,7 @@ class PrinterMonitorService : Service() {
                 else previousJobKey
                 if (maintenanceHoursEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
-                        val hoursSensor = stateObject(maintenanceHoursEntity, host, token)
+                        val hoursSensor = stateObject(maintenanceHoursEntity, host, token, scope)
                         val hoursUnit = hoursSensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
                         MaintenanceTracker.syncHoursFromEntity(prefs, hoursSensor.optString("state", ""), hoursUnit)
                     } catch (_: Exception) {
@@ -495,7 +540,7 @@ class PrinterMonitorService : Service() {
                     }
                 } else if (jobTimeEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
-                        val elapsedSensor = stateObject(jobTimeEntity, host, token)
+                        val elapsedSensor = stateObject(jobTimeEntity, host, token, scope)
                         val elapsedUnit = elapsedSensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
                         MaintenanceTracker.recordJobElapsedTimeSample(
                             prefs, elapsedSensor.optString("state", ""), elapsedUnit, isJobActive,
@@ -506,6 +551,7 @@ class PrinterMonitorService : Service() {
                         // Do not mix the per-job elapsed sensor with wall-clock estimates.
                     }
                 }
+                if (!isCurrentMonitorScope(scope)) return@thread
                 MaintenanceTracker.recordPrintObservation(
                     prefs,
                     isJobActive,
@@ -513,16 +559,18 @@ class PrinterMonitorService : Service() {
                     accumulate = maintenanceHoursEntity.isBlank() && jobTimeEntity.isBlank(),
                     completed = hasBaseline && wasPrinting && finished
                 )
-                if (hasBaseline && wasPrinting && finished) {
+                if (MonitorTransition.completed(hasBaseline, wasPrinting, finished, isCurrentMonitorScope(scope))) {
                     MaintenanceTracker.markPrintCompleted(prefs)
                     showAlert("Impression terminée", "La Kobra X est revenue à l'état : $current.", "alert_completed")
                     PrinterHistory.recordEvent(prefs, "completed", "Impression terminée ; état HA : $current.")
-                    if (prefs.getBoolean("camera_event_capture_enabled", false)) captureCameraEvent(host, token, "fin")
-                    if (prefs.getBoolean("auto_cooldown_enabled", false) &&
-                        (prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X").contains("Kobra X", true)) {
-                        coolDownPrinter(host, token)
+                    if (prefs.getBoolean("camera_event_capture_enabled", false)) captureCameraEvent(host, token, scope, "fin")
+                    if (isCurrentMonitorScope(scope) && prefs.getBoolean("auto_cooldown_enabled", false) &&
+                        scope.profile.contains("Kobra X", true) &&
+                        MonitorTransition.eligibleForAutomaticCooldown(previous, normalized)) {
+                        coolDownPrinter(host, token, scope)
                     }
                 }
+                if (!isCurrentMonitorScope(scope)) return@thread
                 checkMaintenanceAlerts()
                 val anomaly = normalized.contains("error") || normalized.contains("failed") ||
                     normalized.contains("fault") || normalized.contains("anomal")
@@ -536,6 +584,7 @@ class PrinterMonitorService : Service() {
                     showAlert("Connexion rétablie", "Home Assistant répond de nouveau.", "alert_connection")
                     PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant rétablie.")
                 }
+                if (!isCurrentMonitorScope(scope)) return@thread
                 prefs.edit().putString("monitor_service_last_state", current.take(120))
                     .putBoolean("monitor_service_has_baseline", true)
                     .putBoolean("monitor_service_connected", true)
@@ -543,7 +592,7 @@ class PrinterMonitorService : Service() {
 
                 val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
                 if (filamentEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
-                    val filament = try { state(filamentEntity, host, token).trim().lowercase() } catch (_: Exception) { null }
+                    val filament = try { state(filamentEntity, host, token, scope).trim().lowercase() } catch (_: Exception) { null }
                     if (filament != null) {
                         val wasDetected = prefs.getString("monitor_service_filament", "")?.lowercase().orEmpty()
                             .let { it in setOf("on", "true", "detected", "runout", "empty", "épuisé", "epuise") }
@@ -556,19 +605,19 @@ class PrinterMonitorService : Service() {
                     }
                 }
                 val progress = try {
-                    state("sensor.anycubic_kobra_x_progress", host, token).toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
+                    state("sensor.anycubic_kobra_x_progress", host, token, scope).toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                 } catch (_: Exception) { 0 }
-                if (!polling) return@thread
+                if (!isCurrentMonitorScope(scope)) return@thread
                 if (isPrintingNow) {
                     val cameraCheckTime = System.currentTimeMillis()
-                    checkCameraImageChange(host, token, cameraCheckTime)
+                    checkCameraImageChange(host, token, scope, cameraCheckTime)
                     val lastAiCheck = prefs.getLong("camera_ai_last_check", 0L)
                     if (prefs.getBoolean("camera_ai_monitor_enabled", false) &&
                         cameraCheckTime - lastAiCheck >= 10 * 60_000L &&
                         cameraAiInFlight.compareAndSet(false, true)) {
                         thread(start = true, name = "KXCameraAI") {
                             try {
-                                checkCameraWithLocalAi(host, token, cameraCheckTime)
+                                checkCameraWithLocalAi(host, token, scope, cameraCheckTime)
                             } finally {
                                 cameraAiInFlight.set(false)
                             }
@@ -577,7 +626,8 @@ class PrinterMonitorService : Service() {
                 } else if (prefs.getBoolean("camera_change_alert_enabled", false) || prefs.getBoolean("camera_ai_monitor_enabled", false)) {
                     prefs.edit().remove("camera_change_reference").putLong("camera_change_last_sample", 0L).apply()
                 }
-                val activePrinterName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
+                if (!isCurrentMonitorScope(scope)) return@thread
+                val activePrinterName = scope.profile
                 if (prefs.getString("monitor_progress_printer", "") != activePrinterName) {
                     prefs.edit().putString("monitor_progress_printer", activePrinterName)
                         .putInt("monitor_progress_last", -1).putBoolean("monitor_first_layer_alerted", false)
@@ -607,25 +657,27 @@ class PrinterMonitorService : Service() {
                         .putBoolean("monitor_stall_alerted", false).apply()
                 }
                 val nozzle = try {
-                    state("sensor.anycubic_kobra_x_nozzle_temperature", host, token).toFloatOrNull()
+                    state("sensor.anycubic_kobra_x_nozzle_temperature", host, token, scope).toFloatOrNull()
                 } catch (_: Exception) { null }
                 val bed = try {
-                    state("sensor.anycubic_kobra_x_bed_temperature", host, token).toFloatOrNull()
+                    state("sensor.anycubic_kobra_x_bed_temperature", host, token, scope).toFloatOrNull()
                 } catch (_: Exception) { null }
                 // Do not write telemetry or refresh the widget after the service has been stopped.
-                if (!polling) return@thread
+                if (!isCurrentMonitorScope(scope)) return@thread
                 PrinterHistory.recordSample(prefs, progress, nozzle, bed)
-                checkThermalAlerts(host, token, nozzle, bed, isPrintingNow)
+                checkThermalAlerts(host, token, scope, nozzle, bed, isPrintingNow)
+                if (!isCurrentMonitorScope(scope)) return@thread
                 KobraStatusWidget.updateWidgets(this, "État : $current · $progress %", progress)
                 updateForeground("État : $current · $progress %")
             } catch (e: Exception) {
-                if (!polling) return@thread
+                if (!isCurrentMonitorScope(scope)) return@thread
                 val wasConnected = prefs.getBoolean("monitor_service_connected", false)
                 if (wasConnected) {
                     showAlert("Connexion perdue", "Home Assistant ne répond plus. Vérifie le réseau.", "alert_connection")
                     PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
                 }
-                prefs.edit().putBoolean("monitor_service_connected", false).apply()
+                prefs.edit().putBoolean("monitor_service_connected", false)
+                    .putBoolean("monitor_service_has_baseline", false).apply()
                 KobraStatusWidget.updateWidgets(this, "Connexion Home Assistant indisponible", 0)
                 updateForeground("Connexion Home Assistant indisponible")
             } finally {
@@ -637,19 +689,18 @@ class PrinterMonitorService : Service() {
 
 
     private fun finishedState(normalized: String): Boolean =
-        normalized.contains("idle") || normalized.contains("finished") ||
-            normalized.contains("complete") || normalized.contains("terminé") || normalized.contains("ready")
+        MonitorTransition.knownFinished(normalized)
 
-    private fun checkThermalAlerts(host: String, token: String, nozzle: Float?, bed: Float?, isPrinting: Boolean) {
-        if (!isPrinting) return
+    private fun checkThermalAlerts(host: String, token: String, scope: MonitorScope, nozzle: Float?, bed: Float?, isPrinting: Boolean) {
+        if (!isPrinting || !isCurrentMonitorScope(scope)) return
         val now = System.currentTimeMillis()
         val printStartedAt = prefs.getLong("monitor_print_started_at", now)
         if (now - printStartedAt < 3 * 60_000L) return
         val threshold = prefs.getInt("thermal_anomaly_threshold", 15).coerceIn(5, 35).toFloat()
         fun checkAnomaly(label: String, actual: Float?, targetEntity: String, key: String) {
             if (!prefs.getBoolean("thermal_anomaly_enabled", false) || actual == null) return
-            val target = try { state(targetEntity, host, token).toFloatOrNull() } catch (_: Exception) { null } ?: return
-            if (target < 35f) return
+            val target = try { state(targetEntity, host, token, scope).toFloatOrNull() } catch (_: Exception) { null } ?: return
+            if (target < 35f || !isCurrentMonitorScope(scope)) return
             val outside = kotlin.math.abs(actual - target) >= threshold
             val last = prefs.getLong("thermal_anomaly_last_$key", 0L)
             if (outside && now - last >= 10 * 60_000L) {
@@ -680,7 +731,8 @@ class PrinterMonitorService : Service() {
         }
     }
 
-    private fun captureCameraEvent(host: String, token: String, event: String) {
+    private fun captureCameraEvent(host: String, token: String, scope: MonitorScope, event: String) {
+        if (!isCurrentMonitorScope(scope)) return
         try {
             val entity = (prefs.getString("camera_entity", "camera.anycubic_kobra_x_camera") ?: "").trim()
             if (!entity.matches(Regex("^camera\\.[a-zA-Z0-9_]+$"))) return
@@ -691,19 +743,23 @@ class PrinterMonitorService : Service() {
                 if (!response.isSuccessful || data.isEmpty() || data.size > 12 * 1024 * 1024) return
                 data
             }
+            if (!isCurrentMonitorScope(scope)) return
             val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES) ?: filesDir
             if (!directory.exists() && !directory.mkdirs()) return
             val file = java.io.File(directory, "KobraX_event_${event}_${System.currentTimeMillis()}.jpg")
             file.writeBytes(bytes)
             PrinterHistory.recordEvent(prefs, "camera_capture", "Photo automatique enregistrée : ${file.name}.")
         } catch (_: Exception) {
+            if (!isCurrentMonitorScope(scope)) return
             PrinterHistory.recordEvent(prefs, "camera_capture_failed", "La capture caméra automatique a échoué.")
         }
     }
 
-    private fun coolDownPrinter(host: String, token: String) {
+    private fun coolDownPrinter(host: String, token: String, scope: MonitorScope) {
         try {
             fun setTarget(entity: String) {
+                requireCurrentMonitorScope(scope)
+                if (!prefs.getBoolean("auto_cooldown_enabled", false)) throw IOException("Refroidissement automatique désactivé.")
                 val body = JSONObject().put("entity_id", entity).put("value", 0)
                     .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                 val request = Request.Builder().url("$host/api/services/number/set_value")
@@ -714,8 +770,10 @@ class PrinterMonitorService : Service() {
             }
             setTarget("number.anycubic_kobra_x_nozzle_target_temperature")
             setTarget("number.anycubic_kobra_x_bed_target_temperature")
+            requireCurrentMonitorScope(scope)
             PrinterHistory.recordEvent(prefs, "auto_cooldown", "Consignes de buse et de plateau ramenées à 0 °C après la fin de l'impression.")
         } catch (e: Exception) {
+            if (!isCurrentMonitorScope(scope)) return
             PrinterHistory.recordEvent(prefs, "auto_cooldown_failed", "Refroidissement automatique non confirmé : ${e.message}")
             showAlert("Refroidissement automatique non confirmé", "Home Assistant n'a pas confirmé la mise à 0 des consignes. Vérifie manuellement.", "alert_thermal")
         }
@@ -804,6 +862,8 @@ class PrinterMonitorService : Service() {
 
     override fun onDestroy() {
         polling = false
+        client.dispatcher.cancelAll()
+        localAiClient.dispatcher.cancelAll()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
