@@ -53,7 +53,7 @@ class MainActivity : Activity() {
             "Accueil" to "Home", "Impression" to "Printing", "Caméra" to "Camera", "Réglages" to "Settings",
             "Imprimer" to "Print", "Réglages" to "Settings", "Contrôle local · Home Assistant + Tailscale" to "Local control · Home Assistant + Tailscale",
             "TABLEAU DE BORD" to "DASHBOARD", "MES IMPRIMANTES" to "MY PRINTERS",
-            "Vérifier les mises à jour" to "Check for updates", "ⓘ Informations sur l’application" to "ⓘ App information",
+            "Vérifier les mises à jour" to "Check for updates", "Mise à jour vérifiée" to "Update verified", "ⓘ Informations sur l’application" to "ⓘ App information",
             "MISES À JOUR" to "UPDATES", "Prêt" to "Ready", "Connecté" to "Connected",
             "Home Assistant" to "Home Assistant", "Modifier la connexion" to "Edit connection",
             "✎ Modifier la connexion" to "✎ Edit connection", "Tester / actualiser" to "Test / refresh",
@@ -139,6 +139,8 @@ class MainActivity : Activity() {
     private lateinit var prefs: android.content.SharedPreferences
     private var updateProgressDialog: android.app.AlertDialog? = null
     private var updateProgressText: TextView? = null
+    private var updateCheckButton: Button? = null
+    private val updateCheckCacheMs = 30L * 60L * 1000L
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var printerUnavailableView: LinearLayout
@@ -448,7 +450,9 @@ class MainActivity : Activity() {
         root.addView(gap(10))
         root.addView(label("MISES À JOUR", 15f, Color.CYAN, true))
         root.addView(label("Recherche les versions stables publiées sur GitHub. Le téléchargement est vérifié par SHA-256 avant de proposer l’installation Android.", 12f, Color.LTGRAY))
-        root.addView(action("Vérifier les mises à jour", true) { checkForUpdates(showUpToDate = true) })
+        updateCheckButton = action(updateCheckButtonLabel(), true) { checkForUpdates(showUpToDate = true) }
+        root.addView(updateCheckButton)
+        scheduleUpdateCheckButtonReset()
         root.addView(action("ⓘ Informations sur l’application", false) {
             val installedVersion = BuildConfig.VERSION_NAME
             val installedVersionCode = BuildConfig.VERSION_CODE
@@ -7135,14 +7139,55 @@ class MainActivity : Activity() {
 
 
     private fun maybeCheckForUpdates() {
-        // Check GitHub on every app launch; the request runs on a background
-        // thread and silently skips when offline, so startup remains responsive.
+        // Reuse a successful "already up to date" check for 30 minutes.
         checkForUpdates(showUpToDate = false)
+    }
+
+    private fun updateCheckIsFresh(): Boolean {
+        val checkedAt = prefs.getLong("updates_last_check", 0L)
+        return prefs.getString("updates_last_result", "") == "up_to_date" &&
+            checkedAt > 0L && System.currentTimeMillis() - checkedAt in 0..updateCheckCacheMs
+    }
+
+    private fun updateCheckButtonLabel(): String {
+        return if (updateCheckIsFresh()) {
+            tr("Mise à jour vérifiée") + " · v" + (prefs.getString("updates_last_version", BuildConfig.VERSION_NAME) ?: BuildConfig.VERSION_NAME)
+        } else {
+            tr("Vérifier les mises à jour")
+        }
+    }
+
+    private fun refreshUpdateCheckButton() {
+        updateCheckButton?.text = updateCheckButtonLabel()
+    }
+
+    private fun scheduleUpdateCheckButtonReset() {
+        val button = updateCheckButton ?: return
+        if (updateCheckIsFresh()) {
+            val checkedAt = prefs.getLong("updates_last_check", 0L)
+            val remaining = (updateCheckCacheMs - (System.currentTimeMillis() - checkedAt)).coerceAtLeast(0L)
+            button.postDelayed({ refreshUpdateCheckButton() }, remaining + 50L)
+        } else {
+            refreshUpdateCheckButton()
+        }
     }
 
     private fun checkForUpdates(showUpToDate: Boolean) {
         if (prefs.getBoolean("offline_mode", false)) {
             if (showUpToDate) showUpdateStatus("Vérification des mises à jour", "Vérification impossible en mode hors ligne.")
+            return
+        }
+        if (updateCheckIsFresh()) {
+            refreshUpdateCheckButton()
+            if (showUpToDate) {
+                val checkedAt = prefs.getLong("updates_last_check", 0L)
+                val minutesAgo = ((System.currentTimeMillis() - checkedAt) / 60_000L).coerceAtLeast(0L)
+                val verifiedVersion = prefs.getString("updates_last_version", BuildConfig.VERSION_NAME) ?: BuildConfig.VERSION_NAME
+                showUpdateStatus(
+                    "Vérification récente",
+                    "La recherche des mises à jour a déjà été effectuée il y a $minutesAgo min.\n\nLa dernière version disponible sur GitHub a été vérifiée : Any Control est à jour (version $verifiedVersion).\n\nUne nouvelle vérification automatique sera effectuée après 30 minutes."
+                )
+            }
             return
         }
         if (showUpToDate) runOnUiThread {
@@ -7171,11 +7216,21 @@ class MainActivity : Activity() {
                     if (!remoteVersion.matches(Regex("^\\d+(\\.\\d+){1,3}([.-][A-Za-z0-9.-]+)?$"))) {
                         throw IOException("Tag de version invalide : $tag")
                     }
-                    prefs.edit().putLong("updates_last_check", System.currentTimeMillis()).apply()
-                    if (compareVersions(remoteVersion, BuildConfig.VERSION_NAME) > 0) {
-                        runOnUiThread { showUpdateAvailable(release, remoteVersion) }
-                    } else if (showUpToDate) {
-                        showUpdateStatus("Application à jour", "Any Control est à jour (version ${BuildConfig.VERSION_NAME}).")
+                    val checkedAt = System.currentTimeMillis()
+                    val isUpToDate = compareVersions(remoteVersion, BuildConfig.VERSION_NAME) <= 0
+                    prefs.edit()
+                        .putLong("updates_last_check", checkedAt)
+                        .putString("updates_last_version", remoteVersion)
+                        .putString("updates_last_result", if (isUpToDate) "up_to_date" else "update_available")
+                        .apply()
+                    runOnUiThread {
+                        refreshUpdateCheckButton()
+                        if (isUpToDate) {
+                            scheduleUpdateCheckButtonReset()
+                            if (showUpToDate) showUpdateStatus("Application à jour", "Any Control est à jour (version ${BuildConfig.VERSION_NAME}).\n\nVérification effectuée à l’instant. Ce résultat sera conservé pendant 30 minutes.")
+                        } else {
+                            showUpdateAvailable(release, remoteVersion)
+                        }
                     }
                 }
             } catch (e: Exception) {
