@@ -3,6 +3,8 @@ package fr.kobrax.remote;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.URI;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -29,13 +31,37 @@ final class ThreeMfPreview {
     private static final int MAX_REFERENCES = 20_000;
     private static final int MAX_DEPTH = 64;
     private static final String ROOT = "3D/3dmodel.model";
+    private static final String RELS = "_rels/.rels";
+    private static final String SETTINGS = "Metadata/model_settings.config";
+    private static final String REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
+    private static final String MODEL_REL = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
+    private static final int MAX_METADATA_BYTES = 2 * 1024 * 1024;
     private static final String CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
     private static final String PRODUCTION = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06";
 
     private ThreeMfPreview() {}
 
-    static float[] read(byte[] archive) throws IOException {
+    static final class PlateInfo {
+        final int number, instances;
+        final String name;
+        PlateInfo(int number, int instances, String name) {
+            this.number = number; this.instances = instances; this.name = name;
+        }
+    }
+
+    static final class Project {
+        final float[] points;
+        final List<PlateInfo> plates;
+        Project(float[] points, List<PlateInfo> plates) {
+            this.points = points; this.plates = plates;
+        }
+    }
+
+    static float[] read(byte[] archive) throws IOException { return readProject(archive).points; }
+
+    static Project readProject(byte[] archive) throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<>();
+        Map<String, byte[]> metadata = new LinkedHashMap<>();
         long archiveBytes = 0;
         int modelBytes = 0;
         int entryCount = 0;
@@ -44,8 +70,9 @@ final class ThreeMfPreview {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 if (++entryCount > MAX_ENTRIES) throw invalid("Trop d’entrées dans l’archive");
-                boolean model = !entry.isDirectory() && entry.getName().endsWith(".model");
-                ByteArrayOutputStream xml = model ? new ByteArrayOutputStream() : null;
+                boolean model = !entry.isDirectory() && entry.getName().toLowerCase(Locale.ROOT).endsWith(".model");
+                boolean meta = !entry.isDirectory() && (entry.getName().equals(RELS) || entry.getName().equals(SETTINGS));
+                ByteArrayOutputStream xml = model || meta ? new ByteArrayOutputStream() : null;
                 int count;
                 while ((count = zip.read(buffer)) != -1) {
                     archiveBytes += count;
@@ -54,16 +81,29 @@ final class ThreeMfPreview {
                         modelBytes += count;
                         if (modelBytes > MAX_MODEL_BYTES) throw invalid("Données de modèle trop volumineuses");
                         xml.write(buffer, 0, count);
+                    } else if (meta && xml != null) {
+                        if (xml.size() + count > MAX_METADATA_BYTES) {
+                            if (entry.getName().equals(RELS)) throw invalid("Relations trop volumineuses");
+                            xml = null; // Optional plate metadata; never infer scope from truncated data.
+                        } else xml.write(buffer, 0, count);
                     }
                 }
                 if (model && entries.put(path(entry.getName()), xml.toByteArray()) != null)
                     throw invalid("Fichier modèle dupliqué");
+                if (meta && xml != null && metadata.put(entry.getName(), xml.toByteArray()) != null)
+                    throw invalid("Métadonnées dupliquées");
             }
         }
-        String root = entries.containsKey(ROOT) ? ROOT :
-            entries.size() == 1 ? entries.keySet().iterator().next() : null;
-        if (root == null) throw invalid("Modèle racine introuvable");
-        return new Resolver(entries).resolve(root);
+        String root = metadata.containsKey(RELS) ? rootRelationship(metadata.get(RELS)) :
+            entries.containsKey(ROOT) ? ROOT : entries.size() == 1 ? entries.keySet().iterator().next() : null;
+        if (root == null || !entries.containsKey(root)) throw invalid("Modèle racine introuvable");
+        List<PlateInfo> plates = new ArrayList<>();
+        if (metadata.containsKey(SETTINGS)) {
+            try { plates = plateInfo(metadata.get(SETTINGS)); } catch (IOException ignored) {
+                // Optional vendor metadata never changes or invalidates the geometric view.
+            }
+        }
+        return new Project(new Resolver(entries).resolve(root), plates);
     }
 
     private static String path(String value) throws IOException {
@@ -74,6 +114,93 @@ final class ThreeMfPreview {
             if (part.isEmpty() || part.equals(".") || part.equals(".."))
                 throw invalid("Chemin de modèle invalide");
         return result;
+    }
+
+    private static String referencePath(String value) throws IOException {
+        try {
+            URI uri = new URI(value);
+            if (uri.isAbsolute() || uri.getRawAuthority() != null || uri.getRawQuery() != null || uri.getRawFragment() != null)
+                throw invalid("Référence de fichier externe");
+            return path(uri.getPath());
+        } catch (java.net.URISyntaxException e) {
+            throw invalid("Référence de fichier invalide");
+        }
+    }
+
+    private static abstract class SecureHandler extends DefaultHandler2 {
+        @Override public void startDTD(String name, String publicId, String systemId) throws SAXException {
+            throw new SAXException("DTD interdite");
+        }
+        @Override public InputSource resolveEntity(String publicId, String systemId) throws SAXException {
+            throw new SAXException("Entité externe interdite");
+        }
+        @Override public InputSource resolveEntity(String name, String publicId, String baseURI, String systemId) throws SAXException {
+            throw new SAXException("Entité externe interdite");
+        }
+    }
+
+    private static void parseXml(byte[] bytes, SecureHandler handler) throws IOException {
+        try {
+            SAXParserFactory factory = SAXParserFactory.newInstance();
+            factory.setNamespaceAware(true);
+            XMLReader reader = factory.newSAXParser().getXMLReader();
+            reader.setProperty("http://xml.org/sax/properties/lexical-handler", handler);
+            reader.setEntityResolver(handler);
+            reader.setContentHandler(handler);
+            reader.setErrorHandler(handler);
+            reader.parse(new InputSource(new ByteArrayInputStream(bytes)));
+        } catch (Exception e) {
+            throw new IOException("3MF : XML invalide", e);
+        }
+    }
+
+    private static String rootRelationship(byte[] data) throws IOException {
+        List<String> roots = new ArrayList<>();
+        parseXml(data, new SecureHandler() {
+            @Override public void startElement(String uri, String name, String qName, Attributes a) throws SAXException {
+                if (REL_NS.equals(uri) && name.equals("Relationship") && MODEL_REL.equals(a.getValue("Type"))) {
+                    if ("External".equalsIgnoreCase(a.getValue("TargetMode")) || a.getValue("Target") == null)
+                        throw new SAXException("Relation de modèle externe ou absente");
+                    roots.add(a.getValue("Target"));
+                }
+            }
+        });
+        if (roots.size() != 1) throw invalid("Relation de modèle racine absente ou ambiguë");
+        return referencePath(roots.get(0));
+    }
+
+    private static List<PlateInfo> plateInfo(byte[] data) throws IOException {
+        List<PlateInfo> plates = new ArrayList<>();
+        Set<Integer> seen = new HashSet<>();
+        parseXml(data, new SecureHandler() {
+            int depth, plateDepth = -1, number, instances;
+            String label;
+            @Override public void startElement(String uri, String name, String qName, Attributes a) throws SAXException {
+                if (++depth > MAX_DEPTH) throw new SAXException("XML trop imbriqué");
+                if (name.equals("plate") && plateDepth == -1) {
+                    plateDepth = depth; number = 0; instances = 0; label = "";
+                } else if (plateDepth >= 0 && depth == plateDepth + 1) {
+                    if (name.equals("model_instance")) instances++;
+                    if (name.equals("metadata")) {
+                        String value = a.getValue("value");
+                        if ("plater_id".equals(a.getValue("key"))) number = Integer.parseInt(value);
+                        if ("plater_name".equals(a.getValue("key")) && value != null)
+                            label = value.substring(0, Math.min(80, value.length()));
+                    }
+                }
+            }
+            @Override public void endElement(String uri, String name, String qName) throws SAXException {
+                if (depth == plateDepth && name.equals("plate")) {
+                    if (number < 1 || number > 99 || !seen.add(number))
+                        throw new SAXException("Numéro de plateau invalide");
+                    if (instances > 0) plates.add(new PlateInfo(number, instances, label));
+                    plateDepth = -1;
+                }
+                depth--;
+            }
+        });
+        plates.sort((a,b) -> Integer.compare(a.number, b.number));
+        return plates;
     }
 
     private static IOException invalid(String detail) {
@@ -123,20 +250,7 @@ final class ThreeMfPreview {
             byte[] data = entries.get(name);
             if (data == null) throw invalid("Référence vers un modèle absent : " + name);
             Model model = new Model();
-            try {
-                SAXParserFactory factory = SAXParserFactory.newInstance();
-                factory.setNamespaceAware(true);
-                XMLReader reader = factory.newSAXParser().getXMLReader();
-                Handler handler = new Handler(this, model);
-                // Reject DTDs (including internal entity expansion) before parsing them.
-                reader.setProperty("http://xml.org/sax/properties/lexical-handler", handler);
-                reader.setEntityResolver(handler);
-                reader.setContentHandler(handler);
-                reader.setErrorHandler(handler);
-                reader.parse(new InputSource(new ByteArrayInputStream(data)));
-            } catch (Exception e) {
-                throw new IOException("3MF : XML de modèle invalide (" + name + ")", e);
-            }
+            parseXml(data, new Handler(this, model));
             models.put(name, model);
             return model;
         }
@@ -144,7 +258,7 @@ final class ThreeMfPreview {
         void append(String parent, Ref ref, double[] parentMatrix, double parentUnit, int depth) throws IOException {
             if (depth >= MAX_DEPTH || ++expandedCount > MAX_REFERENCES)
                 throw invalid("Assemblage trop complexe");
-            String name = ref.path == null ? parent : path(ref.path);
+            String name = ref.path == null ? parent : referencePath(ref.path);
             Model model = load(name);
             Object3D object = model.objects.get(ref.id);
             if (object == null) throw invalid("Objet référencé absent : " + ref.id);
@@ -219,7 +333,7 @@ final class ThreeMfPreview {
         return matrix;
     }
 
-    private static final class Handler extends DefaultHandler2 {
+    private static final class Handler extends SecureHandler {
         final Resolver resolver;
         final Model model;
         Object3D object;
@@ -227,18 +341,6 @@ final class ThreeMfPreview {
         int depth, objectDepth = -1, buildDepth = -1, meshDepth = -1;
 
         Handler(Resolver resolver, Model model) { this.resolver = resolver; this.model = model; }
-
-        @Override public void startDTD(String name, String publicId, String systemId) throws SAXException {
-            throw new SAXException("DTD interdite");
-        }
-
-        @Override public InputSource resolveEntity(String publicId, String systemId) throws SAXException {
-            throw new SAXException("Entité externe interdite");
-        }
-
-        @Override public InputSource resolveEntity(String name, String publicId, String baseURI, String systemId) throws SAXException {
-            throw new SAXException("Entité externe interdite");
-        }
 
         @Override public void startElement(String uri, String name, String qName, Attributes a) throws SAXException {
             if (++depth > MAX_DEPTH) throw new SAXException("XML trop imbriqué");

@@ -60,7 +60,20 @@ jobs:
           chmod 600 app/kxremote-debug.keystore
 
       - name: Build debug APK
-        run: gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          if gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug 2>&1 | tee /tmp/anycontrol-gradle.log; then
+            exit 0
+          fi
+          # Retry only a temporary dependency-repository rate limit, not code/test failures.
+          if grep -q 'Received status code 429' /tmp/anycontrol-gradle.log; then
+            echo "Maven rate limited dependency resolution; waiting before one retry."
+            sleep 90
+            gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
+          else
+            exit 1
+          fi
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

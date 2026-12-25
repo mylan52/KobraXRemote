@@ -5794,6 +5794,9 @@ class MainActivity : Activity() {
                     .put("support_base_pattern_spacing", supportSpacingValue)
                     .put("speed_percent", prefs.getInt("slicer_speed_percent", 100))
                 val sliceBody = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                // Persist the job before the long request. If Android closes or the connection
+                // drops, history can query the existing job rather than launching a duplicate.
+                rememberSliceJob(name, processName, filamentName, infillValue, jobId, sliceBase)
                 runOnUiThread { progressText.text = "Tranchage en cours… Cette opération peut prendre plusieurs minutes." }
                 val result = slicerHttp.newCall(jobRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute().use { response ->
                     val sliceText = response.body?.string().orEmpty()
@@ -5817,11 +5820,15 @@ class MainActivity : Activity() {
                 // no longer loses access to the completed server-side slicing job.
                 runOnUiThread {
                     if (sameConnection()) {
+                        var allRecorded = plateEntries.isNotEmpty() && plateEntries.size <= 20
                         for (entry in plateEntries.asReversed()) {
                             val size = entry.optLong("size", -1L)
-                            if (size in 1..SliceFileStore.MAX_GCODE_BYTES)
-                                saveSliceHistory(name, processName, filamentName, infillValue, jobId, entry.optInt("plate"), sliceBase, size)
+                            if (size in 1..SliceFileStore.MAX_GCODE_BYTES) {
+                                if (!saveSliceHistory(name, processName, filamentName, infillValue, jobId, entry.optInt("plate"), sliceBase, size))
+                                    allRecorded = false
+                            } else allRecorded = false
                         }
+                        if (allRecorded) forgetSliceJob(sliceBase, jobId)
                     }
                 }
                 var selectedPlate = if (plateEntries.size > 1) {
@@ -6096,6 +6103,121 @@ class MainActivity : Activity() {
         return SlicedGcodeMetrics(durationText, filamentText, grams)
     }
 
+    private fun readPendingSliceJobs(): List<JSONObject> = try {
+        val array = org.json.JSONArray(prefs.getString("slice_pending", "[]") ?: "[]")
+        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    } catch (_: Exception) { emptyList() }
+
+    @Synchronized private fun rememberSliceJob(name: String, process: String, filament: String, infill: Int, jobId: String, base: String) {
+        try {
+            val updated = org.json.JSONArray().put(JSONObject()
+                .put("model", name.take(160)).put("process", process.take(80)).put("filament", filament.take(80))
+                .put("infill", infill).put("job_id", jobId).put("slicer_base", base).put("date", System.currentTimeMillis()))
+            readPendingSliceJobs().filterNot { it.optString("job_id") == jobId && it.optString("slicer_base") == base }
+                .take(11).forEach { updated.put(it) }
+            // Commit before starting the long request so process death doesn't lose the reference.
+            prefs.edit().putString("slice_pending", updated.toString()).commit()
+        } catch (_: Exception) {}
+    }
+
+    @Synchronized private fun forgetSliceJob(base: String, jobId: String) {
+        val remaining = org.json.JSONArray()
+        readPendingSliceJobs().filterNot { it.optString("job_id") == jobId && it.optString("slicer_base") == base }
+            .forEach { remaining.put(it) }
+        prefs.edit().putString("slice_pending", remaining.toString()).apply()
+    }
+
+    private fun showPendingSliceJob(item: JSONObject) {
+        val base = item.optString("slicer_base")
+        val jobId = item.optString("job_id")
+        if (!isAllowedSlicerUrl(base) || !jobId.matches(Regex("[a-f0-9]{16}"))) {
+            message("Référence de tranchage invalide."); return
+        }
+        fun forget() {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Retirer cette référence ?")
+                .setMessage("La tâche du slicer et ses fichiers ne seront pas supprimés.")
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Retirer") { _, _ -> forgetSliceJob(base, jobId); showSliceHistory() }
+                .show()
+        }
+        if (base != slicerBase() || isOfflineMode()) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Slicer d’origine indisponible")
+                .setMessage("Reconnecte-toi au même slicer pour vérifier ce tranchage.")
+                .setNeutralButton("Retirer", { _, _ -> forget() })
+                .setPositiveButton("Fermer", null).show()
+            return
+        }
+        val connection = currentRefreshConnection()
+        val progress = android.app.AlertDialog.Builder(this)
+            .setTitle("Vérification du tranchage").setMessage("Recherche de la tâche existante…")
+            .setCancelable(false).show()
+        thread {
+            try {
+                if (slicerBase() != base || currentRefreshConnection() != connection) throw IOException("Connexion modifiée.")
+                val result = slicerHttp.newCall(slicerRequestFor(base, connection.token, "/api/jobs/$jobId")).execute().use { response ->
+                    if (response.code == 404) throw IOException("Tâche introuvable ou expirée sur le slicer.")
+                    if (!response.isSuccessful) throw IOException("Erreur slicer HTTP ${response.code}.")
+                    JSONObject(response.body?.string().orEmpty())
+                }
+                runOnUiThread {
+                    progress.dismiss()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (currentRefreshConnection() != connection || slicerBase() != base) {
+                        message("Connexion modifiée : ouvre de nouveau l’historique."); return@runOnUiThread
+                    }
+                    val status = result.optString("status")
+                    val array = result.optJSONArray("gcodes")
+                    val entries = if (array != null) (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                        else emptyList()
+                    val valid = result.optString("id") == jobId && array?.length() == entries.size && entries.isNotEmpty() && entries.all {
+                        it.optInt("plate", -1) in 1..99 && it.optLong("size", -1L) in 1..SliceFileStore.MAX_GCODE_BYTES
+                    } && entries.map { it.optInt("plate") }.distinct().size == entries.size
+                    if (status == "sliced" && valid) {
+                        val labels = entries.map { "Plateau ${it.optInt("plate")} · ${it.optLong("size") / 1024} Ko" }
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle(item.optString("model", "Tranchage récupéré"))
+                            .setItems(labels.toTypedArray()) { _, index ->
+                                val entry = entries[index]
+                                val plate = entry.optInt("plate")
+                                val size = entry.optLong("size")
+                                val recovered = JSONObject(item.toString()).put("plate", plate).put("size", size)
+                                // Only references are stored here. The selected file will be verified when downloaded.
+                                saveSliceHistory(item.optString("model"), item.optString("process"), item.optString("filament"),
+                                    item.optInt("infill"), jobId, plate, base, size)
+                                if (entries.size == 1) forgetSliceJob(base, jobId)
+                                showSliceHistoryEntry(recovered)
+                            }
+                            .setNeutralButton("Retirer") { _, _ -> forget() }
+                            .setPositiveButton("Fermer", null).show()
+                    } else {
+                        val detail = when (status) {
+                            "slicing" -> "Le slicer travaille encore. Réessaie dans quelques instants."
+                            "uploaded" -> "Modèle reçu, mais le slicer n’a pas confirmé le lancement du tranchage."
+                            "error" -> "Le tranchage a échoué sur le slicer. Vérifie le modèle et les réglages."
+                            else -> "Le slicer n’a pas encore retourné de G-code exploitable."
+                        }
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Statut du tranchage").setMessage(detail)
+                            .setNeutralButton("Retirer") { _, _ -> forget() }
+                            .setNegativeButton("Fermer", null)
+                            .setPositiveButton("Actualiser") { _, _ -> showPendingSliceJob(item) }.show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    progress.dismiss()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Vérification impossible").setMessage(e.message ?: "Erreur slicer.")
+                        .setNeutralButton("Retirer") { _, _ -> forget() }
+                        .setPositiveButton("Fermer", null).show()
+                }
+            }
+        }
+    }
+
     private fun saveSliceHistory(
         modelName: String,
         process: String,
@@ -6105,8 +6227,8 @@ class MainActivity : Activity() {
         plate: Int,
         base: String,
         size: Long
-    ) {
-        try {
+    ): Boolean {
+        return try {
             val history = try {
                 org.json.JSONArray(prefs.getString("slice_history", "[]") ?: "[]")
             } catch (_: Exception) {
@@ -6131,8 +6253,10 @@ class MainActivity : Activity() {
                 updated.put(item)
             }
             prefs.edit().putString("slice_history", updated.toString()).apply()
+            true
         } catch (_: Exception) {
             // L'historique est facultatif : une erreur de stockage ne bloque pas le G-code.
+            false
         }
     }
 
@@ -6142,7 +6266,8 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             org.json.JSONArray()
         }
-        if (history.length() == 0) {
+        val pending = readPendingSliceJobs()
+        if (history.length() == 0 && pending.isEmpty()) {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Historique des tranchages")
                 .setMessage("Aucun tranchage n’a encore été enregistré. Lance un tranchage depuis cette page : il apparaîtra ici une fois terminé.")
@@ -6151,7 +6276,7 @@ class MainActivity : Activity() {
             return
         }
         val entries = (0 until history.length()).mapNotNull { history.optJSONObject(it) }
-        val lines = entries.mapIndexed { itemIndex, item ->
+        val completedLines = entries.mapIndexed { itemIndex, item ->
             val date = java.text.DateFormat.getDateTimeInstance(
                 java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, java.util.Locale.FRANCE
             ).format(java.util.Date(item.optLong("date")))
@@ -6159,16 +6284,20 @@ class MainActivity : Activity() {
                 "\n" + date + "\n" + item.optString("process") + " · " +
                 item.optString("filament") + " · " + item.optInt("infill") + " % · plateau " + item.optInt("plate", 1)
         }
+        val lines = pending.map { "⏳ À récupérer : ${it.optString("model")}\nVérifier le tranchage sur le slicer" } + completedLines
         android.app.AlertDialog.Builder(this)
             .setTitle("Historique des tranchages (" + lines.size + ")")
-            .setItems(lines.toTypedArray()) { _, index -> showSliceHistoryEntry(entries[index]) }
+            .setItems(lines.toTypedArray()) { _, index ->
+                if (index < pending.size) showPendingSliceJob(pending[index])
+                else showSliceHistoryEntry(entries[index - pending.size])
+            }
             .setNeutralButton("Effacer") { _, _ ->
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Effacer l'historique ?")
-                    .setMessage("Les 20 dernières opérations enregistrées seront supprimées.")
+                    .setMessage("Les opérations enregistrées et références de travaux à récupérer seront effacées de l’historique local, sans supprimer les fichiers du slicer.")
                     .setNegativeButton("Annuler", null)
                     .setPositiveButton("Effacer") { _, _ ->
-                        prefs.edit().remove("slice_history").apply()
+                        prefs.edit().remove("slice_history").remove("slice_pending").apply()
                         message("Historique effacé.")
                     }.show()
             }

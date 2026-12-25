@@ -56,6 +56,7 @@ internal class ModelPreviewDialog(
     private lateinit var loading: ProgressBar
     private lateinit var fileName: String
     private var originalModel: PreviewMesh? = null
+    private var detectedPlates: List<ThreeMfPreview.PlateInfo> = emptyList()
     private var scaleX = 1f
     private var scaleY = 1f
     private var scaleZ = 1f
@@ -1877,7 +1878,7 @@ internal class ModelPreviewDialog(
         }
         panel.addView(arrange)
         panel.addView(TextView(activity).apply {
-            text = "Sans réorganisation, OrcaSlicer reçoit le fichier 3MF original et conserve sa disposition. Les profils de tranchage choisis dans Any Control restent appliqués."
+            text = "Sans réorganisation, OrcaSlicer reçoit le fichier 3MF original sans disposition forcée. La réorganisation peut déplacer des pièces. Les profils Any Control restent appliqués."
             textSize = 13f
         })
         val plate = EditText(activity).apply {
@@ -1885,9 +1886,29 @@ internal class ModelPreviewDialog(
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             filters = arrayOf(android.text.InputFilter.LengthFilter(2))
         }
+        val knownPlates = detectedPlates.toList()
+        var picker: android.widget.Spinner? = null
+        if (knownPlates.isNotEmpty()) {
+            val names = listOf("Tous les plateaux") + knownPlates.map {
+                "Plateau ${it.number}" + (if (it.name.isNotBlank()) " · ${it.name}" else "") +
+                    " · ${it.instances} instance(s)"
+            } + "Saisir un autre numéro"
+            picker = android.widget.Spinner(activity).apply {
+                adapter = android.widget.ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, names)
+                onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        plate.visibility = if (position == names.lastIndex) View.VISIBLE else View.GONE
+                    }
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+                }
+            }
+            panel.addView(picker)
+            plate.visibility = View.GONE
+        }
         panel.addView(plate)
         panel.addView(TextView(activity).apply {
-            text = "Laisse le champ vide pour trancher tous les plateaux, ou saisis le numéro indiqué dans OrcaSlicer (1 à 99)."
+            text = if (knownPlates.isNotEmpty()) "Plateaux détectés dans les métadonnées du projet. Les numéros restent vérifiés lors du tranchage."
+                else "Laisse le champ vide pour trancher tous les plateaux, ou saisis le numéro indiqué dans OrcaSlicer (1 à 99)."
             textSize = 12f
         })
         val optionsDialog = AlertDialog.Builder(activity)
@@ -1898,8 +1919,15 @@ internal class ModelPreviewDialog(
             .create()
         optionsDialog.setOnShowListener {
             optionsDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val value = plate.text.toString().trim()
-                val number = if (value.isEmpty()) 0 else value.toIntOrNull()
+                val index = picker?.selectedItemPosition
+                val manual = index == null || index !in 0..knownPlates.size
+                val value = if (manual) plate.text.toString().trim() else ""
+                val number = when {
+                    !manual && index == 0 -> 0
+                    !manual && index != null -> knownPlates[index - 1].number
+                    value.isEmpty() -> 0
+                    else -> value.toIntOrNull()
+                }
                 if (number == null || (value.isNotEmpty() && number !in 1..99)) {
                     plate.error = "Numéro de plateau : de 1 à 99"
                     return@setOnClickListener
@@ -1915,12 +1943,16 @@ internal class ModelPreviewDialog(
     private fun loadModel() {
         thread {
             try {
+                var plates = emptyList<ThreeMfPreview.PlateInfo>()
                 val model = activity.contentResolver.openInputStream(uri)?.use { input ->
                     val bytes = readLimited(input, MAX_PREVIEW_BYTES)
                     if (bytes.isEmpty()) throw IOException("Fichier vide.")
                     when (fileName.substringAfterLast('.', "").lowercase()) {
                         "stl" -> parseStl(bytes)
-                        "3mf" -> parse3mf(bytes)
+                        "3mf" -> ThreeMfPreview.readProject(bytes).let { project ->
+                            plates = project.plates.toList()
+                            PreviewMesh.fromTriangles(project.points)
+                        }
                         else -> throw IOException("Format non pris en charge : utilise STL ou 3MF.")
                     }
                 } ?: throw IOException("Impossible de lire le fichier.")
@@ -1929,6 +1961,7 @@ internal class ModelPreviewDialog(
                     if (dialog?.isShowing != true) return@runOnUiThread
                     loading.visibility = View.GONE
                     originalModel = model
+                    detectedPlates = plates
                     modelReady = true
                     // À l'import : recherche d'une orientation de départ, puis
                     // centrage XY et pose à Z=0 via la case "Poser sur le plateau".
@@ -1986,9 +2019,6 @@ internal class ModelPreviewDialog(
         if (values.size < 9 || values.size % 9 != 0) throw IOException("STL ASCII invalide ou sans triangles.")
         return PreviewMesh.fromTriangles(values.toFloatArray())
     }
-
-    private fun parse3mf(bytes: ByteArray): PreviewMesh =
-        PreviewMesh.fromTriangles(ThreeMfPreview.read(bytes))
 
     private fun readLimited(input: java.io.InputStream, limit: Int): ByteArray {
         val output = java.io.ByteArrayOutputStream()

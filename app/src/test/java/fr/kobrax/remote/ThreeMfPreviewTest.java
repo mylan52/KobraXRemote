@@ -86,6 +86,36 @@ public class ThreeMfPreviewTest {
         assertArrayEquals(new float[]{95,27,0}, java.util.Arrays.copyOfRange(points,12,15), 0.0001f);
     }
 
+    @Test public void startPartRelationshipOverridesConventionalDecoyAndDetectsPlates() throws Exception {
+        Map<String,String> files = new LinkedHashMap<>();
+        files.put("3D/3dmodel.model", model(object("1", TRIANGLE), item("1", "")));
+        files.put("3D/Actual Project.model", model(object("1", TRIANGLE),
+            item("1", "transform=\"1 0 0 0 1 0 0 0 1 10 20 30\"")));
+        files.put("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            "<Relationship Id=\"rel1\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\" Target=\"/3D/Actual%20Project.model\"/>" +
+            "</Relationships>");
+        files.put("Metadata/model_settings.config", "<config><plate><metadata key=\"plater_id\" value=\"4\"/>" +
+            "<metadata key=\"plater_name\" value=\"Quatre pièces\"/><model_instance/><model_instance/><model_instance/><model_instance/>" +
+            "</plate><plate><metadata key=\"plater_id\" value=\"1\"/><model_instance/></plate>" +
+            "<plate><metadata key=\"plater_id\" value=\"2\"/></plate></config>");
+        ThreeMfPreview.Project project = ThreeMfPreview.readProject(zip(files));
+        assertArrayEquals(new float[]{10,20,30,12,20,30,10,21,30}, project.points, 0.0001f);
+        assertEquals(2, project.plates.size());
+        assertEquals(1, project.plates.get(0).number);
+        assertEquals(4, project.plates.get(1).number);
+        assertEquals(4, project.plates.get(1).instances);
+        assertEquals("Quatre pièces", project.plates.get(1).name);
+    }
+
+    @Test public void externalStartPartRelIsRejected() throws Exception {
+        Map<String,String> files = new LinkedHashMap<>();
+        files.put("3D/3dmodel.model", model(object("1", TRIANGLE), item("1", "")));
+        files.put("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            "<Relationship Id=\"rel1\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\" TargetMode=\"External\" Target=\"https://example.invalid/x.model\"/>" +
+            "</Relationships>");
+        assertThrows(IOException.class, () -> ThreeMfPreview.read(zip(files)));
+    }
+
     @Test public void ignoresUnreferencedResourcesAndAppliesUnit() throws Exception {
         String root = model(object("1", TRIANGLE) + object("2", TRIANGLE),
             item("2", "transform=\"1 0 0 0 1 0 0 0 1 1 0 0\"")).replace("millimeter", "centimeter");
