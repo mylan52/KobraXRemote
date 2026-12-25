@@ -66,7 +66,7 @@ jobs:
           sha256sum "$APK"
 
       - name: Upload Release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AnyRemote-release-apk
           path: app/build/outputs/apk/release/app-release.apk
