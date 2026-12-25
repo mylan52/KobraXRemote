@@ -32,8 +32,9 @@
 8. [Printer workflow and safety](#printer-workflow-and-safety)
 9. [Android builds and signing](#android-builds-and-signing)
 10. [Tests and limitations](#tests-and-limitations)
-11. [Repository layout](#repository-layout)
-12. [License](#license)
+11. [Interface preview](#interface-preview)
+12. [Repository layout](#repository-layout)
+13. [License](#license)
 
 ---
 
@@ -82,6 +83,20 @@ The repository contains the Android application and the `kobra_slicer/` add-on. 
 - Protects API routes with a Bearer token of at least 32 random characters.
 - Stores persistent jobs and files under `/share/kobra_slicer`.
 - Includes an optional updater for the public GitHub repository.
+
+## Interface preview
+
+The following visuals are **illustrative reconstructions** based on the Android application's current source code. They show the main areas and navigation; they are not live screenshots, and displayed sample values do not represent a real printer session.
+
+| Dashboard | Slicer and 3D library |
+|---|---|
+| ![Any Control dashboard — illustrative preview](docs/screenshots/dashboard.svg) | ![Any Control slicer — illustrative preview](docs/screenshots/slicer.svg) |
+
+| Camera and monitoring | Settings and connection |
+|---|---|
+| ![Any Control camera — illustrative preview](docs/screenshots/camera.svg) | ![Any Control settings — illustrative preview](docs/screenshots/settings.svg) |
+
+---
 
 ## Requirements
 
