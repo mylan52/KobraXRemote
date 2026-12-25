@@ -61,5 +61,5 @@ dependencies {
     implementation("androidx.core:core:1.15.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.upokecenter:cbor:4.5.6")
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.0.21")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.5.0")
 }
