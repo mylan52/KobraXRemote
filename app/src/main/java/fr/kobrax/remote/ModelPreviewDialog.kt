@@ -24,15 +24,11 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.provider.OpenableColumns
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
-import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
-import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.cos
@@ -46,10 +42,12 @@ import kotlin.math.roundToLong
  * Aperçu local STL/3MF : aucune donnée du modèle n'est envoyée au Pi avant
  * que l'utilisateur appuie explicitement sur « Trancher ce modèle ».
  */
-class ModelPreviewDialog(
+internal data class SliceProjectOptions(val arrange: Boolean = true, val plate: Int = 0)
+
+internal class ModelPreviewDialog(
     private val activity: Activity,
     private val uri: Uri,
-    private val onSlice: (File?) -> Unit
+    private val onSlice: (File?, SliceProjectOptions) -> Unit
 ) {
     private var dialog: Dialog? = null
     private lateinit var preview: ModelPreviewView
@@ -58,6 +56,7 @@ class ModelPreviewDialog(
     private lateinit var loading: ProgressBar
     private lateinit var fileName: String
     private var originalModel: PreviewMesh? = null
+    private var detectedPlates: List<ThreeMfPreview.PlateInfo> = emptyList()
     private var scaleX = 1f
     private var scaleY = 1f
     private var scaleZ = 1f
@@ -721,7 +720,7 @@ class ModelPreviewDialog(
         })
         layFlat = CheckBox(activity).apply {
             text = "Poser sur le plateau (Z = 0) et recentrer X/Y"
-            isChecked = true
+            isChecked = !fileName.endsWith(".3mf", ignoreCase = true)
             setTextColor(Color.WHITE)
             buttonTintList = android.content.res.ColorStateList.valueOf(Color.CYAN)
             setOnCheckedChangeListener { _, _ -> updateTransformedPreview() }
@@ -902,6 +901,24 @@ class ModelPreviewDialog(
             isAllCaps = false
             setOnClickListener { dialog?.dismiss() }
         }
+        // An explicit original-file path remains available even if local preview fails.
+        panel.addView(Button(activity).apply {
+            text = if (fileName.endsWith(".3mf", ignoreCase = true))
+                "Trancher le projet 3MF original" else "Trancher le STL original"
+            isAllCaps = false
+            setOnClickListener {
+                if (hasTransform() && modelReady) {
+                    AlertDialog.Builder(activity)
+                        .setTitle("Utiliser le fichier original ?")
+                        .setMessage("Les modifications de l’aperçu ne seront pas exportées.")
+                        .setNegativeButton("Annuler", null)
+                        .setPositiveButton("Trancher") { _, _ -> sliceOriginal() }
+                        .show()
+                } else {
+                    sliceOriginal()
+                }
+            }
+        })
         var multiPlateWarningAccepted = false
         var sliceButton: Button? = null
         val slice = Button(activity).apply {
@@ -916,7 +933,7 @@ class ModelPreviewDialog(
                     hasTransform() && !multiPlateWarningAccepted) {
                     AlertDialog.Builder(activity)
                         .setTitle("Projet 3MF modifié")
-                        .setMessage("Les transformations exportent un maillage préparé et peuvent supprimer l'organisation multi-plateaux du projet. Pour conserver les plateaux d'origine, reviens en arrière et tranche le 3MF sans transformation.")
+                        .setMessage("Les transformations exportent un maillage préparé et peuvent supprimer l'organisation multi-plateaux du projet. Pour conserver le fichier et ses plateaux, utilise « Trancher le projet 3MF original ».")
                         .setNegativeButton("Revenir", null)
                         .setPositiveButton("Continuer") { _, _ ->
                             multiPlateWarningAccepted = true
@@ -926,8 +943,7 @@ class ModelPreviewDialog(
                     return@setOnClickListener
                 }
                 if (!hasTransform()) {
-                    dialog?.dismiss()
-                    onSlice(null)
+                    sliceOriginal()
                     return@setOnClickListener
                 }
                 setViewTreeEnabled(panel, false)
@@ -954,7 +970,7 @@ class ModelPreviewDialog(
                         } else {
                             recordTransformSnapshot()
                             dialog?.dismiss()
-                            onSlice(prepared)
+                            onSlice(prepared, SliceProjectOptions())
                         }
                     }
                 }
@@ -1599,7 +1615,8 @@ class ModelPreviewDialog(
             transformed = result.first
             orientationAnalysisSummary = result.second
         }
-        val displayed = transformed.duplicated(duplicateCount)
+        val displayed = if (fileName.endsWith(".3mf", ignoreCase = true) && !hasTransform())
+            model else transformed.duplicated(duplicateCount)
         lastPreparedMesh = displayed
         preview.setModel(displayed)
         preview.setPaintedSupportTriangles(supportPaintStates)
@@ -1617,6 +1634,10 @@ class ModelPreviewDialog(
         val dimensions = String.format(java.util.Locale.FRANCE,
             "%d exemplaire(s) · encombrement %.1f × %.1f × %.1f mm · X %.0f° / Y %.0f° / Z %.0f°",
             duplicateCount, sizeX, sizeY, sizeZ, rotationX, rotationY, rotationZ)
+        if (fileName.endsWith(".3mf", ignoreCase = true) && !hasTransform()) {
+            info.text = "$dimensions\nProjet original : aperçu de l’ensemble du build, sans simulation des plateaux, supports ni volumes négatifs."
+            return
+        }
         info.text = if (outside) "$dimensions\n⚠ Hors volume Kobra X : vérifie les limites X/Y (±130 mm) et Z (0–260 mm), puis recentre ou réduis le modèle."
             else "$dimensions\nDans le volume nominal Kobra X (260 × 260 × 260 mm). Vérifie aussi les supports et les marges."
     }
@@ -1841,26 +1862,110 @@ class ModelPreviewDialog(
     private fun writeLittleFloat(out: DataOutputStream, value: Float) =
         writeLittleInt(out, java.lang.Float.floatToIntBits(value))
 
+    private fun sliceOriginal() {
+        if (!fileName.endsWith(".3mf", ignoreCase = true)) {
+            dialog?.dismiss()
+            onSlice(null, SliceProjectOptions())
+            return
+        }
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+        }
+        val arrange = CheckBox(activity).apply {
+            text = "Réorganiser automatiquement les objets"
+            isChecked = false
+        }
+        panel.addView(arrange)
+        panel.addView(TextView(activity).apply {
+            text = "Sans réorganisation, OrcaSlicer reçoit le fichier 3MF original sans disposition forcée. La réorganisation peut déplacer des pièces. Les profils Any Control restent appliqués."
+            textSize = 13f
+        })
+        val plate = EditText(activity).apply {
+            hint = "N° du plateau (vide = tous)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+        }
+        val knownPlates = detectedPlates.toList()
+        var picker: android.widget.Spinner? = null
+        if (knownPlates.isNotEmpty()) {
+            val names = listOf("Tous les plateaux") + knownPlates.map {
+                "Plateau ${it.number}" + (if (it.name.isNotBlank()) " · ${it.name}" else "") +
+                    " · ${it.instances} instance(s)"
+            } + "Saisir un autre numéro"
+            picker = android.widget.Spinner(activity).apply {
+                adapter = android.widget.ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, names)
+                onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        plate.visibility = if (position == names.lastIndex) View.VISIBLE else View.GONE
+                    }
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+                }
+            }
+            panel.addView(picker)
+            plate.visibility = View.GONE
+        }
+        panel.addView(plate)
+        panel.addView(TextView(activity).apply {
+            text = if (knownPlates.isNotEmpty()) "Plateaux détectés dans les métadonnées du projet. Les numéros restent vérifiés lors du tranchage."
+                else "Laisse le champ vide pour trancher tous les plateaux, ou saisis le numéro indiqué dans OrcaSlicer (1 à 99)."
+            textSize = 12f
+        })
+        val optionsDialog = AlertDialog.Builder(activity)
+            .setTitle("Trancher le projet 3MF original")
+            .setView(panel)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Trancher", null)
+            .create()
+        optionsDialog.setOnShowListener {
+            optionsDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val index = picker?.selectedItemPosition
+                val manual = index == null || index !in 0..knownPlates.size
+                val value = if (manual) plate.text.toString().trim() else ""
+                val number = when {
+                    !manual && index == 0 -> 0
+                    !manual && index != null -> knownPlates[index - 1].number
+                    value.isEmpty() -> 0
+                    else -> value.toIntOrNull()
+                }
+                if (number == null || (value.isNotEmpty() && number !in 1..99)) {
+                    plate.error = "Numéro de plateau : de 1 à 99"
+                    return@setOnClickListener
+                }
+                optionsDialog.dismiss()
+                dialog?.dismiss()
+                onSlice(null, SliceProjectOptions(arrange.isChecked, number))
+            }
+        }
+        optionsDialog.show()
+    }
+
     private fun loadModel() {
         thread {
             try {
+                var plates = emptyList<ThreeMfPreview.PlateInfo>()
                 val model = activity.contentResolver.openInputStream(uri)?.use { input ->
                     val bytes = readLimited(input, MAX_PREVIEW_BYTES)
                     if (bytes.isEmpty()) throw IOException("Fichier vide.")
                     when (fileName.substringAfterLast('.', "").lowercase()) {
                         "stl" -> parseStl(bytes)
-                        "3mf" -> parse3mf(bytes)
+                        "3mf" -> ThreeMfPreview.readProject(bytes).let { project ->
+                            plates = project.plates.toList()
+                            PreviewMesh.fromTriangles(project.points)
+                        }
                         else -> throw IOException("Format non pris en charge : utilise STL ou 3MF.")
                     }
                 } ?: throw IOException("Impossible de lire le fichier.")
 
                 activity.runOnUiThread {
+                    if (dialog?.isShowing != true) return@runOnUiThread
                     loading.visibility = View.GONE
                     originalModel = model
+                    detectedPlates = plates
                     modelReady = true
                     // À l'import : recherche d'une orientation de départ, puis
                     // centrage XY et pose à Z=0 via la case "Poser sur le plateau".
-                    alignLargestFace = true
+                    alignLargestFace = !fileName.endsWith(".3mf", ignoreCase = true)
                     selectedFaceNormal = null
                     rotationX = 0f; rotationY = 0f; rotationZ = 0f
                     updateDimensionFields()
@@ -1869,11 +1974,15 @@ class ModelPreviewDialog(
                     info.text = String.format(
                         java.util.Locale.FRANCE,
                         "Dimensions : %.1f × %.1f × %.1f mm\nTriangles : %,d\n%s\nGlisse pour faire pivoter · Pince pour zoomer",
-                        b[3] - b[0], b[4] - b[1], b[5] - b[2], model.triangleCount, orientationAnalysisSummary
+                        b[3] - b[0], b[4] - b[1], b[5] - b[2], model.triangleCount,
+                        if (fileName.endsWith(".3mf", ignoreCase = true))
+                            "Aperçu de l’ensemble du build, sans simulation des plateaux, supports ni volumes négatifs."
+                        else orientationAnalysisSummary
                     )
                 }
             } catch (e: Exception) {
                 activity.runOnUiThread {
+                    if (dialog?.isShowing != true) return@runOnUiThread
                     loading.visibility = View.GONE
                     info.text = "Aperçu indisponible : ${e.message}\nTu peux tout de même continuer vers le tranchage."
                 }
@@ -1911,176 +2020,6 @@ class ModelPreviewDialog(
         return PreviewMesh.fromTriangles(values.toFloatArray())
     }
 
-    private fun parse3mf(bytes: ByteArray): PreviewMesh {
-        // Les fichiers 3MF multi-objets (notamment ceux exportés par les slicers)
-        // peuvent stocker le maillage dans 3D/Objects/*.model et ne laisser dans
-        // 3D/3dmodel.model que des références <components>. On inspecte donc
-        // toutes les entrées .model au lieu de supposer que la première contient
-        // directement le maillage.
-        val zip = ZipInputStream(ByteArrayInputStream(bytes))
-        val modelEntries = ArrayList<Pair<String, ByteArray>>()
-        var totalModelBytes = 0
-        while (true) {
-            val entry = zip.nextEntry ?: break
-            if (!entry.isDirectory && entry.name.endsWith(".model", true)) {
-                val xml = readLimited(zip, MAX_PREVIEW_BYTES)
-                totalModelBytes += xml.size
-                if (totalModelBytes > MAX_PREVIEW_BYTES) {
-                    throw IOException("Données 3MF trop volumineuses pour l'aperçu local (limite 64 Mo).")
-                }
-                modelEntries.add(entry.name to xml)
-            }
-        }
-        if (modelEntries.isEmpty()) throw IOException("Aucun fichier 3D trouvé dans l'archive 3MF.")
-
-        // Le modèle racine est prioritaire, puis les maillages des objets séparés.
-        val orderedEntries = modelEntries.sortedBy {
-            if (it.first.equals("3D/3dmodel.model", true)) 0 else 1
-        }
-        var lastError: Exception? = null
-        for ((_, xml) in orderedEntries) {
-            try {
-                return parse3mfModelXml(xml)
-            } catch (e: Exception) {
-                lastError = e
-            }
-        }
-        throw IOException(
-            "Maillage 3MF introuvable dans les fichiers de modèle de l'archive.",
-            lastError
-        )
-    }
-
-    private fun parse3mfModelXml(xml: ByteArray): PreviewMesh {
-        val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }
-        val parser = factory.newPullParser()
-        parser.setInput(ByteArrayInputStream(xml), "UTF-8")
-
-        data class MeshObject(val id: String, val vertices: FloatArray, val indices: IntArray)
-        data class BuildItem(val id: String, val transform: FloatArray?)
-        val objects = ArrayList<MeshObject>()
-        val buildItems = ArrayList<BuildItem>()
-        var inObject = false
-        var inMesh = false
-        var inBuild = false
-        var objectDepth = -1
-        var objectId = ""
-        var vertices = ArrayList<Float>()
-        var indices = ArrayList<Int>()
-
-        fun attribute(name: String): String? {
-            parser.getAttributeValue(null, name)?.let { return it }
-            for (i in 0 until parser.attributeCount) {
-                if (parser.getAttributeName(i).substringAfter(':') == name) {
-                    return parser.getAttributeValue(i)
-                }
-            }
-            return null
-        }
-
-        fun parseTransform(value: String?): FloatArray? {
-            if (value.isNullOrBlank()) return null
-            val parts = value.trim().split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
-            if (parts.size != 12 || parts.any { !it.isFinite() }) return null
-            return parts.toFloatArray()
-        }
-
-        var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
-            when (event) {
-                XmlPullParser.START_TAG -> when (parser.name.substringAfter(':')) {
-                    "object" -> if (!inObject) {
-                        inObject = true
-                        inMesh = false
-                        objectDepth = parser.depth
-                        objectId = attribute("id") ?: "object_${objects.size}"
-                        vertices = ArrayList()
-                        indices = ArrayList()
-                    }
-                    "mesh" -> if (inObject) inMesh = true
-                    "vertex" -> if (inObject && inMesh) {
-                        if (vertices.size / 3 >= MAX_VERTICES) {
-                            throw IOException("Maillage 3MF supérieur à la limite de $MAX_VERTICES sommets.")
-                        }
-                        val x = attribute("x")?.toFloatOrNull()
-                        val y = attribute("y")?.toFloatOrNull()
-                        val z = attribute("z")?.toFloatOrNull()
-                        if (x != null && y != null && z != null &&
-                            x.isFinite() && y.isFinite() && z.isFinite()) {
-                            vertices.add(x); vertices.add(y); vertices.add(z)
-                        }
-                    }
-                    "triangle" -> if (inObject && inMesh) {
-                        if (indices.size / 3 >= MAX_TRIANGLES) {
-                            throw IOException("Maillage 3MF supérieur à la limite de $MAX_TRIANGLES triangles.")
-                        }
-                        val a = attribute("v1")?.toIntOrNull()
-                        val b = attribute("v2")?.toIntOrNull()
-                        val c = attribute("v3")?.toIntOrNull()
-                        val count = vertices.size / 3
-                        if (a != null && b != null && c != null &&
-                            a in 0 until count && b in 0 until count && c in 0 until count) {
-                            indices.add(a); indices.add(b); indices.add(c)
-                        }
-                    }
-                    "build" -> inBuild = true
-                    "item" -> if (inBuild) {
-                        val id = attribute("objectid")
-                        if (!id.isNullOrBlank()) buildItems.add(BuildItem(id, parseTransform(attribute("transform"))))
-                    }
-                }
-                XmlPullParser.END_TAG -> when (parser.name.substringAfter(':')) {
-                    "object" -> if (inObject && parser.depth == objectDepth) {
-                        if (vertices.isNotEmpty() && indices.isNotEmpty()) {
-                            objects.add(MeshObject(objectId, vertices.toFloatArray(), indices.toIntArray()))
-                        }
-                        inObject = false
-                        inMesh = false
-                    }
-                    "mesh" -> if (inObject) inMesh = false
-                    "build" -> inBuild = false
-                }
-            }
-            event = parser.next()
-        }
-
-        if (objects.isEmpty()) throw IOException("Cette entrée 3MF ne contient aucun maillage direct.")
-        val byId = objects.associateBy { it.id }
-        val selected = if (buildItems.isNotEmpty()) {
-            buildItems.mapNotNull { item -> byId[item.id]?.let { it to item.transform } }
-                .ifEmpty { objects.map { it to null } }
-        } else {
-            objects.map { it to null }
-        }
-        val totalTriangles = selected.sumOf { it.first.indices.size / 3 }
-        if (totalTriangles !in 1..MAX_TRIANGLES) {
-            throw IOException("Assemblage 3MF supérieur à la limite de $MAX_TRIANGLES triangles.")
-        }
-        val coords = FloatArray(totalTriangles * 9)
-        var out = 0
-        for ((mesh, transform) in selected) {
-            for (index in mesh.indices) {
-                val offset = index * 3
-                val x = mesh.vertices[offset]
-                val y = mesh.vertices[offset + 1]
-                val z = mesh.vertices[offset + 2]
-                val tx = if (transform == null) x else
-                    transform[0] * x + transform[1] * y + transform[2] * z + transform[9]
-                val ty = if (transform == null) y else
-                    transform[3] * x + transform[4] * y + transform[5] * z + transform[10]
-                val tz = if (transform == null) z else
-                    transform[6] * x + transform[7] * y + transform[8] * z + transform[11]
-                if (!tx.isFinite() || !ty.isFinite() || !tz.isFinite()) {
-                    throw IOException("Transformation 3MF non finie ou invalide.")
-                }
-                coords[out++] = tx
-                coords[out++] = ty
-                coords[out++] = tz
-            }
-        }
-        return PreviewMesh.fromTriangles(coords)
-    }
-
     private fun readLimited(input: java.io.InputStream, limit: Int): ByteArray {
         val output = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(16 * 1024)
@@ -2111,7 +2050,6 @@ class ModelPreviewDialog(
 
     companion object {
         private const val MAX_TRIANGLES = 100_000
-        private const val MAX_VERTICES = MAX_TRIANGLES * 3
         private const val MAX_PREVIEW_BYTES = 64 * 1024 * 1024
     }
 }

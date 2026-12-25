@@ -22,6 +22,7 @@ map:
   - local_apps:rw
 options:
   max_upload_mb: 200
+  ha_api_url: "http://192.168.1.29:80/api/"
   printer_host: ""
   printer_tls_fingerprint: ""
   auto_update: false
@@ -30,6 +31,7 @@ options:
   update_interval_hours: 24
 schema:
   max_upload_mb: int(1,2000)
+  ha_api_url: str
   printer_host: str
   printer_tls_fingerprint: str
   auto_update: bool

@@ -80,7 +80,7 @@ Le dépôt contient l'application Android et l'add-on situé dans `kobra_slicer/
 - Importe les fichiers STL et 3MF et expose les profils de processus et de filament disponibles.
 - Tranche les projets et renvoie l'état des tâches, les statistiques et les fichiers G-code.
 - Prend en charge les projets 3MF multi-plateaux ; chaque plateau reste un fichier G-code distinct.
-- Protège les routes API avec un jeton Bearer d'au moins 32 caractères aléatoires.
+- Protège les routes API en validant le jeton Bearer Home Assistant auprès de l’API Core.
 - Conserve les tâches et fichiers persistants dans `/share/kobra_slicer`.
 - Intègre un mécanisme facultatif de mise à jour depuis le dépôt GitHub public.
 
@@ -104,7 +104,7 @@ Les visuels ci-dessous sont des **reconstitutions illustratives** réalisées à
 
 - Un appareil Android compatible.
 - Une instance Home Assistant accessible.
-- Pour le tranchage, une instance active de l'add-on `kobra_slicer` et son jeton API.
+- Pour le tranchage, une instance active de l'add-on `kobra_slicer` et un jeton d’accès longue durée Home Assistant valide.
 - Une connexion réseau privée de confiance. Tailscale convient à l'accès distant sans exposer publiquement le port du slicer.
 
 ### Add-on slicer
@@ -123,7 +123,7 @@ Les visuels ci-dessous sont des **reconstitutions illustratives** réalisées à
 3. Ajouter l'adresse :
    `https://github.com/mylan52/KobraXRemote`
 4. Recharger la boutique, rechercher **Kobra X Remote - Slicer**, puis l'installer.
-5. Configurer un jeton API robuste avant de démarrer l'add-on.
+5. Démarrer l’add-on et configurer l’application Android avec un jeton longue durée Home Assistant valide.
 
 [Ajouter ce dépôt à Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmylan52%2FKobraXRemote)
 
@@ -135,9 +135,9 @@ Ensuite :
 
 1. Ouvrir **Paramètres → Add-ons → Boutique des add-ons**, puis recharger la boutique.
 2. Rechercher l'add-on local **Kobra X Remote - Slicer**.
-3. Configurer son jeton API et ses options.
+3. Configurer les options de l’add-on.
 4. Installer et démarrer l'add-on.
-5. Renseigner dans l'application Android l'URL du slicer et le même jeton.
+5. Renseigner dans l’application Android l’URL du slicer et le jeton longue durée Home Assistant.
 
 Consulter le [guide complet de l'add-on](kobra_slicer/README.md) pour les options exactes, les routes API, le fonctionnement des mises à jour et les informations relatives au certificat.
 
@@ -145,8 +145,9 @@ Consulter le [guide complet de l'add-on](kobra_slicer/README.md) pour les option
 
 - L'API du slicer écoute par défaut sur le port TCP `8098`.
 - `GET /health` est le point de santé accessible sans authentification.
-- Toutes les routes `/api/*` exigent `Authorization: Bearer <api_token>`.
-- Utiliser un jeton aléatoire d'au moins 32 caractères. Ne jamais le committer ni le partager dans des captures d'écran, journaux ou tickets.
+- Toutes les routes `/api/*` exigent `Authorization: Bearer <jeton_home_assistant>`. L’add-on valide ce jeton auprès de Home Assistant sans suivre les redirections.
+- Renseigner l’option `ha_api_url` de l’add-on avec l’URL Core de confiance de votre Home Assistant (racine ou `/api/`) ; les installations existantes conservent leur ancienne valeur par défaut. Ne pas inclure d’identifiants dans cette URL.
+- Utiliser un jeton d’accès longue durée Home Assistant (au moins 32 caractères), pas un mot de passe généré pour l’add-on. Ne jamais le committer ni le partager dans des captures d’écran, journaux ou tickets.
 - Garder le point d'accès HTTP du slicer sur un réseau local ou Tailscale de confiance. **Ne pas créer de redirection de port Internet et ne pas exposer publiquement le port 8098.**
 - Les données persistantes de l'add-on sont conservées dans `/share/kobra_slicer`.
 - Le script Windows facultatif d'import du certificat n'est pas nécessaire au tranchage et n'active pas la télémétrie LAN directe.
@@ -234,3 +235,9 @@ Ce dépôt est distribué sous la licence **PolyForm Noncommercial 1.0.0**. L'ut
 L'utilisation commerciale n'est pas accordée par cette licence. Consulter le fichier [LICENSE](LICENSE) ou le texte officiel : https://polyformproject.org/licenses/noncommercial/1.0.0.
 
 Copyright (c) 2026 mylan52.
+
+### Projets 3MF et historique des G-code (candidat de développement)
+
+- L’aperçu local résout les assemblages imbriqués et les références vers les fichiers de modèle internes du 3MF. Les transformations et les unités du fichier sont prises en compte. Il s’agit d’un aperçu géométrique de l’ensemble du build, pas d’une simulation de supports, de couleur ou de volumes négatifs.
+- Le bouton **Trancher le projet 3MF original** transmet le fichier sans export intermédiaire. Choisis la disposition originale (sans réorganisation forcée), ou l’arrangement automatique, puis tous les plateaux ou un numéro précis ; les plateaux Orca détectés dans les métadonnées sont proposés avec leur nom et nombre d’instances. Les réglages de tranchage Any Control restent appliqués. La conservation de disposition et la sélection ciblée nécessitent un add-on qui expose les nouvelles capacités dans `/health`.
+- Après le tranchage, affiche le parcours G-code directement ou enregistre le plateau. L’historique permet de récupérer un plateau sans retrancher, depuis le cache ou le même slicer. Les tranchages interrompus côté téléphone peuvent être retrouvés via leur identifiant de tâche, sans relancer automatiquement OrcaSlicer. Les tâches peuvent expirer après 14 jours d’inactivité. Les anciennes entrées sans serveur vérifiable restent consultables mais ne sont pas téléchargées automatiquement.

@@ -44,7 +44,7 @@ class CertificateImportTests(unittest.TestCase):
             job_id = "0123456789abcdef"
             (jobs / job_id).mkdir()
             token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            with mock.patch.object(main, "TOKEN", token), \
+            with mock.patch.object(main, "authorize", return_value=None), \
                  mock.patch.object(main, "JOBS", jobs), \
                  mock.patch.object(main, "profile_status", return_value={
                      "engine": True, "machine": True, "process_count": 1, "filament_count": 1
@@ -60,7 +60,7 @@ class CertificateImportTests(unittest.TestCase):
             job_id = "fedcba9876543210"
             (jobs / job_id).mkdir()
             token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            with mock.patch.object(main, "TOKEN", token), \
+            with mock.patch.object(main, "authorize", return_value=None), \
                  mock.patch.object(main, "JOBS", jobs), \
                  mock.patch.object(main, "profile_status", return_value={
                      "engine": True, "machine": True, "process_count": 1, "filament_count": 1
@@ -75,7 +75,7 @@ class CertificateImportTests(unittest.TestCase):
             job_id = "1234567890abcdef"
             (jobs / job_id).mkdir()
             token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            with mock.patch.object(main, "TOKEN", token), \
+            with mock.patch.object(main, "authorize", return_value=None), \
                  mock.patch.object(main, "JOBS", jobs), \
                  mock.patch.object(main, "profile_status", return_value={
                      "engine": True, "machine": True, "process_count": 1, "filament_count": 1
@@ -91,8 +91,7 @@ class CertificateImportTests(unittest.TestCase):
                 with main.slice_guard(job_id):
                     pass
             self.assertEqual(err.exception.status_code, 409)
-        self.assertIn(job_id, main.ACTIVE_JOBS)
-        main.release_slice_job(job_id)
+            self.assertIn(job_id, main.ACTIVE_JOBS)
         self.assertNotIn(job_id, main.ACTIVE_JOBS)
 
     def test_job_cleanup_does_not_wait_for_active_slice_lock(self):
@@ -124,23 +123,15 @@ class CertificateImportTests(unittest.TestCase):
             self.assertEqual(list(output.iterdir()), [])
 
     def test_health_exposes_addon_version_and_update_state_without_secrets(self):
-        with tempfile.TemporaryDirectory() as temp:
-            config = Path(temp)
-            state_file = config / "auto_update_state.json"
-            state_file.write_text(json.dumps({
-                "commit": "a" * 40, "status": "rebuilt", "updated_at": 1760000000
-            }))
-            with mock.patch.object(main, "CONFIG", config), \
-                 mock.patch.object(main, "UPDATE_STATE_FILE", state_file), \
-                 mock.patch.object(main, "ADDON_VERSION", "0.5.8"), \
-                 mock.patch.object(main, "profile_status", return_value={
-                     "engine": True, "machine": True, "process_count": 1, "filament_count": 1
-                 }):
-                result = main.health()
-            self.assertEqual(result["addon_version"], "0.5.8")
-            self.assertEqual(result["update_status"], "rebuilt")
-            self.assertEqual(result["updated_at"], 1760000000)
-            self.assertNotIn("commit", result)
+        with mock.patch.object(main, "ADDON_VERSION", "0.5.8"), \
+             mock.patch.object(main, "profile_status", return_value={
+                 "engine": True, "machine": True, "process_count": 1, "filament_count": 1
+             }):
+            result = main.health()
+        self.assertEqual(result["addon_version"], "0.5.8")
+        self.assertEqual(result["update_status"], "supervisor_managed")
+        self.assertIsNone(result["updated_at"])
+        self.assertNotIn("commit", result)
 
     def test_job_identifier_requires_generated_lowercase_hex_format(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -155,7 +146,7 @@ class CertificateImportTests(unittest.TestCase):
             folder = Path(temp) / "0123456789abcdef"
             folder.mkdir()
             token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            with mock.patch.object(main, "TOKEN", token), mock.patch.object(main, "JOBS", Path(temp)):
+            with mock.patch.object(main, "authorize", return_value=None), mock.patch.object(main, "JOBS", Path(temp)):
                 with self.assertRaises(main.HTTPException) as err:
                     main.get_job(folder.name, "Bearer " + token)
             self.assertEqual(err.exception.status_code, 409)
@@ -168,7 +159,7 @@ class CertificateImportTests(unittest.TestCase):
                 "status": "sliced", "gcode": "../../outside.gcode"
             }))
             token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            with mock.patch.object(main, "TOKEN", token), mock.patch.object(main, "JOBS", Path(temp)):
+            with mock.patch.object(main, "authorize", return_value=None), mock.patch.object(main, "JOBS", Path(temp)):
                 with self.assertRaises(main.HTTPException) as err:
                     main.download_gcode(folder.name, "Bearer " + token)
             self.assertEqual(err.exception.status_code, 409)
@@ -185,7 +176,7 @@ class CertificateImportTests(unittest.TestCase):
             except (OSError, NotImplementedError):
                 self.skipTest("Symbolic links are unavailable on this platform")
             token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            with mock.patch.object(main, "TOKEN", token), mock.patch.object(main, "JOBS", root):
+            with mock.patch.object(main, "authorize", return_value=None), mock.patch.object(main, "JOBS", root):
                 with self.assertRaises(main.HTTPException) as err:
                     main.get_job(folder.name, "Bearer " + token)
             self.assertEqual(err.exception.status_code, 409)
@@ -204,7 +195,7 @@ class CertificateImportTests(unittest.TestCase):
             except (OSError, NotImplementedError):
                 self.skipTest("Symbolic links are unavailable on this platform")
             token = "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            with mock.patch.object(main, "TOKEN", token), mock.patch.object(main, "JOBS", root):
+            with mock.patch.object(main, "authorize", return_value=None), mock.patch.object(main, "JOBS", root):
                 with self.assertRaises(main.HTTPException) as err:
                     main.download_gcode(folder.name, "Bearer " + token)
             self.assertEqual(err.exception.status_code, 404)
@@ -222,7 +213,7 @@ class CertificateImportTests(unittest.TestCase):
         urlopen.assert_not_called()
 
     def test_printer_status_fails_closed_without_contacting_printer(self):
-        with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), \
+        with mock.patch.object(main, "authorize", return_value=None), \
              mock.patch.object(main.monitor, "connect_readonly",
                                side_effect=AssertionError("Printer must not be contacted")) as connect:
             with self.assertRaises(main.HTTPException) as err:
@@ -232,22 +223,24 @@ class CertificateImportTests(unittest.TestCase):
         connect.assert_not_called()
 
     def test_rejects_short_api_token(self):
-        with mock.patch.object(main, "TOKEN", "too-short"):
+        with mock.patch.object(main.HA_HTTP, "open") as request:
             with self.assertRaises(main.HTTPException) as err:
                 main.authorize("Bearer too-short")
-        self.assertEqual(err.exception.status_code, 503)
-        self.assertIn("32 caractères", str(err.exception))
+        self.assertEqual(err.exception.status_code, 401)
+        request.assert_not_called()
 
     def test_requires_api_token(self):
         request = make_request({})
-        with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+        with mock.patch.object(main.HA_HTTP, "open",
+                               side_effect=main.urllib.error.HTTPError(
+                                   main.HA_API_URL, 401, "Unauthorized", {}, None)):
             with self.assertRaises(main.HTTPException) as err:
                 asyncio.run(main.install_printer_certificate(request, "Bearer wrong-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
         self.assertEqual(err.exception.status_code, 401)
 
     def test_rejects_oversized_request(self):
         request = make_request({"padding": "x" * (main.MAX_CERT_REQUEST_BYTES + 1)})
-        with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+        with mock.patch.object(main, "authorize", return_value=None):
             with self.assertRaises(main.HTTPException) as err:
                 asyncio.run(main.install_printer_certificate(request, "Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
         self.assertEqual(err.exception.status_code, 413)
@@ -258,7 +251,7 @@ class CertificateImportTests(unittest.TestCase):
                 "certificates": [base64.b64encode(b"not a certificate").decode()],
                 "keys": [base64.b64encode(b"not a private key").decode()],
             })
-            with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), \
+            with mock.patch.object(main, "authorize", return_value=None), \
                  mock.patch.object(main, "CONFIG", Path(temp)):
                 with self.assertRaises(main.HTTPException) as err:
                     asyncio.run(main.install_printer_certificate(request, "Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
@@ -281,7 +274,7 @@ class CertificateImportTests(unittest.TestCase):
                 "keys": [base64.b64encode(key.encode()).decode()],
             }
             request = make_request(payload)
-            with mock.patch.object(main, "TOKEN", "expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"), \
+            with mock.patch.object(main, "authorize", return_value=None), \
                  mock.patch.object(main, "CONFIG", root / "config"):
                 result = asyncio.run(main.install_printer_certificate(request, "Bearer expected-test-token-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
             self.assertTrue(result["ok"])

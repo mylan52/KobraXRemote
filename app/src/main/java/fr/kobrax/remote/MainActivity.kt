@@ -53,7 +53,7 @@ class MainActivity : Activity() {
             "Accueil" to "Home", "Impression" to "Printing", "Caméra" to "Camera", "Réglages" to "Settings",
             "Imprimer" to "Print", "Réglages" to "Settings", "Contrôle local · Home Assistant + Tailscale" to "Local control · Home Assistant + Tailscale",
             "TABLEAU DE BORD" to "DASHBOARD", "MES IMPRIMANTES" to "MY PRINTERS",
-            "Vérifier les mises à jour" to "Check for updates", "Mise à jour vérifiée" to "Update verified", "ⓘ Informations sur l’application" to "ⓘ App information",
+            "Vérifier les mises à jour" to "Check for updates", "Mise à jour vérifiée" to "Update verified", "Vérification en cours…" to "Checking for updates…", "ⓘ Informations sur l’application" to "ⓘ App information",
             "MISES À JOUR" to "UPDATES", "Prêt" to "Ready", "Connecté" to "Connected",
             "Home Assistant" to "Home Assistant", "Modifier la connexion" to "Edit connection",
             "✎ Modifier la connexion" to "✎ Edit connection", "Tester / actualiser" to "Test / refresh",
@@ -141,6 +141,7 @@ class MainActivity : Activity() {
     private var updateProgressText: TextView? = null
     private var updateCheckButton: Button? = null
     private val updateCheckCacheMs = 30L * 60L * 1000L
+    private val updateCheckGate = UpdateCheckGate()
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var printerUnavailableView: LinearLayout
@@ -164,13 +165,14 @@ class MainActivity : Activity() {
     private var monitorActive = false
     private var nfcAdapter: NfcAdapter? = null
     @Volatile private var nfcReaderActive = false
-    @Volatile private var refreshInFlight = false
+    private val latestRefresh = LatestRefresh<RefreshConnection>()
+    private var verifiedRefreshConnection: RefreshConnection? = null
     @Volatile private var sensitiveUnlockUntil = 0L
     private var pendingDiagnosticsReport: String? = null
     private var pendingHistoryExport: String? = null
     private val tabletMode: Boolean get() = resources.configuration.smallestScreenWidthDp >= 600
 
-    private var host = "http://100.119.86.121:80"
+    @Volatile private var host = "http://100.119.86.121:80"
 
     private val ids = linkedMapOf(
         "État" to "sensor.anycubic_kobra_x_status",
@@ -233,6 +235,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
+        if (verifiedRefreshConnection != currentRefreshConnection()) printerIsConnected = false
         printerDependentViews.clear()
         val kobraXControlsEnabled = isKobraXPrinterSelected()
         val pageNames = listOf("Accueil", "Impression", "Caméra", "Slicer", "Réglages")
@@ -1010,6 +1013,7 @@ class MainActivity : Activity() {
                             if (selected[0]) {
                                 edit.putString("printer_profiles", profiles.toString())
                                     .putString("active_printer_profile", backup.optString("active_printer_profile"))
+                                    .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
                                     .putString("host", backup.optString("host"))
                                     .putString("token", backup.optString("token"))
                                     .putString("slicer_url", backup.optString("slicer_url"))
@@ -1066,7 +1070,7 @@ class MainActivity : Activity() {
             host = newHost
             hostInput.setText(newHost)
             tokenInput.setText(newToken)
-            prefs.edit().putString("host", newHost).putString("token", newToken).apply()
+            prefs.edit().putString("host", newHost).putString("token", newToken).putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString()).apply()
             syncActivePrinterProfileConnection(newHost, newToken)
             dialog.dismiss()
             refresh()
@@ -3175,17 +3179,18 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        latestRefresh.invalidate()
         pendingProfileBackupPassword?.fill(0.toChar())
         pendingProfileBackupPassword = null
         super.onDestroy()
     }
 
     private fun saveConfig() {
-        host = hostInput.text.toString().trim().trimEnd('/')
+        val newHost = hostInput.text.toString().trim().trimEnd('/')
 
         val token = tokenInput.text.toString().trim()
 
-        if (!isAllowedHomeAssistantUrl(host)) {
+        if (!isAllowedHomeAssistantUrl(newHost)) {
             message("Adresse Home Assistant refusée : HTTPS pour un domaine public, HTTP uniquement sur le réseau privé/Tailscale, sans chemin ni identifiants.")
             return
         }
@@ -3195,15 +3200,18 @@ class MainActivity : Activity() {
             return
         }
 
+        host = newHost
         prefs.edit()
-            .putString("host", host)
+            .putString("host", newHost)
             .putString("token", token)
+            .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
             .apply()
 
         tokenInput.setText(token)
         syncActivePrinterProfileConnection(host, token)
 
         buildUi()
+        refresh()
         message("Configuration enregistrée. Les identifiants sont maintenant masqués ; utilise « Modifier » pour les changer.")
 
     }
@@ -3525,6 +3533,7 @@ class MainActivity : Activity() {
     private fun toggleOfflineMode() {
         val enable = !isOfflineMode()
         prefs.edit().putBoolean("offline_mode", enable)
+            .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
             .putBoolean("monitor_enabled", if (enable) false else monitorActive).apply()
         if (enable) {
             monitorActive = false
@@ -3535,6 +3544,7 @@ class MainActivity : Activity() {
             message("Mode hors ligne désactivé. Les connexions réseau peuvent reprendre.")
         }
         buildUi()
+        refresh()
     }
 
     private fun request(
@@ -3569,47 +3579,55 @@ class MainActivity : Activity() {
         return builder.build()
     }
 
-    private fun syncFilamentStockFromRefresh(result: Map<String, String>) {
-        val selectedPrinter = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
-        if (selectedPrinter.contains("Kobra X", ignoreCase = true)) return
-        if (monitorActive || isOfflineMode()) return
+    private fun prepareFilamentStockFromRefresh(
+        result: Map<String, String>, id: Long, connection: RefreshConnection
+    ): (() -> Unit)? {
+        val printerName = connection.profileName.ifBlank { "Kobra X" }
+        if (printerName.contains("Kobra X", ignoreCase = true) || monitorActive || connection.offline) return null
         val status = result["État"]?.lowercase().orEmpty()
         val isPrinting = status.contains("printing") || status.contains("impression") || status.contains("busy")
-        val printerName = prefs.getString("active_printer_profile", "Kobra X") ?: "Kobra X"
         if (!isPrinting) {
-            FilamentStockSync.applySample(prefs, 0.0, false, printerName, "", false)
-            prefs.edit().putBoolean("filament_sync_refresh_was_printing", false)
-                .remove("filament_sync_refresh_last_job").apply()
-            return
+            return {
+                if (!monitorActive) {
+                    FilamentStockSync.applySample(prefs, 0.0, false, printerName, "", false)
+                    prefs.edit().putBoolean("filament_sync_refresh_was_printing", false)
+                        .remove("filament_sync_refresh_last_job").apply()
+                }
+            }
         }
         val entity = (prefs.getString("filament_usage_sensor_entity", "sensor.anycubic_kobra_x_filament_used")
             ?: "sensor.anycubic_kobra_x_filament_used").trim()
-        if (!entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) return
-        try {
-            val response = http.newCall(request("/api/states/$entity")).execute()
+        if (!entity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) return null
+        return try {
+            val response = http.newCall(refreshRequest(id, connection, "/api/states/$entity")).execute()
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) return
+            if (!response.isSuccessful) return null
             val payload = JSONObject(raw)
             val stateValue = payload.optString("state", "")
             val unit = payload.optJSONObject("attributes")?.optString("unit_of_measurement", "g") ?: "g"
-            val grams = FilamentStockSync.parseGrams(stateValue, unit) ?: return
+            val grams = FilamentStockSync.parseGrams(stateValue, unit) ?: return null
             val jobKey = result["Fichier"]?.take(180)?.takeIf { it.isNotBlank() } ?: "job-inconnu"
-            val previousJob = prefs.getString("filament_sync_refresh_last_job", "") ?: ""
-            val wasPrinting = prefs.getBoolean("filament_sync_refresh_was_printing", false)
-            val newPrintDetected = !wasPrinting || (previousJob.isNotBlank() && previousJob != jobKey)
-            val sync = FilamentStockSync.applySample(prefs, grams, true, printerName, jobKey, newPrintDetected)
-            prefs.edit().putBoolean("filament_sync_refresh_was_printing", true)
-                .putString("filament_sync_refresh_last_job", jobKey).apply()
-            if (sync.deductedGrams > 0.0001) {
-                PrinterHistory.recordEvent(
-                    prefs, "filament_consumption",
-                    String.format(java.util.Locale.FRANCE,
-                        "%.2f g consommés ; %.1f g restants sur la bobine active. %s",
-                        sync.deductedGrams, sync.remainingGrams ?: 0.0, sync.message)
-                )
+            val applySample: () -> Unit = {
+                if (!monitorActive) {
+                    val previousJob = prefs.getString("filament_sync_refresh_last_job", "") ?: ""
+                    val wasPrinting = prefs.getBoolean("filament_sync_refresh_was_printing", false)
+                    val newPrintDetected = !wasPrinting || (previousJob.isNotBlank() && previousJob != jobKey)
+                    val sync = FilamentStockSync.applySample(prefs, grams, true, printerName, jobKey, newPrintDetected)
+                    prefs.edit().putBoolean("filament_sync_refresh_was_printing", true)
+                        .putString("filament_sync_refresh_last_job", jobKey).apply()
+                    if (sync.deductedGrams > 0.0001) {
+                        PrinterHistory.recordEvent(
+                            prefs, "filament_consumption",
+                            String.format(java.util.Locale.FRANCE,
+                                "%.2f g consommés ; %.1f g restants sur la bobine active. %s",
+                                sync.deductedGrams, sync.remainingGrams ?: 0.0, sync.message)
+                        )
+                    }
+                }
             }
+            applySample
         } catch (_: Exception) {
-            // Le stock reste intact si le capteur de consommation n'est pas disponible.
+            null
         }
     }
 
@@ -3631,22 +3649,64 @@ class MainActivity : Activity() {
         else runOnUiThread { update() }
     }
 
+    private fun currentRefreshConnection(): RefreshConnection {
+        val profile = activePrinterProfile()
+        return RefreshConnection(
+            host,
+            prefs.getString("token", "").orEmpty(),
+            prefs.getString("active_printer_profile", "").orEmpty(),
+            selectedPrinterModel()?.id,
+            profile?.optJSONObject("entities")?.toString() ?: "{}",
+            isOfflineMode()
+        )
+    }
+
+    private fun refreshStillCurrent(id: Long, connection: RefreshConnection): Boolean =
+        latestRefresh.isCurrent(id) && currentRefreshConnection() == connection && !connection.offline
+
+    private fun refreshRequest(id: Long, connection: RefreshConnection, path: String): Request {
+        if (!refreshStillCurrent(id, connection)) throw IOException("Actualisation remplacée.")
+        if (connection.token.isBlank()) throw IOException("Jeton Home Assistant manquant.")
+        if (!isAllowedHomeAssistantUrl(connection.host)) throw IOException("Adresse Home Assistant invalide ou non autorisée.")
+        return Request.Builder().url(connection.host + path)
+            .header("Authorization", "Bearer ${connection.token}")
+            .header("Accept", "application/json")
+            .get().build()
+    }
+
+    private fun finishRefresh(id: Long, connection: RefreshConnection): Boolean =
+        latestRefresh.finish(id) && !isFinishing && !isDestroyed &&
+            currentRefreshConnection() == connection && !connection.offline
+
     private fun refresh() {
-        if (!isKobraXPrinterSelected() && !isOfflineMode()) {
+        val connection = currentRefreshConnection()
+        if (connection.offline) {
+            latestRefresh.invalidate()
             updatePrinterConnection(false)
-            if (!::statusText.isInitialized || refreshInFlight) return
-            refreshInFlight = true
+            if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
+            updateHomeAssistantSettingsStatus("Non vérifié (mode hors ligne)", paletteMuted())
+            if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : non vérifié (mode hors ligne)"
+            if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : non vérifiée"
+            return
+        }
+        if (!::statusText.isInitialized) return
+        val refreshId = latestRefresh.begin(connection) ?: return
+        // Never allow printer-specific actions until the current profile has responded.
+        updatePrinterConnection(false)
+        showPrinterUnavailableVisual(false)
+        statusText.setTextColor(Color.WHITE)
+        progress.progress = 0
+        if (connection.modelId != "kobra_x") {
             statusText.text = "Lecture du profil Home Assistant…"
             updateHomeAssistantSettingsStatus("Vérification…", paletteMuted())
             if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : vérification…"
             if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : vérification…"
             thread {
                 try {
-                    val apiResponse = http.newCall(request("/api/")).execute()
+                    val apiResponse = http.newCall(refreshRequest(refreshId, connection, "/api/")).execute()
                     val apiBody = apiResponse.body?.string().orEmpty()
                     if (!apiResponse.isSuccessful) throw IOException("API Home Assistant " + apiResponse.code + " : " + apiBody)
-                    val profile = activePrinterProfile()
-                    val entities = profile?.optJSONObject("entities") ?: JSONObject()
+                    val entities = JSONObject(connection.entitiesJson)
                     val values = linkedMapOf<String, String>()
                     val fields = linkedMapOf(
                         "État" to "status",
@@ -3660,53 +3720,46 @@ class MainActivity : Activity() {
                         val entity = entities.optString(key).trim()
                         if (!entity.matches(Regex("^[a-z_]+\\.[a-zA-Z0-9_]+$"))) continue
                         try {
-                            val response = http.newCall(request("/api/states/$entity")).execute()
+                            val response = http.newCall(refreshRequest(refreshId, connection, "/api/states/$entity")).execute()
                             val raw = response.body?.string().orEmpty()
                             if (response.isSuccessful) values[label] = JSONObject(raw).optString("state", "—")
                         } catch (_: Exception) {}
                     }
                     runOnUiThread {
+                        if (!finishRefresh(refreshId, connection)) return@runOnUiThread
                         instanceConnectionText.text = "Home Assistant : connecté"
                         instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
                         updateHomeAssistantSettingsStatus("Connecté", Color.rgb(46, 190, 110))
                         val printerState = values["État"].orEmpty().lowercase(java.util.Locale.ROOT)
-                        val available = printerState.isNotBlank() && printerState !in setOf("unknown", "unavailable", "none", "offline")
+                        val available = printerState.isNotBlank() && printerState !in setOf("—", "unknown", "unavailable", "none", "offline", "disconnected")
                         printerConnectionText.text = if (available) "Imprimante : connectée · ${values["État"]}" else "Imprimante : entités non configurées / indisponibles"
                         printerConnectionText.setTextColor(if (available) Color.rgb(46, 190, 110) else Color.rgb(235, 166, 55))
                         updatePrinterConnection(available)
                         showPrinterUnavailableVisual(!available)
+                        statusText.setTextColor(Color.WHITE)
                         progress.progress = values["Progression"]?.toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
                         statusText.text = if (values.isEmpty()) "Aucune entité de télémétrie configurée. Appuie sur « Configurer les entités Home Assistant »." else values.entries.joinToString("\n") { "${it.key} : ${it.value}" }
-                        refreshInFlight = false
                         prefs.edit().putBoolean("monitor_last_connected", true).apply()
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
+                        if (!finishRefresh(refreshId, connection)) return@runOnUiThread
                         instanceConnectionText.text = "Home Assistant : déconnecté / inaccessible"
                         instanceConnectionText.setTextColor(Color.rgb(235, 80, 80))
                         updateHomeAssistantSettingsStatus("Déconnecté / inaccessible", Color.rgb(235, 80, 80))
                         printerConnectionText.text = "Imprimante : non vérifiable"
                         printerConnectionText.setTextColor(paletteMuted())
+                        updatePrinterConnection(false)
+                        showPrinterUnavailableVisual(false)
+                        progress.progress = 0
                         statusText.text = "ERREUR DE CONNEXION À HOME ASSISTANT\n\nVérifie que Tailscale est bien activé sur ton téléphone et que la connexion est établie. Si Tailscale est déjà actif, vérifie aussi l'adresse Home Assistant et le réseau.\n\nDétail : ${e.message ?: "connexion impossible"}"
                         statusText.setTextColor(Color.rgb(235, 105, 105))
-                        refreshInFlight = false
                         prefs.edit().putBoolean("monitor_last_connected", false).apply()
                     }
                 }
             }
             return
         }
-        if (isOfflineMode()) {
-            updatePrinterConnection(false)
-            if (::statusText.isInitialized) statusText.text = "Mode hors ligne · données réseau non actualisées"
-            updateHomeAssistantSettingsStatus("Non vérifié (mode hors ligne)", paletteMuted())
-            if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : non vérifié (mode hors ligne)"
-            if (::printerConnectionText.isInitialized) printerConnectionText.text = "Imprimante : non vérifiée"
-            return
-        }
-        if (!::statusText.isInitialized || refreshInFlight) return
-        refreshInFlight = true
-
         statusText.text = "Récupération des données…"
         updateHomeAssistantSettingsStatus("Vérification…", paletteMuted())
         if (::instanceConnectionText.isInitialized) instanceConnectionText.text = "Home Assistant : vérification…"
@@ -3715,7 +3768,7 @@ class MainActivity : Activity() {
         thread {
             var haReachable = false
             try {
-                val apiResponse = http.newCall(request("/api/")).execute()
+                val apiResponse = http.newCall(refreshRequest(refreshId, connection, "/api/")).execute()
                 val apiBody = apiResponse.body?.string().orEmpty()
                 if (!apiResponse.isSuccessful) throw IOException("API Home Assistant " + apiResponse.code + " : " + apiBody)
                 haReachable = true
@@ -3723,7 +3776,7 @@ class MainActivity : Activity() {
 
                 for ((name, entity) in ids) {
                     val response = http.newCall(
-                        request("/api/states/$entity")
+                        refreshRequest(refreshId, connection, "/api/states/$entity")
                     ).execute()
 
                     val raw = response.body?.string().orEmpty()
@@ -3741,50 +3794,49 @@ class MainActivity : Activity() {
                 val maintenanceFinished = maintenanceState.contains("idle") ||
                     maintenanceState.contains("finished") || maintenanceState.contains("complete") ||
                     maintenanceState.contains("terminé") || maintenanceState.contains("ready")
+                if (!refreshStillCurrent(refreshId, connection)) throw IOException("Actualisation remplacée.")
+                var maintenanceSample: (() -> Unit)? = null
                 val maintenanceEntity = MaintenanceTracker.hoursEntity(prefs)
                 val jobTimeEntity = MaintenanceTracker.jobTimeEntity(prefs)
                 if (maintenanceEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
-                        val sensorResponse = http.newCall(request("/api/states/$maintenanceEntity")).execute()
+                        val sensorResponse = http.newCall(refreshRequest(refreshId, connection, "/api/states/$maintenanceEntity")).execute()
                         val sensorRaw = sensorResponse.body?.string().orEmpty()
                         if (sensorResponse.isSuccessful) {
                             val sensor = JSONObject(sensorRaw)
                             val unit = sensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
-                            MaintenanceTracker.syncHoursFromEntity(prefs, sensor.optString("state", ""), unit)
+                            val stateValue = sensor.optString("state", "")
+                            maintenanceSample = { MaintenanceTracker.syncHoursFromEntity(prefs, stateValue, unit) }
                         }
                     } catch (_: Exception) {
                         // Le compteur cumulatif configuré reste prioritaire ; aucune source parallèle n'est ajoutée.
                     }
                 } else if (jobTimeEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
-                        val sensorResponse = http.newCall(request("/api/states/$jobTimeEntity")).execute()
+                        val sensorResponse = http.newCall(refreshRequest(refreshId, connection, "/api/states/$jobTimeEntity")).execute()
                         val sensorRaw = sensorResponse.body?.string().orEmpty()
                         if (sensorResponse.isSuccessful) {
                             val sensor = JSONObject(sensorRaw)
                             val unit = sensor.optJSONObject("attributes")?.optString("unit_of_measurement").orEmpty()
-                            MaintenanceTracker.recordJobElapsedTimeSample(
-                                prefs, sensor.optString("state", ""), unit, maintenancePrinting,
-                                completed = maintenanceFinished,
-                                jobKey = result["Fichier"] ?: ""
-                            )
+                            val stateValue = sensor.optString("state", "")
+                            maintenanceSample = {
+                                MaintenanceTracker.recordJobElapsedTimeSample(
+                                    prefs, stateValue, unit, maintenancePrinting,
+                                    completed = maintenanceFinished,
+                                    jobKey = result["Fichier"] ?: ""
+                                )
+                            }
                         }
                     } catch (_: Exception) {
                         // Ne pas mélanger le capteur par impression avec le comptage estimé.
                     }
                 }
-                MaintenanceTracker.recordPrintObservation(
-                    prefs,
-                    maintenancePrinting,
-                    System.currentTimeMillis(),
-                    accumulate = maintenanceEntity.isBlank() && jobTimeEntity.isBlank(),
-                    completed = maintenanceFinished
-                )
                 result["Fin estimée"] = estimatedFinishLabel(result["Temps restant"] ?: "")
-                syncFilamentStockFromRefresh(result)
+                val stockSample = prepareFilamentStockFromRefresh(result, refreshId, connection)
                 val filamentEntity = prefs.getString("filament_sensor_entity", "")?.trim().orEmpty()
                 if (filamentEntity.matches(Regex("^[a-z_]+\\.[a-z0-9_]+$"))) {
                     try {
-                        val sensorResponse = http.newCall(request("/api/states/$filamentEntity")).execute()
+                        val sensorResponse = http.newCall(refreshRequest(refreshId, connection, "/api/states/$filamentEntity")).execute()
                         val sensorRaw = sensorResponse.body?.string().orEmpty()
                         result["Filament"] = if (sensorResponse.isSuccessful) JSONObject(sensorRaw).optString("state", "—") else "Indisponible"
                     } catch (_: Exception) {
@@ -3793,9 +3845,22 @@ class MainActivity : Activity() {
                 }
 
                 runOnUiThread {
+                    if (!finishRefresh(refreshId, connection)) return@runOnUiThread
+                    runCatching {
+                        maintenanceSample?.invoke()
+                        MaintenanceTracker.recordPrintObservation(
+                            prefs,
+                            maintenancePrinting,
+                            System.currentTimeMillis(),
+                            accumulate = maintenanceEntity.isBlank() && jobTimeEntity.isBlank(),
+                            completed = maintenanceFinished
+                        )
+                    }
+                    runCatching { stockSample?.invoke() }
                     val percentage =
                         result["Progression"]?.toFloatOrNull()?.toInt() ?: 0
 
+                    statusText.setTextColor(Color.WHITE)
                     progress.progress = percentage.coerceIn(0, 100)
                     // Background monitoring owns periodic telemetry while active; avoid duplicate samples.
                     if (!monitorActive) {
@@ -3834,6 +3899,7 @@ class MainActivity : Activity() {
 
             } catch (e: Exception) {
                 runOnUiThread {
+                    if (!finishRefresh(refreshId, connection)) return@runOnUiThread
                     if (haReachable) {
                         instanceConnectionText.text = "Home Assistant : connecté"
                         instanceConnectionText.setTextColor(Color.rgb(46, 190, 110))
@@ -3841,6 +3907,9 @@ class MainActivity : Activity() {
                         printerConnectionText.text = "Imprimante : état non vérifiable (entités HA indisponibles)"
                         printerConnectionText.setTextColor(Color.rgb(235, 166, 55))
                         updatePrinterConnection(false)
+                        showPrinterUnavailableVisual(true)
+                        progress.progress = 0
+                        statusText.text = "Télémétrie de l’imprimante indisponible."
                         prefs.edit().putBoolean("monitor_last_connected", true).apply()
                         message("Home Assistant est connecté, mais la télémétrie de l'imprimante est indisponible : " + e.message)
                     } else {
@@ -3850,6 +3919,8 @@ class MainActivity : Activity() {
                         printerConnectionText.text = "Imprimante : non vérifiable (instance inaccessible)"
                         printerConnectionText.setTextColor(paletteMuted())
                         updatePrinterConnection(false)
+                        showPrinterUnavailableVisual(false)
+                        progress.progress = 0
                         val wasConnected = prefs.getBoolean("monitor_last_connected", false)
                         // Background monitoring owns connection notifications to avoid duplicate alerts.
                         if (wasConnected && !monitorActive) PrinterHistory.recordEvent(prefs, "connection", "Connexion Home Assistant perdue.")
@@ -3860,8 +3931,6 @@ class MainActivity : Activity() {
                         message("Connexion impossible à Home Assistant. Vérifie que Tailscale est activé sur ton téléphone.")
                     }
                 }
-            } finally {
-                refreshInFlight = false
             }
         }
     }
@@ -4105,7 +4174,7 @@ class MainActivity : Activity() {
 
         if (requestCode == 42 && resultCode == Activity.RESULT_OK) {
             data?.data?.let { uri ->
-                ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                ModelPreviewDialog(this, uri) { scaledFile, options -> sliceModel(uri, scaledFile, options) }.show()
             }
             return
         }
@@ -4284,7 +4353,7 @@ class MainActivity : Activity() {
         requestSensitiveCommandAccess { sendGcodeFileUnlocked(file, deleteWhenFinished) }
     }
 
-    private fun sendGcodeFileUnlocked(file: File, deleteWhenFinished: Boolean = false) {
+    private fun sendGcodeFileUnlocked(file: File, deleteWhenFinished: Boolean = false, expectedConnection: RefreshConnection? = null) {
         if (isOfflineMode()) {
             if (deleteWhenFinished) file.delete()
             message("Mode hors ligne activé : aucun G-code envoyé.")
@@ -4300,9 +4369,18 @@ class MainActivity : Activity() {
                     .addFormDataPart("select", "true")
                     .addFormDataPart("print", "true")
                     .build()
-                val response = http.newCall(request("/api/files/local", "POST", multipart)).execute()
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IOException("Envoi refusé (HTTP ${response.code}) : $raw")
+                val uploadRequest = if (expectedConnection != null) {
+                    if (currentRefreshConnection() != expectedConnection || !printerIsConnected ||
+                        expectedConnection.offline || !isAllowedHomeAssistantUrl(expectedConnection.host) ||
+                        expectedConnection.token.isBlank()) throw IOException("Connexion ou profil modifié : envoi annulé.")
+                    Request.Builder().url(expectedConnection.host + "/api/files/local")
+                        .header("Authorization", "Bearer ${expectedConnection.token}")
+                        .header("Accept", "application/json").post(multipart).build()
+                } else request("/api/files/local", "POST", multipart)
+                http.newCall(uploadRequest).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw IOException("Envoi refusé (HTTP ${response.code}) : $raw")
+                }
                 PrinterHistory.recordEvent(prefs, "gcode_sent", "G-code envoyé à Home Assistant : " + file.name + ".")
                 runOnUiThread {
                     message("G-code envoyé à Home Assistant. La demande de démarrage a été transmise ; vérifie l’écran de la Kobra X et surveille la première couche.")
@@ -4450,6 +4528,7 @@ class MainActivity : Activity() {
             .putString("slicer_url", selectedSlicerUrl)
             .remove("slicer_token")
             .putString("active_printer_profile", selectedName)
+            .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
             .apply()
         if (selectedPrinterModel()?.id != "kobra_x") {
             monitorActive = false
@@ -4661,6 +4740,7 @@ class MainActivity : Activity() {
                         host = "http://100.119.86.121:80"
                         prefs.edit()
                             .remove("active_printer_profile")
+                            .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
                             .putString("host", host)
                             .putString("token", "")
                             .putString("slicer_url", "")
@@ -4984,6 +5064,7 @@ class MainActivity : Activity() {
                         .putString("token", profile.optString("ha_token"))
                         .putString("slicer_url", profile.optString("slicer_url"))
                                     .putString("active_printer_profile", profile.optString("name"))
+                        .putString("monitor_connection_epoch", java.util.UUID.randomUUID().toString())
                         .apply()
                     addDialog.dismiss()
                     dialog.dismiss()
@@ -5522,13 +5603,17 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
+    private fun slicerBase(): String =
+        (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
+
+    private fun slicerRequest(path: String, method: String = "GET", body: RequestBody? = null): Request =
+        slicerRequestFor(slicerBase(), prefs.getString("token", "").orEmpty(), path, method, body)
+
+    private fun slicerRequestFor(base: String, token: String, path: String, method: String = "GET", body: RequestBody? = null): Request {
         ensureNetworkAllowed()
-        val base = (prefs.getString("slicer_url", "http://100.119.86.121:8098") ?: "").trimEnd('/')
         if (!isAllowedSlicerUrl(base)) {
             throw IOException("URL du slicer non autorisée : réseau privé/Tailscale requis sur le port 8098.")
         }
-        val token = prefs.getString("token", "") ?: ""
         return Request.Builder().url(base + path).header("Authorization", "Bearer $token")
             .header("Accept", "application/json").method(method, body).build()
     }
@@ -5603,7 +5688,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun sliceModel(uri: android.net.Uri, scaledFile: File? = null) {
+    private fun sliceModel(uri: android.net.Uri, scaledFile: File? = null, projectOptions: SliceProjectOptions = SliceProjectOptions()) {
+        val sliceConnection = currentRefreshConnection()
+        val sliceBase = slicerBase()
+        fun sameConnection(): Boolean = currentRefreshConnection() == sliceConnection && slicerBase() == sliceBase && !sliceConnection.offline
+        fun jobRequest(path: String, method: String = "GET", body: RequestBody? = null): Request {
+            if (!sameConnection()) throw IOException("Connexion ou profil modifié pendant le tranchage. Relance depuis le profil souhaité.")
+            return slicerRequestFor(sliceBase, sliceConnection.token, path, method, body)
+        }
         message("Envoi du modèle au Raspberry Pi…")
         val progressText = TextView(this).apply {
             text = "Connexion au slicer et préparation de l'envoi…"
@@ -5637,21 +5729,33 @@ class MainActivity : Activity() {
                 if (originalExt !in listOf("stl", "3mf")) throw IOException("Choisis un fichier STL ou 3MF.")
                 val preparedExtension = scaledFile?.extension?.lowercase()?.takeIf { it in listOf("stl", "3mf") } ?: "stl"
                 val uploadName = if (scaledFile != null) name.substringBeforeLast('.', name) + "_prepare." + preparedExtension else name
-                temp = File(cacheDir, "slicer_upload_$uploadName")
+                if (!projectOptions.arrange || projectOptions.plate != 0) {
+                    val capabilities = slicerHttp.newCall(jobRequest("/health")).execute().use { response ->
+                        if (!response.isSuccessful) throw IOException("Le service slicer ne répond pas (HTTP ${response.code}).")
+                        JSONObject(response.body?.string().orEmpty()).optJSONObject("capabilities")
+                    }
+                    if ((!projectOptions.arrange && capabilities?.optBoolean("arrangement_option") != true) ||
+                        (projectOptions.plate != 0 && capabilities?.optBoolean("selective_plate") != true)) {
+                        throw IOException("Cette option nécessite la mise à jour de l’add-on slicer. Mets-le à jour ou choisis la réorganisation automatique et tous les plateaux.")
+                    }
+                }
+                temp = File.createTempFile("slicer_upload_", ".$preparedExtension", cacheDir)
                 if (scaledFile != null) {
-                    scaledFile.inputStream().use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
+                    scaledFile.inputStream().use { input -> temp!!.outputStream().use { output -> SliceFileStore.copyBounded(input, output, SliceFileStore.MAX_MODEL_BYTES) } }
                     scaledFile.delete()
                 } else {
-                    contentResolver.openInputStream(uri)?.use { input -> temp!!.outputStream().use { output -> input.copyTo(output) } }
+                    contentResolver.openInputStream(uri)?.use { input -> temp!!.outputStream().use { output -> SliceFileStore.copyBounded(input, output, SliceFileStore.MAX_MODEL_BYTES) } }
                         ?: throw IOException("Impossible de lire le fichier.")
                 }
                 if (temp!!.length() == 0L || temp!!.length() > 200L * 1024 * 1024) throw IOException("Fichier vide ou supérieur à 200 Mo.")
                 val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
                     .addFormDataPart("file", uploadName, temp!!.asRequestBody("application/octet-stream".toMediaType())).build()
-                val uploadResponse = slicerHttp.newCall(slicerRequest("/api/models", "POST", multipart)).execute()
-                val uploadText = uploadResponse.body?.string().orEmpty()
-                if (!uploadResponse.isSuccessful) throw IOException("Import refusé (${uploadResponse.code}) : $uploadText")
-                val jobId = JSONObject(uploadText).getString("job_id")
+                val jobId = slicerHttp.newCall(jobRequest("/api/models", "POST", multipart)).execute().use { response ->
+                    val uploadText = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw IOException("Import refusé (${response.code}) : $uploadText")
+                    JSONObject(uploadText).getString("job_id")
+                }
+                if (!jobId.matches(Regex("[a-f0-9]{16}"))) throw IOException("Identifiant de tâche slicer invalide.")
                 runOnUiThread {
                     progressText.text = "Modèle reçu. OrcaSlicer prépare le G-code sur le Raspberry Pi 5…"
                     message("Modèle reçu. Tranchage en cours sur le Pi 5…")
@@ -5674,7 +5778,8 @@ class MainActivity : Activity() {
                 val supportOnBedValue = prefs.getBoolean("slicer_support_on_bed", false)
                 val supportSpacingValue = prefs.getInt("slicer_support_spacing_tenths", 25) / 10.0
                 val options = JSONObject().put("process", processName).put("filament", filamentName)
-                    .put("infill", infillValue).put("plate", 0)
+                    .put("infill", infillValue).put("plate", projectOptions.plate)
+                    .put("arrange", projectOptions.arrange)
                     .put("nozzle_temperature", if (nozzleTemperatureValue == "Profil par défaut" || nozzleTemperatureValue == "Auto – température définie par le filament") JSONObject.NULL else nozzleTemperatureValue.toInt())
                     .put("bed_temperature", if (bedTemperatureValue == "Profil par défaut" || bedTemperatureValue == "Auto – température définie par le filament") JSONObject.NULL else bedTemperatureValue.toInt())
                     .put("layer_height", if (layerHeightValue == "Profil par défaut" || layerHeightValue == "Auto – épaisseur définie par le profil de qualité") JSONObject.NULL else layerHeightValue.toDouble())
@@ -5689,14 +5794,43 @@ class MainActivity : Activity() {
                     .put("support_base_pattern_spacing", supportSpacingValue)
                     .put("speed_percent", prefs.getInt("slicer_speed_percent", 100))
                 val sliceBody = options.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                // Persist the job before the long request. If Android closes or the connection
+                // drops, history can query the existing job rather than launching a duplicate.
+                rememberSliceJob(name, processName, filamentName, infillValue, jobId, sliceBase)
                 runOnUiThread { progressText.text = "Tranchage en cours… Cette opération peut prendre plusieurs minutes." }
-                val sliceResponse = slicerHttp.newCall(slicerRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute()
-                val sliceText = sliceResponse.body?.string().orEmpty()
-                if (!sliceResponse.isSuccessful) throw IOException("Tranchage refusé (${sliceResponse.code}) : $sliceText")
-                val result = JSONObject(sliceText)
+                val result = slicerHttp.newCall(jobRequest("/api/jobs/$jobId/slice", "POST", sliceBody)).execute().use { response ->
+                    val sliceText = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw IOException("Tranchage refusé (${response.code}) : $sliceText")
+                    JSONObject(sliceText)
+                }
+                if (!sameConnection()) throw IOException("Profil ou connexion modifié pendant le tranchage.")
+                if (!projectOptions.arrange && result.opt("arrange") != false)
+                    throw IOException("Le slicer n’a pas confirmé la conservation de la disposition.")
+                if (projectOptions.plate != 0 && result.optInt("requested_plate", -1) != projectOptions.plate)
+                    throw IOException("Le slicer n’a pas confirmé le plateau demandé.")
                 val plateEntries = result.optJSONArray("gcodes")?.let { array ->
                     (0 until array.length()).mapNotNull { array.optJSONObject(it) }
                 }.orEmpty()
+                val plateNumbers = plateEntries.map { it.optInt("plate", -1) }
+                if (plateNumbers.any { it !in 1..99 } || plateNumbers.distinct().size != plateNumbers.size)
+                    throw IOException("Le slicer a retourné des numéros de plateaux invalides.")
+                if (projectOptions.plate != 0 && plateNumbers != listOf(projectOptions.plate))
+                    throw IOException("Le G-code reçu ne correspond pas au plateau demandé.")
+                // Record every available plate before prompting. Cancelling the chooser
+                // no longer loses access to the completed server-side slicing job.
+                runOnUiThread {
+                    if (sameConnection()) {
+                        var allRecorded = plateEntries.isNotEmpty() && plateEntries.size <= 20
+                        for (entry in plateEntries.asReversed()) {
+                            val size = entry.optLong("size", -1L)
+                            if (size in 1..SliceFileStore.MAX_GCODE_BYTES) {
+                                if (!saveSliceHistory(name, processName, filamentName, infillValue, jobId, entry.optInt("plate"), sliceBase, size))
+                                    allRecorded = false
+                            } else allRecorded = false
+                        }
+                        if (allRecorded) forgetSliceJob(sliceBase, jobId)
+                    }
+                }
                 var selectedPlate = if (plateEntries.size > 1) {
                     val selected = java.util.concurrent.atomic.AtomicInteger(-1)
                     val selectionDone = java.util.concurrent.CountDownLatch(1)
@@ -5707,15 +5841,19 @@ class MainActivity : Activity() {
                             "Plateau $plateNumber · $sizeKb Ko"
                         }
                         android.app.AlertDialog.Builder(this)
-                            .setTitle("Choisir le plateau")
-                            .setMessage("${plateEntries.size} plateaux ont été tranchés. Choisis celui dont tu veux préparer le G-code.")
+                            .setTitle("Choisir le plateau (${plateEntries.size} disponibles)")
                             .setItems(labels.toTypedArray()) { _, which ->
                                 selected.set(plateEntries[which].optInt("plate", which + 1))
                                 selectionDone.countDown()
                             }
                             .setNegativeButton("Annuler") { _, _ -> selectionDone.countDown() }
-                            .setCancelable(false)
-                            .show()
+                            .setOnCancelListener { selectionDone.countDown() }
+                            .show().also { chooser ->
+                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                    if (chooser.isShowing) chooser.dismiss()
+                                    selectionDone.countDown()
+                                }, 5 * 60 * 1000L)
+                            }
                     }
                     if (!selectionDone.await(5, java.util.concurrent.TimeUnit.MINUTES) || selected.get() < 1) {
                         throw IOException("Sélection du plateau annulée ou expirée.")
@@ -5725,14 +5863,13 @@ class MainActivity : Activity() {
                     plateEntries.firstOrNull()?.optInt("plate", 1) ?: 1
                 }
                 runOnUiThread { progressText.text = "Tranchage terminé. Récupération du fichier G-code…" }
-                val gcodeResponse = slicerHttp.newCall(
-                    slicerRequest("/api/jobs/$jobId/gcode?plate=$selectedPlate")
-                ).execute()
-                if (!gcodeResponse.isSuccessful) throw IOException("Téléchargement G-code impossible (${gcodeResponse.code}).")
-                var gcodeFile = File(cacheDir, "AnyRemote_${jobId}_plate$selectedPlate.gcode")
-                gcodeResponse.body?.byteStream()?.use { input -> gcodeFile.outputStream().use { output -> input.copyTo(output) } }
-                    ?: throw IOException("Réponse G-code vide.")
-                if (gcodeFile.length() == 0L) throw IOException("G-code vide.")
+                fun downloadPlate(plate: Int): File {
+                    val expected = plateEntries.firstOrNull { it.optInt("plate") == plate }?.optLong("size", -1L)
+                        ?.takeIf { it > 0L }
+                    return downloadSliceGcode(sliceBase, jobId, plate, expected, jobRequest("/api/jobs/$jobId/gcode?plate=$plate"))
+                }
+                var gcodeFile = downloadPlate(selectedPlate)
+                if (!sameConnection()) throw IOException("Connexion ou profil modifié pendant le téléchargement.")
                 var currentMetrics = readSlicedGcodeMetrics(gcodeFile)
                 val filamentPricePerKg = prefs.getFloat("filament_price_per_kg", 25f).toDouble().coerceAtLeast(0.0)
                 fun metricsSummary(metrics: SlicedGcodeMetrics): String {
@@ -5741,15 +5878,16 @@ class MainActivity : Activity() {
                     } ?: "indisponible (poids G-code absent)"
                     return "Durée estimée : ${metrics.durationText}\nFilament estimé : ${metrics.filamentText}\nCoût filament estimé : $cost\n"
                 }
-                saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate)
                 runOnUiThread {
                     if (progressDialog.isShowing) progressDialog.dismiss()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate, sliceBase, gcodeFile.length())
                     val supportSummary = if (supportEnabled) {
                         "Supports : activés · $supportTypeValue · $supportStyleValue · angle $supportAngleValue°" +
                             (if (supportOnBedValue) " · plateau uniquement" else "") +
                             " · espacement " + String.format(java.util.Locale.FRANCE, "%.1f", supportSpacingValue) + " mm\n"
                     } else "Supports : désactivés\n"
-                    val plateSummary = if (plateEntries.size > 1) "Plateau sélectionné : $selectedPlate / ${plateEntries.size}\n" else ""
+                    val plateSummary = if (plateEntries.isNotEmpty()) "Plateau sélectionné : $selectedPlate (${plateEntries.size} disponible(s))\n" else ""
                     val info = "Tranchage terminé.\n${plateSummary}Profil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
                         metricsSummary(currentMetrics) + supportSummary +
                         "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé avec le prix au kilo enregistré dans les réglages slicer. L'électricité et l'usure ne sont pas incluses."
@@ -5765,19 +5903,50 @@ class MainActivity : Activity() {
                         .setTitle("G-code prêt")
                         .setView(resultPanel)
                         .create()
-                    resultPanel.addView(action("Envoyer et démarrer", true) {
+                    var switchingPlate = false
+                    val sendButton = action("Envoyer et démarrer", true) {
+                        if (switchingPlate || !sameConnection() || !printerIsConnected || verifiedRefreshConnection != sliceConnection || !isKobraXPrinterSelected()) {
+                            message("Imprimante ou profil indisponible : envoi bloqué.")
+                            return@action
+                        }
+                        val confirmedFile = gcodeFile
+                        val confirmedPlate = selectedPlate
                         android.app.AlertDialog.Builder(this)
                             .setTitle("Confirmer le lancement")
-                            .setMessage("Le G-code sera envoyé à Home Assistant avec une demande de démarrage. Vérifie que le plateau est libre, que le fichier correspond bien à la Kobra X et que l’imprimante est prête.")
+                            .setMessage("Plateau $confirmedPlate · ${sliceConnection.profileName}\nLe G-code sera envoyé à Home Assistant avec une demande de démarrage. Vérifie que le plateau est libre, que le fichier correspond bien à la Kobra X et que l’imprimante est prête.")
                             .setNegativeButton("Annuler", null)
                             .setPositiveButton("Confirmer l’envoi") { _, _ ->
-                                resultDialog.dismiss()
-                                sendGcodeFile(gcodeFile)
+                                requestSensitiveCommandAccess {
+                                    if (!sameConnection() || !printerIsConnected || verifiedRefreshConnection != sliceConnection || !isKobraXPrinterSelected() ||
+                                        switchingPlate || selectedPlate != confirmedPlate) {
+                                        message("Connexion, imprimante ou plateau modifié : envoi annulé.")
+                                    } else {
+                                        resultDialog.dismiss()
+                                        sendGcodeFileUnlocked(confirmedFile, expectedConnection = sliceConnection)
+                                    }
+                                }
                             }
                             .show()
-                    })
+                    }
+                    sendButton.isEnabled = sameConnection() && printerIsConnected && verifiedRefreshConnection == sliceConnection && isKobraXPrinterSelected()
+                    resultPanel.addView(sendButton)
+                    val previewButton = action("Aperçu du G-code", false) {
+                        if (!switchingPlate) previewLocalGcode(gcodeFile)
+                    }
+                    val saveButton = action("Enregistrer", false) {
+                        if (!switchingPlate) saveGcodeToDevice(gcodeFile)
+                    }
+                    var switchButton: Button? = null
+                    fun setSwitching(value: Boolean) {
+                        switchingPlate = value
+                        switchButton?.isEnabled = !value
+                        previewButton.isEnabled = !value
+                        saveButton.isEnabled = !value
+                        sendButton.isEnabled = !value && sameConnection() && printerIsConnected && verifiedRefreshConnection == sliceConnection && isKobraXPrinterSelected()
+                    }
                     if (plateEntries.size > 1) {
-                        resultPanel.addView(action("Choisir un autre plateau", false) {
+                        switchButton = action("Choisir un autre plateau", false) {
+                            if (switchingPlate) return@action
                             val labels = plateEntries.map { entry ->
                                 val number = entry.optInt("plate", 1)
                                 val sizeKb = entry.optLong("size", 0L) / 1024L
@@ -5788,40 +5957,48 @@ class MainActivity : Activity() {
                                 .setItems(labels.toTypedArray()) { _, index ->
                                     val nextPlate = plateEntries[index].optInt("plate", index + 1)
                                     if (nextPlate == selectedPlate) return@setItems
+                                    setSwitching(true)
+                                    infoView.text = "Téléchargement du plateau $nextPlate…\nLe plateau $selectedPlate reste le dernier fichier validé."
                                     message("Téléchargement du G-code du plateau $nextPlate…")
                                     thread {
                                         try {
-                                            val response = slicerHttp.newCall(
-                                                slicerRequest("/api/jobs/$jobId/gcode?plate=$nextPlate")
-                                            ).execute()
-                                            if (!response.isSuccessful) throw IOException("Téléchargement du plateau $nextPlate refusé (${response.code}).")
-                                            val nextFile = File(cacheDir, "AnyRemote_${jobId}_plate$nextPlate.gcode")
-                                            response.body?.byteStream()?.use { input ->
-                                                nextFile.outputStream().use { output -> input.copyTo(output) }
-                                            } ?: throw IOException("Réponse G-code vide.")
-                                            if (nextFile.length() == 0L) throw IOException("G-code vide.")
+                                            val nextFile = downloadPlate(nextPlate)
+                                            if (!sameConnection()) throw IOException("Connexion ou profil modifié.")
                                             val nextMetrics = readSlicedGcodeMetrics(nextFile)
                                             runOnUiThread {
+                                                if (!resultDialog.isShowing) return@runOnUiThread
+                                                if (!sameConnection()) {
+                                                    setSwitching(false)
+                                                    infoView.text = "Profil modifié : relance le tranchage."
+                                                    return@runOnUiThread
+                                                }
                                                 gcodeFile = nextFile
                                                 currentMetrics = nextMetrics
                                                 selectedPlate = nextPlate
-                                                saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate)
-                                                infoView.text = "Tranchage terminé.\nPlateau sélectionné : $selectedPlate / ${plateEntries.size}\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
+                                                saveSliceHistory(name, processName, filamentName, infillValue, jobId, selectedPlate, sliceBase, gcodeFile.length())
+                                                infoView.text = "Tranchage terminé.\nPlateau sélectionné : $selectedPlate (${plateEntries.size} disponible(s))\nProfil : $processName\nFilament : $filamentName\nRemplissage : $infillValue %\n" +
                                                     metricsSummary(currentMetrics) + supportSummary + "Fichier G-code : ${gcodeFile.length() / 1024} Ko\n\nLe coût est calculé avec le prix au kilo enregistré dans les réglages slicer. L'électricité et l'usure ne sont pas incluses."
+                                                setSwitching(false)
                                                 message("G-code du plateau $selectedPlate prêt.")
                                             }
                                         } catch (e: Exception) {
-                                            runOnUiThread { message("Erreur de téléchargement du plateau : ${e.message}") }
+                                            runOnUiThread {
+                                                if (!resultDialog.isShowing) return@runOnUiThread
+                                                setSwitching(false)
+                                                infoView.text = "Échec du téléchargement du plateau $nextPlate.\nPlateau conservé : $selectedPlate.\n" +
+                                                    metricsSummary(currentMetrics) + "Fichier G-code : ${gcodeFile.length() / 1024} Ko"
+                                                message("Erreur de téléchargement du plateau : ${e.message}")
+                                            }
                                         }
                                     }
                                 }
                                 .setNegativeButton("Fermer", null)
                                 .show()
-                        })
+                        }
+                        switchButton?.let { resultPanel.addView(it) }
                     }
-                    resultPanel.addView(action("Enregistrer", false) {
-                        saveGcodeToDevice(gcodeFile)
-                    })
+                    resultPanel.addView(previewButton)
+                    resultPanel.addView(saveButton)
                     resultPanel.addView(action("Fermer", false) {
                         resultDialog.dismiss()
                     })
@@ -5839,7 +6016,39 @@ class MainActivity : Activity() {
                         .show()
                     message("Erreur slicer : $details")
                 }
-            } finally { temp?.delete() }
+            } finally { temp?.delete(); scaledFile?.delete() }
+        }
+    }
+
+    private fun downloadSliceGcode(base: String, jobId: String, plate: Int, expectedSize: Long?, req: Request): File {
+        val destination = SliceFileStore.file(cacheDir, base, jobId, plate)
+        return slicerHttp.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) {
+                val detail = if (response.code == 404) "G-code ou tâche expiré(e)." else "HTTP ${response.code}."
+                throw IOException("Téléchargement impossible : $detail")
+            }
+            val body = response.body ?: throw IOException("Réponse G-code vide.")
+            val length = body.contentLength().takeIf { it >= 0L }
+            if (expectedSize != null && length != null && expectedSize != length)
+                throw IOException("Taille du G-code différente de celle annoncée.")
+            body.byteStream().use { SliceFileStore.install(it, destination, expectedSize ?: length) }
+        }
+    }
+
+    private fun previewLocalGcode(file: File) {
+        message("Lecture locale du parcours G-code…")
+        thread {
+            try {
+                if (!SliceFileStore.valid(file, null)) throw IOException("Fichier absent ou invalide.")
+                val preview = file.inputStream().use { GcodePreviewDialog.parse(it) }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (preview.segments.isEmpty()) message("Aucun déplacement exploitable dans ce G-code.")
+                    else GcodePreviewDialog(this, preview).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { message("Aperçu impossible : ${e.message}") }
+            }
         }
     }
 
@@ -5894,15 +6103,132 @@ class MainActivity : Activity() {
         return SlicedGcodeMetrics(durationText, filamentText, grams)
     }
 
+    private fun readPendingSliceJobs(): List<JSONObject> = try {
+        val array = org.json.JSONArray(prefs.getString("slice_pending", "[]") ?: "[]")
+        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    } catch (_: Exception) { emptyList() }
+
+    @Synchronized private fun rememberSliceJob(name: String, process: String, filament: String, infill: Int, jobId: String, base: String) {
+        try {
+            val updated = org.json.JSONArray().put(JSONObject()
+                .put("model", name.take(160)).put("process", process.take(80)).put("filament", filament.take(80))
+                .put("infill", infill).put("job_id", jobId).put("slicer_base", base).put("date", System.currentTimeMillis()))
+            readPendingSliceJobs().filterNot { it.optString("job_id") == jobId && it.optString("slicer_base") == base }
+                .take(11).forEach { updated.put(it) }
+            // Commit before starting the long request so process death doesn't lose the reference.
+            prefs.edit().putString("slice_pending", updated.toString()).commit()
+        } catch (_: Exception) {}
+    }
+
+    @Synchronized private fun forgetSliceJob(base: String, jobId: String) {
+        val remaining = org.json.JSONArray()
+        readPendingSliceJobs().filterNot { it.optString("job_id") == jobId && it.optString("slicer_base") == base }
+            .forEach { remaining.put(it) }
+        prefs.edit().putString("slice_pending", remaining.toString()).apply()
+    }
+
+    private fun showPendingSliceJob(item: JSONObject) {
+        val base = item.optString("slicer_base")
+        val jobId = item.optString("job_id")
+        if (!isAllowedSlicerUrl(base) || !jobId.matches(Regex("[a-f0-9]{16}"))) {
+            message("Référence de tranchage invalide."); return
+        }
+        fun forget() {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Retirer cette référence ?")
+                .setMessage("La tâche du slicer et ses fichiers ne seront pas supprimés.")
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Retirer") { _, _ -> forgetSliceJob(base, jobId); showSliceHistory() }
+                .show()
+        }
+        if (base != slicerBase() || isOfflineMode()) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Slicer d’origine indisponible")
+                .setMessage("Reconnecte-toi au même slicer pour vérifier ce tranchage.")
+                .setNeutralButton("Retirer", { _, _ -> forget() })
+                .setPositiveButton("Fermer", null).show()
+            return
+        }
+        val connection = currentRefreshConnection()
+        val progress = android.app.AlertDialog.Builder(this)
+            .setTitle("Vérification du tranchage").setMessage("Recherche de la tâche existante…")
+            .setCancelable(false).show()
+        thread {
+            try {
+                if (slicerBase() != base || currentRefreshConnection() != connection) throw IOException("Connexion modifiée.")
+                val result = slicerHttp.newCall(slicerRequestFor(base, connection.token, "/api/jobs/$jobId")).execute().use { response ->
+                    if (response.code == 404) throw IOException("Tâche introuvable ou expirée sur le slicer.")
+                    if (!response.isSuccessful) throw IOException("Erreur slicer HTTP ${response.code}.")
+                    JSONObject(response.body?.string().orEmpty())
+                }
+                runOnUiThread {
+                    progress.dismiss()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (currentRefreshConnection() != connection || slicerBase() != base) {
+                        message("Connexion modifiée : ouvre de nouveau l’historique."); return@runOnUiThread
+                    }
+                    val status = result.optString("status")
+                    val array = result.optJSONArray("gcodes")
+                    val entries = if (array != null) (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                        else emptyList()
+                    val valid = result.optString("id") == jobId && array?.length() == entries.size && entries.isNotEmpty() && entries.all {
+                        it.optInt("plate", -1) in 1..99 && it.optLong("size", -1L) in 1..SliceFileStore.MAX_GCODE_BYTES
+                    } && entries.map { it.optInt("plate") }.distinct().size == entries.size
+                    if (status == "sliced" && valid) {
+                        val labels = entries.map { "Plateau ${it.optInt("plate")} · ${it.optLong("size") / 1024} Ko" }
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle(item.optString("model", "Tranchage récupéré"))
+                            .setItems(labels.toTypedArray()) { _, index ->
+                                val entry = entries[index]
+                                val plate = entry.optInt("plate")
+                                val size = entry.optLong("size")
+                                val recovered = JSONObject(item.toString()).put("plate", plate).put("size", size)
+                                // Only references are stored here. The selected file will be verified when downloaded.
+                                saveSliceHistory(item.optString("model"), item.optString("process"), item.optString("filament"),
+                                    item.optInt("infill"), jobId, plate, base, size)
+                                if (entries.size == 1) forgetSliceJob(base, jobId)
+                                showSliceHistoryEntry(recovered)
+                            }
+                            .setNeutralButton("Retirer") { _, _ -> forget() }
+                            .setPositiveButton("Fermer", null).show()
+                    } else {
+                        val detail = when (status) {
+                            "slicing" -> "Le slicer travaille encore. Réessaie dans quelques instants."
+                            "uploaded" -> "Modèle reçu, mais le slicer n’a pas confirmé le lancement du tranchage."
+                            "error" -> "Le tranchage a échoué sur le slicer. Vérifie le modèle et les réglages."
+                            else -> "Le slicer n’a pas encore retourné de G-code exploitable."
+                        }
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Statut du tranchage").setMessage(detail)
+                            .setNeutralButton("Retirer") { _, _ -> forget() }
+                            .setNegativeButton("Fermer", null)
+                            .setPositiveButton("Actualiser") { _, _ -> showPendingSliceJob(item) }.show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    progress.dismiss()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Vérification impossible").setMessage(e.message ?: "Erreur slicer.")
+                        .setNeutralButton("Retirer") { _, _ -> forget() }
+                        .setPositiveButton("Fermer", null).show()
+                }
+            }
+        }
+    }
+
     private fun saveSliceHistory(
         modelName: String,
         process: String,
         filament: String,
         infill: Int,
         jobId: String,
-        plate: Int = 1
-    ) {
-        try {
+        plate: Int,
+        base: String,
+        size: Long
+    ): Boolean {
+        return try {
             val history = try {
                 org.json.JSONArray(prefs.getString("slice_history", "[]") ?: "[]")
             } catch (_: Exception) {
@@ -5915,15 +6241,22 @@ class MainActivity : Activity() {
                 .put("filament", filament.take(80))
                 .put("infill", infill)
                 .put("plate", plate)
-                .put("job_id", jobId.take(100))
+                .put("job_id", jobId)
+                .put("slicer_base", base)
+                .put("size", size)
                 .put("date", System.currentTimeMillis()))
-            for (i in 0 until minOf(history.length(), 19)) {
+            for (i in 0 until history.length()) {
+                if (updated.length() >= 20) break
                 val item = history.optJSONObject(i) ?: continue
+                if (item.optString("slicer_base") == base && item.optString("job_id") == jobId &&
+                    item.optInt("plate", 1) == plate) continue
                 updated.put(item)
             }
             prefs.edit().putString("slice_history", updated.toString()).apply()
+            true
         } catch (_: Exception) {
             // L'historique est facultatif : une erreur de stockage ne bloque pas le G-code.
+            false
         }
     }
 
@@ -5933,7 +6266,8 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             org.json.JSONArray()
         }
-        if (history.length() == 0) {
+        val pending = readPendingSliceJobs()
+        if (history.length() == 0 && pending.isEmpty()) {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Historique des tranchages")
                 .setMessage("Aucun tranchage n’a encore été enregistré. Lance un tranchage depuis cette page : il apparaîtra ici une fois terminé.")
@@ -5941,8 +6275,8 @@ class MainActivity : Activity() {
                 .show()
             return
         }
-        val lines = (0 until history.length()).mapNotNull { itemIndex ->
-            val item = history.optJSONObject(itemIndex) ?: return@mapNotNull null
+        val entries = (0 until history.length()).mapNotNull { history.optJSONObject(it) }
+        val completedLines = entries.mapIndexed { itemIndex, item ->
             val date = java.text.DateFormat.getDateTimeInstance(
                 java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, java.util.Locale.FRANCE
             ).format(java.util.Date(item.optLong("date")))
@@ -5950,21 +6284,82 @@ class MainActivity : Activity() {
                 "\n" + date + "\n" + item.optString("process") + " · " +
                 item.optString("filament") + " · " + item.optInt("infill") + " % · plateau " + item.optInt("plate", 1)
         }
+        val lines = pending.map { "⏳ À récupérer : ${it.optString("model")}\nVérifier le tranchage sur le slicer" } + completedLines
         android.app.AlertDialog.Builder(this)
             .setTitle("Historique des tranchages (" + lines.size + ")")
-            .setItems(lines.toTypedArray(), null)
+            .setItems(lines.toTypedArray()) { _, index ->
+                if (index < pending.size) showPendingSliceJob(pending[index])
+                else showSliceHistoryEntry(entries[index - pending.size])
+            }
             .setNeutralButton("Effacer") { _, _ ->
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Effacer l'historique ?")
-                    .setMessage("Les 20 dernières opérations enregistrées seront supprimées.")
+                    .setMessage("Les opérations enregistrées et références de travaux à récupérer seront effacées de l’historique local, sans supprimer les fichiers du slicer.")
                     .setNegativeButton("Annuler", null)
                     .setPositiveButton("Effacer") { _, _ ->
-                        prefs.edit().remove("slice_history").apply()
+                        prefs.edit().remove("slice_history").remove("slice_pending").apply()
                         message("Historique effacé.")
                     }.show()
             }
             .setPositiveButton("Fermer", null)
             .show()
+    }
+
+    private fun showSliceHistoryEntry(item: JSONObject) {
+        val jobId = item.optString("job_id")
+        val plate = item.optInt("plate", 1)
+        val base = item.optString("slicer_base")
+        val size = item.optLong("size", -1L).takeIf { it > 0L }
+        if (base.isBlank() || size == null || !isAllowedSlicerUrl(base)) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle(item.optString("model", "Tranchage"))
+                .setMessage("Ancienne entrée sans référence de serveur vérifiable. Tu peux conserver l’historique, mais il faut retrancher le modèle pour récupérer son G-code.")
+                .setPositiveButton("Fermer", null).show()
+            return
+        }
+        val cached = try { SliceFileStore.file(cacheDir, base, jobId, plate) } catch (e: IOException) {
+            message(e.message ?: "Référence de tranchage invalide."); return
+        }
+        fun showReady(file: File) {
+            if (isFinishing || isDestroyed) return
+            android.app.AlertDialog.Builder(this)
+                .setTitle(item.optString("model", "G-code"))
+                .setMessage("Plateau $plate · ${file.length() / 1024} Ko\nG-code disponible. Aucune commande ne sera envoyée à l’imprimante.")
+                .setNeutralButton("Aperçu") { _, _ -> previewLocalGcode(file) }
+                .setPositiveButton("Enregistrer") { _, _ -> saveGcodeToDevice(file) }
+                .setNegativeButton("Fermer", null).show()
+        }
+        if (SliceFileStore.valid(cached, size)) {
+            showReady(cached)
+            return
+        }
+        if (slicerBase() != base || isOfflineMode()) {
+            message("G-code absent du cache : reconnecte-toi au slicer d’origine pour le récupérer.")
+            return
+        }
+        val connection = currentRefreshConnection()
+        val progress = android.app.AlertDialog.Builder(this)
+            .setTitle("Récupération du G-code")
+            .setMessage("Téléchargement du plateau $plate…")
+            .setCancelable(false).show()
+        thread {
+            try {
+                if (slicerBase() != base || currentRefreshConnection() != connection)
+                    throw IOException("Connexion modifiée.")
+                val file = downloadSliceGcode(base, jobId, plate, size,
+                    slicerRequestFor(base, connection.token, "/api/jobs/$jobId/gcode?plate=$plate"))
+                runOnUiThread {
+                    progress.dismiss()
+                    if (slicerBase() == base && currentRefreshConnection() == connection) showReady(file)
+                    else message("Connexion modifiée : ouvre de nouveau l’historique.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    progress.dismiss()
+                    message("Récupération impossible : ${e.message} Les tâches du slicer peuvent expirer après 14 jours d’inactivité.")
+                }
+            }
+        }
     }
 
     private fun pickGcodeForAnalysis() {
@@ -6356,7 +6751,7 @@ class MainActivity : Activity() {
                 if (file.isFile) {
                     recordModelHistory(file)
                     val uri = android.net.Uri.fromFile(file)
-                    ModelPreviewDialog(this, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                    ModelPreviewDialog(this, uri) { scaledFile, options -> sliceModel(uri, scaledFile, options) }.show()
                 } else {
                     message("Ce fichier n'est plus disponible dans la bibliothèque.")
                 }
@@ -6633,7 +7028,7 @@ class MainActivity : Activity() {
                     } else {
                         recordModelHistory(file)
                         val uri = android.net.Uri.fromFile(file)
-                        ModelPreviewDialog(this@MainActivity, uri) { scaledFile -> sliceModel(uri, scaledFile) }.show()
+                        ModelPreviewDialog(this@MainActivity, uri) { scaledFile, options -> sliceModel(uri, scaledFile, options) }.show()
                     }
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 controls.addView(action("Supprimer", false) {
@@ -7146,13 +7541,21 @@ class MainActivity : Activity() {
 
     private fun updateCheckIsFresh(): Boolean {
         val checkedAt = prefs.getLong("updates_last_check", 0L)
-        return prefs.getString("updates_last_result", "") == "up_to_date" &&
-            checkedAt > 0L && System.currentTimeMillis() - checkedAt in 0..updateCheckCacheMs
+        return UpdateCheckCache.isFresh(
+            prefs.getString("updates_last_result", ""),
+            prefs.getInt("updates_last_build", -1),
+            BuildConfig.VERSION_CODE,
+            checkedAt,
+            System.currentTimeMillis(),
+            updateCheckCacheMs
+        )
     }
 
     private fun updateCheckButtonLabel(): String {
-        return if (updateCheckIsFresh()) {
-            tr("Mise à jour vérifiée") + " · v" + (prefs.getString("updates_last_version", BuildConfig.VERSION_NAME) ?: BuildConfig.VERSION_NAME)
+        return if (updateCheckGate.inProgress) {
+            tr("Vérification en cours…")
+        } else if (updateCheckIsFresh()) {
+            tr("Mise à jour vérifiée") + " · v" + BuildConfig.VERSION_NAME
         } else {
             tr("Vérifier les mises à jour")
         }
@@ -7178,6 +7581,11 @@ class MainActivity : Activity() {
             if (showUpToDate) showUpdateStatus("Vérification des mises à jour", "Vérification impossible en mode hors ligne.")
             return
         }
+        if (updateCheckGate.inProgress) {
+            updateCheckGate.start(showUpToDate)
+            if (showUpToDate) Toast.makeText(this, tr("Vérification en cours…"), Toast.LENGTH_SHORT).show()
+            return
+        }
         if (updateCheckIsFresh()) {
             refreshUpdateCheckButton()
             if (showUpToDate) {
@@ -7186,13 +7594,15 @@ class MainActivity : Activity() {
                 val verifiedVersion = prefs.getString("updates_last_version", BuildConfig.VERSION_NAME) ?: BuildConfig.VERSION_NAME
                 showUpdateStatus(
                     "Vérification récente",
-                    "La recherche des mises à jour a déjà été effectuée il y a $minutesAgo min.\n\nLa dernière version disponible sur GitHub a été vérifiée : Any Control est à jour (version $verifiedVersion).\n\nUne nouvelle vérification automatique sera effectuée après 30 minutes."
+                    "La recherche des mises à jour a déjà été effectuée il y a $minutesAgo min.\n\nLa dernière version disponible sur GitHub a été vérifiée : Any Control est à jour (version installée ${BuildConfig.VERSION_NAME}, dernière version GitHub $verifiedVersion).\n\nUne nouvelle vérification sera possible après 30 minutes."
                 )
             }
             return
         }
-        if (showUpToDate) runOnUiThread {
-            Toast.makeText(this, "Recherche de la dernière version sur GitHub…", Toast.LENGTH_SHORT).show()
+        if (!updateCheckGate.start(showUpToDate)) return
+        refreshUpdateCheckButton()
+        if (showUpToDate) {
+            Toast.makeText(this, tr("Vérification en cours…"), Toast.LENGTH_SHORT).show()
         }
         thread(name = "anyremote-update-check") {
             try {
@@ -7207,11 +7617,14 @@ class MainActivity : Activity() {
                         prefs.edit()
                             .putLong("updates_last_check", System.currentTimeMillis())
                             .putString("updates_last_result", "no_release")
+                            .remove("updates_last_build")
                             .remove("updates_last_version")
                             .apply()
-                        runOnUiThread { refreshUpdateCheckButton() }
                         runOnUiThread {
-                            if (showUpToDate) showUpdateStatus("Vérification des mises à jour", "Aucune version stable n’a encore été publiée sur GitHub.")
+                            val showResult = updateCheckGate.finish()
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            refreshUpdateCheckButton()
+                            if (showResult) showUpdateStatus("Vérification des mises à jour", "Aucune version stable n’a encore été publiée sur GitHub.")
                         }
                         return@thread
                     }
@@ -7226,14 +7639,17 @@ class MainActivity : Activity() {
                     val isUpToDate = compareVersions(remoteVersion, BuildConfig.VERSION_NAME) <= 0
                     prefs.edit()
                         .putLong("updates_last_check", checkedAt)
+                        .putInt("updates_last_build", BuildConfig.VERSION_CODE)
                         .putString("updates_last_version", remoteVersion)
                         .putString("updates_last_result", if (isUpToDate) "up_to_date" else "update_available")
                         .apply()
                     runOnUiThread {
+                        val showResult = updateCheckGate.finish()
+                        if (isFinishing || isDestroyed) return@runOnUiThread
                         refreshUpdateCheckButton()
                         if (isUpToDate) {
                             scheduleUpdateCheckButtonReset()
-                            if (showUpToDate) showUpdateStatus("Application à jour", "Any Control est à jour (version ${BuildConfig.VERSION_NAME}).\n\nVérification effectuée à l’instant. Ce résultat sera conservé pendant 30 minutes.")
+                            if (showResult) showUpdateStatus("Application à jour", "Any Control est à jour (version ${BuildConfig.VERSION_NAME}).\n\nVérification effectuée à l’instant. Ce résultat sera conservé pendant 30 minutes.")
                         } else {
                             showUpdateAvailable(release, remoteVersion)
                         }
@@ -7241,7 +7657,10 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    if (showUpToDate) showUpdateStatus("Échec de la vérification", e.message ?: "Erreur réseau.")
+                    val showResult = updateCheckGate.finish()
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    refreshUpdateCheckButton()
+                    if (showResult) showUpdateStatus("Échec de la vérification", e.message ?: "Erreur réseau.")
                 }
             }
         }
@@ -7698,6 +8117,7 @@ class MainActivity : Activity() {
 
     private fun updatePrinterConnection(connected: Boolean) {
         printerIsConnected = connected && !isOfflineMode()
+        verifiedRefreshConnection = if (printerIsConnected) currentRefreshConnection() else null
         val update = {
             printerDependentViews.forEach { view ->
                 view.isEnabled = printerIsConnected
@@ -7709,7 +8129,7 @@ class MainActivity : Activity() {
     }
 
     private fun requirePrinterConnection(): Boolean {
-        if (printerIsConnected && !isOfflineMode()) return true
+        if (printerIsConnected && !isOfflineMode() && verifiedRefreshConnection == currentRefreshConnection()) return true
         message("Imprimante déconnectée ou non vérifiée. Connecte-la puis appuie sur « Tester / actualiser ».")
         return false
     }
