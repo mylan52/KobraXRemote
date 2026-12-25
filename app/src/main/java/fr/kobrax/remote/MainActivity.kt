@@ -450,8 +450,9 @@ class MainActivity : Activity() {
         root.addView(gap(10))
         root.addView(label("MISES À JOUR", 15f, Color.CYAN, true))
         root.addView(label("Recherche les versions stables publiées sur GitHub. Le téléchargement est vérifié par SHA-256 avant de proposer l’installation Android.", 12f, Color.LTGRAY))
-        updateCheckButton = action(updateCheckButtonLabel(), true) { checkForUpdates(showUpToDate = true) }
-        root.addView(updateCheckButton)
+        val updateButton = action(updateCheckButtonLabel(), true) { checkForUpdates(showUpToDate = true) }
+        updateCheckButton = updateButton
+        root.addView(updateButton)
         scheduleUpdateCheckButtonReset()
         root.addView(action("ⓘ Informations sur l’application", false) {
             val installedVersion = BuildConfig.VERSION_NAME
@@ -7203,7 +7204,12 @@ class MainActivity : Activity() {
                     .build()
                 updateHttp.newCall(request).execute().use { response ->
                     if (response.code == 404) {
-                        prefs.edit().putLong("updates_last_check", System.currentTimeMillis()).apply()
+                        prefs.edit()
+                            .putLong("updates_last_check", System.currentTimeMillis())
+                            .putString("updates_last_result", "no_release")
+                            .remove("updates_last_version")
+                            .apply()
+                        runOnUiThread { refreshUpdateCheckButton() }
                         runOnUiThread {
                             if (showUpToDate) showUpdateStatus("Vérification des mises à jour", "Aucune version stable n’a encore été publiée sur GitHub.")
                         }
