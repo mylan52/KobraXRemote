@@ -260,7 +260,32 @@ class MainActivity : Activity() {
             }
         }
         header.addView(printerIcon)
-        header.addView(label("Any Control", if (tabletMode) 26f else 22f, paletteText(), true))
+        header.addView(
+            label("Any Control", if (tabletMode) 26f else 22f, paletteText(), true),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val dashboardHelpButton = TextView(this).apply {
+            text = "ⓘ"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(paletteAccent())
+            contentDescription = "Aide sur le déplacement des tuiles"
+            background = roundedBackground(paletteSurface(), 24f, paletteAccent())
+            layoutParams = LinearLayout.LayoutParams(
+                (42 * resources.displayMetrics.density).toInt(),
+                (42 * resources.displayMetrics.density).toInt()
+            ).apply {
+                marginStart = (8 * resources.displayMetrics.density).toInt()
+            }
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Aide — tableau de bord")
+                    .setMessage("Pour déplacer une tuile, maintiens son en-tête quelques instants, puis fais-la glisser à l’emplacement souhaité. Tu peux aussi afficher ou masquer les sections depuis « Personnaliser le tableau de bord ».")
+                    .setPositiveButton("Compris", null)
+                    .show()
+            }
+        }
+        header.addView(dashboardHelpButton)
         header.setPadding(if (tabletMode) 32 else 20, 12, if (tabletMode) 32 else 20, 4)
         shell.addView(header)
         val subtitle = label("Contrôle local · Home Assistant + Tailscale", 12f, Color.LTGRAY)
@@ -440,7 +465,7 @@ class MainActivity : Activity() {
 
         fun addDashboardSection(key: String, title: String, content: () -> Unit) {
             val card = dashboardCard().apply { tag = key }
-            card.addView(label("☰  $title  ·  maintenir pour déplacer", 13f, paletteAccent(), true))
+            card.addView(label("☰  $title", 13f, paletteAccent(), true))
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(2, 0, 2, 2)
@@ -455,7 +480,6 @@ class MainActivity : Activity() {
         root.addView(action("Personnaliser le tableau de bord", true) {
             showDashboardCustomization(dashboardSections)
         })
-        root.addView(label("Maintiens l’en-tête d’une section, puis fais-la glisser à l’emplacement souhaité.", 11f, Color.LTGRAY))
 
         addDashboardSection("printers", "MES IMPRIMANTES") {
             val printerTiles = LinearLayout(this).apply {

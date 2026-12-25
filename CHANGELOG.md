@@ -1,3 +1,7 @@
+## 1.7.31-alpha
+- Supprime le texte « maintenir pour déplacer » des en-têtes de chaque tuile du tableau de bord.
+- Ajoute un bouton d’aide « ⓘ » en haut à droite de l’application ; il explique comment maintenir puis faire glisser une tuile et rappelle où personnaliser l’affichage des sections.
+
 ## 1.7.30-alpha
 - Ajoute des réglages d'interface : taille des widgets du tableau de bord, mode compact, couleurs d'accentuation et onglet de démarrage.
 - Ajoute une recherche de fonctions et des préréglages de préchauffage PLA, PLA+, PETG, ABS et TPU avec confirmation et authentification des commandes.
